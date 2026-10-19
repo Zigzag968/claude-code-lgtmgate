@@ -1,8 +1,5 @@
 {
-  "ghProject": {
-    "owner": "Zigzag968",
-    "projectNumber": 1
-  },
+  "ghProject": { "owner": "Zigzag968", "projectNumber": 1 },
   "repo": "Zigzag968/claude-code-lgtmgate",
   "baseBranch": "main",
   "branchPrefix": "feat/",
@@ -12,24 +9,10 @@
     "test": "export PATH=\"$PWD/.venv/bin:$PATH\" && bash tests/templates/test-canonical-guards.sh && node scripts/run-flow-suite.cjs",
     "format": "echo 'no formatter configured'"
   },
-  "ciChecks": [
-    "guards",
-    "smoke-install"
-  ],
-  "oneWayDoorKinds": [
-    "status",
-    "agent",
-    "hook",
-    "seam"
-  ],
+  "ciChecks": ["guards", "smoke-install"],
+  "oneWayDoorKinds": ["status", "agent", "hook", "seam"],
   "engineRepo": true,
-  "r2Scope": {
-    "issueType": "bug",
-    "paths": [
-      "workflows/"
-    ],
-    "fixtureDir": "fixtures/incidents"
-  },
+  "r2Scope": { "issueType": "bug", "paths": ["workflows/"], "fixtureDir": "fixtures/incidents" },
   "oneWayDoorPaths": [
     "hooks/**",
     "!hooks/test-*",
@@ -37,14 +20,8 @@
   ],
   "provision": {
     "extraLinks": [
-      {
-        "src": "node_modules",
-        "dst": "node_modules"
-      },
-      {
-        "src": ".venv",
-        "dst": ".venv"
-      }
+      { "src": "node_modules", "dst": "node_modules" },
+      { "src": ".venv", "dst": ".venv" }
     ]
   },
   "preflight": {
@@ -55,7 +32,5 @@
     "testGlob": "",
     "testFnPattern": "",
     "baselineCmd": ""
-  },
-  "projectSpecifics": ".claude/lgtmgate",
-  "minPluginVersion": "1.5.0"
+  }
 }
