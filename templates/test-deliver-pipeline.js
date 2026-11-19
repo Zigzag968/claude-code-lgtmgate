@@ -749,7 +749,7 @@ const t182Block = () => {
   if (!source) return null
   const block = extractBetween(source, '// --- acceptanceItems:start ---', '// --- acceptanceItems:end ---')
   if (!block) throw new Error('acceptanceItems:start/:end markers not found in the pipeline source')
-  return new Function(block + '\nreturn { tickIdsArgv, numberItems, renderLine, renderChecklist, parseChecklist, itemsFromPlan, validateAcceptanceItems, planLacksItems, mapBoxes, nickBlockNote, morganBoxesNote, boxLineId, lineKey, humanGateLine, onlyHumanGateLines, parkUntickable, morganItemsRule, reviewProgress, ciScope, ciAbsent, ciBlocker, redChecks, verdictProblem }')()
+  return new Function(block + '\nreturn { tickIdsArgv, numberItems, renderLine, renderChecklist, parseChecklist, itemsFromPlan, validateAcceptanceItems, planLacksItems, mapBoxes, reviewLine, proofLinesText, proofLinesOf, commandsFromPlan, withCommands, commandsDigest, bindCommands, contractAbsent, proofCommandIssues, attestDemotions, unboundTraces, windowStartTraces, recordEmptyTraces, blockDigestText, reviewAttestNote, nickBlockNote, morganBoxesNote, boxLineId, lineKey, humanGateLine, onlyHumanGateLines, parkUntickable, morganItemsRule, reviewProgress, ciScope, ciAbsent, ciBlocker, redChecks, verdictProblem }')()
 }
 const T182_ITEMS = [
   { text: '`node scripts/guards.cjs; echo $?` prints `0` as its last line', humanGate: false },
@@ -1600,6 +1600,42 @@ await testCase('T46 artifact-proof gate negative control (fresh artifact → rea
   const error1 = eq('status', r.status, 'ready')
   const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
   const error = error1 || error2
+  return error ? error : { ok: true }
+})
+
+// T9619 (#619) — a timezone-less ISO mtime is read as machine-local time, not rejected no-valid-mtime.
+// Dates sit days away from the floor so the result does not depend on the machine timezone.
+await testCase('T9619 a timezone-less ISO mtime is parsed as machine-local time, not rejected no-valid-mtime (#619)', async () => {
+  const proofWith = (mtime) => ({
+    item: ARTIFACT_PROOF_ITEM,
+    path: ARTIFACT_PROOF_PATH,
+    exists: true,
+    mtime,
+    bytes: 4096,
+  })
+  const fresh = await run({
+    mode: 'auto',
+    simulate: {
+      sam: 'GO',
+      morgan: [{ verdict: 'LGTM', artifactProofs: [proofWith('2026-08-10T10:29:49')] }],
+      artifactFloor: ARTIFACT_FLOOR,
+    },
+  })
+  const stale = await run({
+    mode: 'semi',
+    proceedThrough: 'dev',
+    simulate: {
+      sam: 'GO',
+      morgan: [{ verdict: 'LGTM', artifactProofs: [proofWith('2026-07-30T12:50:44')] }],
+      artifactFloor: ARTIFACT_FLOOR,
+    },
+  })
+  const error1 = eq('fresh status', fresh.status, 'ready')
+  const error2 = eq('fresh trace', fresh.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error3 = eq('stale status', stale.status, 'needs-revision')
+  const error4 = includes('stale trace', stale.trace, 'artifact-proof-rejected:artifact-stale')
+  const error5 = stale.trace.some((t) => String(t).includes('no-valid-mtime')) ? 'stale trace carries no-valid-mtime' : null
+  const error = error1 || error2 || error3 || error4 || error5
   return error ? error : { ok: true }
 })
 
@@ -2569,7 +2605,7 @@ await testCase('T272 probeCommands() extracted from source markers (#82)', async
         eq('expectCmd never reaches the verify command', gated.verify.includes('--expect-cmd'), false),
         eq('the default run has no --expect-cmd', withRoot.run.includes('--expect-cmd'), false),
         eq('prWrite gates the command (gateCmd: true)', /async function prWrite[\s\S]*?probe\('pr-write', command, \{[\s\S]*?gateCmd: true/.test(source), true),
-        eq('a non-empty tick sends the short command tickIdsArgv(pr, tickIds) (#257)', source.includes('tickIdsArgv(pr, tickIds)'), true),
+        eq('a non-empty tick sends the short command tickIdsArgv(pr, tickIds) (#257)', source.includes('tickIdsArgv(pr, tickIds'), true),
         eq('the empty tick keeps the text mode: the block as --text-b64 base64Utf8(rendered)', source.includes("'--text-b64', base64Utf8(rendered)"), true),
         eq('the tick no longer sends the block as --text', source.includes("'--mode', 'tick', '--text', rendered"), false),
         eq('the plugin-version probe does not gate its command (a stale root must still answer)', source.split('\n').filter((l) => l.includes("probe('lines', pluginVersionCommand(pluginRoot)")).every((l) => !l.includes('gateCmd')), true),
@@ -2710,8 +2746,9 @@ await testCase('T478b probe(): command-not-run checked before cmd-mismatch, read
   return checks.find(c => c) || { ok: true }
 })
 
-// T486 (#486) — a read probe that ends command-not-run runs once more with a fresh agent, through the same call site;
-// no loop, never for a gated write, cmd-mismatch, unparseable-line or agent-death.
+// T486 (#486, #678) — a read probe that ends command-not-run, sha-mismatch, line-mismatch, unparseable-verify or
+// unparseable-line runs once more with a fresh agent, through the same call site; no loop, never for a gated write,
+// cmd-mismatch, name-mismatch or agent-death.
 await testCase('T486 probe(): a read command-not-run is retried once through the single probe call site (#486)', async () => {
   const source = SUITE_ARGS.fpSource
   if (!source) {
@@ -2731,11 +2768,119 @@ await testCase('T486 probe(): a read command-not-run is retried once through the
   })()
   const checks = [
     eq('the probe body was found', first > 0, true),
-    eq('the retry condition names command-not-run and excludes gated writes', condition.includes("outcome.reason === 'command-not-run'") && condition.includes('!gateCommand'), true),
+    eq('the retry decision goes through the pure probeRetryable block with the gated flag', condition.includes('probeRetryable(outcome.reason, gateCommand)'), true),
     eq('exactly one retry call follows the first', count('await attempt()'), 2),
     eq('no loop around the retry', /\b(while|for)\s*\(/.test(body), false),
     eq('one probe call site', count("callAgentSafe('probe'"), 1),
     eq('the hint no longer carries the old single-relaunch advice', !String(hints && hints['command-not-run']).includes('relaunch' + ' once'), true),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+
+// T678 (#678) — a read probe whose copy check failed runs once more; a gated write never does.
+const t678Harness = (source, scripted, { isDeath = false } = {}) => {
+  const pStart = source.indexOf('const PROBE_LINE =')
+  const pEnd = source.indexOf('// guards:parser-end', pStart)
+  const pFrom = source.indexOf('async function probe(')
+  const pUpTo = source.indexOf('// #533: the reference', pFrom)
+  if (pStart < 0 || pEnd < 0 || pFrom < 0 || pUpTo < 0) return null
+  const names = ['sha256Hex', 'probeNotRun', 'base64Utf8', 'probeCommands']
+  const blocks = names.map((n) => extractBetween(source, `// --- ${n}:start ---`, `// --- ${n}:end ---`))
+  if (blocks.some((b) => !b)) return null
+  const retry = extractBetween(source, '// --- probeRetryable:start ---', '// --- probeRetryable:end ---') || ''
+  const state = { calls: 0, logs: [] }
+  const callAgentSafe = async () => { const a = scripted[Math.min(state.calls, scripted.length - 1)]; state.calls += 1; return a }
+  const body = source.slice(pStart, pEnd) + '\n' + blocks.join('\n') + '\n' + retry + '\n' + source.slice(pFrom, pUpTo) + '\nreturn probe'
+  const build = new Function('config', 'pluginRoot', 'worktreePath', 'issue', 'trace', 'log', 'isAgentDeath', 'PROBE_SCHEMA', 'PROBE_PERSONA', 'callAgentSafe',
+    body)
+  const trace = []
+  const probe = build({}, '/plugin', '/wt', 678, trace, (m) => state.logs.push(m), () => isDeath, {}, 'persona', callAgentSafe)
+  return { probe, state, trace, sha256Hex: new Function(blocks[0] + '\nreturn sha256Hex')() }
+}
+const t678Line = (sha256Hex, command, json, { cmd } = {}) =>
+  `PROBE name=pr-state exit=0 sha=${'d'.repeat(64)} cmd=${cmd || sha256Hex(command)} json=${json}`
+await testCase('T678a probeRetryable(): truth table (#678)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T678a: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const blk = extractBetween(source, '// --- probeRetryable:start ---', '// --- probeRetryable:end ---')
+  if (!blk) return { ok: false, msg: 'probeRetryable block not found in pipeline source' }
+  const retryable = new Function(blk + '\nreturn probeRetryable')()
+  const five = ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify', 'unparseable-line']
+  const other = ['cmd-mismatch', 'name-mismatch', 'agent-death', 'no-attestation', 'verify-sha-mismatch']
+  const checks = [
+    ...five.map((r) => eq(`${r} on a read is retried`, retryable(r, false), true)),
+    ...five.map((r) => eq(`${r} on a gated write is never retried`, retryable(r, true), false)),
+    ...other.map((r) => eq(`${r} is not retried`, retryable(r, false), false)),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+await testCase('T678b probe(): the captured window-start pair of the canary run ends with the nonce in hand after one retry (#678)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T678b: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const command = "bash '/plugin/scripts/runtime/pr-state.sh' '--pr' '64' '--worktree' '/wt' '--mint-nonce' '1'"
+  // The window-start PROBE line of canary scenario B (issue 62, pull request 64): the nonce 1284fbb9d3de3559 and a files list
+  // starting with src; the VERIFY the probe agent copied carried six extra characters (":"src) after "files":["src.
+  const json = '{"nonce":"1284fbb9d3de3559","pr":64,"files":["src/a.js","src/b.js"],"comments":[]}'
+  const h0 = t678Harness(source, [{}])
+  if (!h0) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
+  const line = t678Line(h0.sha256Hex, command, json)
+  const altered = 'VERIFY ok line=' + line.replace('"files":["src', '"files":["src":"src')
+  const good = 'VERIFY ok line=' + line
+  const h = t678Harness(source, [{ line, verify: altered }, { line, verify: good }])
+  const parse = new Function(source.slice(source.indexOf('const PROBE_LINE ='), source.indexOf('// guards:parser-end', source.indexOf('const PROBE_LINE '))) + '\nreturn { parseProbeLine, parseVerifyLine }')()
+  const result = await h.probe('pr-state', command, { label: 'window-start', round: 0, noReuse: true, onFail: () => null })
+  const checks = [
+    eq('the PROBE line parses', parse.parseProbeLine(line) !== null, true),
+    eq('the inner altered line does not parse', parse.parseProbeLine(parse.parseVerifyLine(altered).line), null),
+    eq('the probe agent is called twice', h.state.calls, 2),
+    eq('the nonce is in hand after the retry', result && result.json && result.json.nonce, '1284fbb9d3de3559'),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+await testCase('T678c probe(): two copy-mismatches end fail-open naming the reason; a gated write is never retried (#678)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T678c: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const command = 'bash /plugin/x.sh'
+  const json = '{"files":["src/a.js"]}'
+  const h0 = t678Harness(source, [{}])
+  if (!h0) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
+  const line = t678Line(h0.sha256Hex, command, json)
+  const altered = { line, verify: 'VERIFY ok line=' + line.replace('"files":["src', '"files":["src":"src') }
+  const probeRun = async (scripted, options = {}, harnessOptions) => {
+    const h = t678Harness(source, scripted, harnessOptions)
+    const reasons = []
+    await h.probe('pr-state', command, { label: 'window-start', onFail: (r) => { reasons.push(r); return null }, ...options })
+    return { calls: h.state.calls, reasons }
+  }
+  const two = await probeRun([altered, altered])
+  const gated = await probeRun([altered, altered], { gateCmd: true })
+  const lineMismatch = await probeRun([{ line, verify: 'VERIFY ok line=' + line.replace('"src/a.js"', '"src/b.js"') }])
+  const unparseableVerify = await probeRun([{ line, verify: '' }])
+  const unparseableLine = await probeRun([{ line: '', verify: '' }])
+  const otherCommand = await probeRun([{ line: t678Line(h0.sha256Hex, command, json, { cmd: 'e'.repeat(64) }), verify: 'VERIFY ok line=x' }])
+  const death = await probeRun([altered], {}, { isDeath: true })
+  const from = source.indexOf("const r = await probe('pr-state'")
+  const onFailBody = from < 0 ? '' : source.slice(from, source.indexOf('})', from))
+  const checks = [
+    eq('two sha-mismatches: two calls', two.calls, 2),
+    eq('two sha-mismatches: onFail once with the reason', two.reasons, ['sha-mismatch']),
+    eq('a gated write is called once', gated.calls, 1),
+    eq('a gated write still fails with the reason', gated.reasons, ['sha-mismatch']),
+    eq('line-mismatch is retried once', lineMismatch.calls, 2),
+    eq('unparseable-verify is retried once', unparseableVerify.calls, 2),
+    eq('unparseable-line is retried once', unparseableLine.calls, 2),
+    eq('cmd-mismatch is not retried', otherCommand.calls, 1),
+    eq('agent-death is not retried', death.calls, 1),
+    eq('the prState onFail pushes the reason to the trace', onFailBody.includes('probe-failed:pr-state:') && onFailBody.includes('trace.push'), true),
   ]
   return checks.find(c => c) || { ok: true }
 })
@@ -5543,6 +5688,51 @@ await testCase('T263a (#263) worktree git-dir not writable → escalate before N
   return error ? error : { ok: true }
 })
 
+// T643a (#643) — the escalation names the session starting directory, the sandbox cause, the probe stderr and the docs pointer.
+await testCase('T643a (#643) worktree git-dir not writable → detail names the starting directory, the cause and the docs entry', async () => {
+  const writeError = 'touch: cannot touch: Operation not permitted'
+  const r = await run({
+    mode: 'auto',
+    sessionRoot: '/path/to/repo',
+    simulate: {
+      sam: 'GO',
+      gitDirWritable: { writable: false, gitDir: '/path/to/repo/.git/worktrees/issue-1', writeError },
+    },
+  })
+  const detail = String(r.detail || '')
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'worktree-git-dir-not-writable')
+  const missing = ['session starting directory', '/path/to/repo', '2.1.323', writeError].find(part => !detail.includes(part))
+  const error3 = missing ? { ok: false, msg: `detail: expected it to include ${JSON.stringify(missing)}, got ${JSON.stringify(detail)}` } : null
+  const error4 = detail.endsWith('docs/consumer-reference.md, Run reasons, worktree-git-dir-not-writable')
+    ? null
+    : { ok: false, msg: `detail: expected the docs pointer at the end, got ${JSON.stringify(detail)}` }
+  const error5 = eq('writeError', r.writeError, writeError)
+  const error = error1 || error2 || error3 || error4 || error5
+  return error ? error : { ok: true }
+})
+
+// T643b (#643) — the pure helper keeps naming the starting directory and the cause without sessionRoot or writeError.
+await testCase('T643b (#643) gitDirectoryNotWritableDetail variants without sessionRoot or writeError', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T643b: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const block = extractBetween(source, '// --- gitDirNotWritable:start ---', '// --- gitDirNotWritable:end ---')
+  if (!block) return { ok: false, msg: 'gitDirNotWritable marker block missing from deliver-pipeline.js' }
+  const { gitDirectoryNotWritableDetail } = new Function(block + '\nreturn { gitDirectoryNotWritableDetail }')()
+  const bare = gitDirectoryNotWritableDetail({ gitDir: '/g' })
+  const checks = [
+    ['session starting directory', bare],
+    ['not passed', bare],
+    ['no message', bare],
+    ['2.1.323', bare],
+    ['/g', bare],
+  ].find(([part, text]) => !text.includes(part))
+  return checks ? { ok: false, msg: `bare variant lacks ${JSON.stringify(checks[0])}: ${bare}` } : { ok: true }
+})
+
 // T263b (#263, negative control) — a writable git-dir is a no-op: proceeds through Dev/Review
 // to ready unchanged.
 await testCase('T263b (#263) worktree git-dir writable → no escalate, proceeds to ready', async () => {
@@ -6185,7 +6375,6 @@ await testCase('T182g validateAcceptanceItems: each refused shape names its item
     ['a two-line text', [{ text: 'first\nsecond' }], 'item 1: text must be one non-empty line'],
     ['a checkbox prefix in the text', [{ text: 'ok' }, { text: '- [ ] already a box' }], 'item 2: text must not carry'],
     ['an id comment in the text', [{ text: '<!-- ac:1 --> already numbered' }], 'item 1: text must not carry'],
-    ['the tag in the text, any case', [{ text: 'judge it [Human-Gate]' }], 'item 1: text must not carry'],
     ['a non-boolean humanGate', [{ text: 'ok', humanGate: 'yes' }], 'item 1: humanGate must be true or false'],
     ['a non-string command', [{ text: 'ok', command: 5 }], 'item 1: command must be a string'],
     ['a gate item with a command', [{ text: 'a person judges it', humanGate: true, command: 'node x.js' }], 'item 1: flagged humanGate but carries the command `node x.js`'],
@@ -6204,6 +6393,7 @@ await testCase('T182g validateAcceptanceItems: each refused shape names its item
     ['a command in a gate item\'s text (the plan check judges it)', [{ text: 'a person runs `bash x.sh` first', humanGate: true }]],
     ['a command on an item whose humanGate is false', [{ text: 'a person judges it', humanGate: false, command: 'dotnet test' }]],
     ['an arrow inside the text', [{ text: 'the --> arrow is fine', humanGate: false }, { text: 'so is this --> one', humanGate: true }]],
+    ['the tag at the end of the text, any case', [{ text: 'judge it [Human-Gate]' }]],
   ]
   for (const [label, entries] of accepted) {
     const issues = fns.validateAcceptanceItems(entries)
@@ -6212,6 +6402,41 @@ await testCase('T182g validateAcceptanceItems: each refused shape names its item
   const both = fns.validateAcceptanceItems([{ text: '' }, { text: 'fine' }, { text: 'x', humanGate: 'no' }])
   const error1 = eq('one issue per bad item, in item order', both.map((s) => s.split(':')[0]), ['item 1', 'item 3'])
   return error1 || { ok: true }
+})
+
+// T626a (#626) — a marker is refused only at the START of the text (where the rendering collides); a mention elsewhere is accepted and survives parse(render(x)).
+await testCase('T626a acceptance text: a leading marker is refused with its name, a mention elsewhere is accepted and round-trips', async () => {
+  const fns = t182Block()
+  if (!fns) return t182Skip('T626a')
+  const mentions = [
+    { text: 'mentions the [human-gate] tag mid-sentence' },
+    { text: 'a trailing mention of the [Human-Gate]' },
+    { text: 'an id mention <!-- ac:7 --> inside the sentence' },
+  ]
+  const mentionError = eq('mentions are accepted', fns.validateAcceptanceItems(mentions), [])
+  if (mentionError) return mentionError
+  const leading = [
+    ['- [ ] x', 'the "- [ ]" prefix'],
+    ['<!-- ac:3 --> x', 'an "<!-- ac:N -->" id'],
+    ['[human-gate] x', 'the [human-gate] tag'],
+    ['[Human-Gate] x', 'the [human-gate] tag'],
+  ]
+  const messages = []
+  for (const [text, name] of leading) {
+    const issues = fns.validateAcceptanceItems([{ text }])
+    const message = issues[0] || ''
+    if (issues.length !== 1 || !message.includes('item 1: text must not carry') || !message.includes(name) || !message.includes('at its start')) {
+      return { ok: false, msg: `${text}: expected one issue naming ${name} at its start, got ${JSON.stringify(issues)}` }
+    }
+    messages.push(message)
+  }
+  const differError = eq('the three leading messages differ', new Set(messages.slice(0, 3)).size, 3)
+  if (differError) return differError
+  const plain = { id: 1, text: 'mentions the [human-gate] tag mid-sentence', humanGate: false }
+  const plainError = eq('non-gate mention round-trips', fns.parseChecklist(fns.renderLine(plain)), [plain])
+  if (plainError) return plainError
+  const gate = { ...plain, humanGate: true }
+  return eq('gate mention round-trips', fns.parseChecklist(fns.renderLine(gate)), [gate]) || { ok: true }
 })
 
 // T182h (#182) — source-anchored: the new text is interpolated where the contract needs it, once per site, and the two
@@ -7191,6 +7416,27 @@ await testCase('T212b a tick retried after a digest mismatch that repeats parks:
   return error1 || error2 || error3 || error4 || { ok: true }
 })
 
+// #661: when r2Applies, the R2 fixture item is one of the engine's items (id, Nick's block, Morgan's boxes, tick by id).
+const T661_R2_LINE = '- [ ] <!-- ac:4 --> **ac:4** fixture `fixtures/incidents/1-*.json` present, replayed red on base and green on the branch by `scripts/run-offline.cjs`'
+await testCase('T661a r2Applies: the R2 fixture item is an engine item (ac:4) in Nick\'s block and ticked by id', async () => {
+  const r = await run({ mode: 'auto', config: R2_ENGINE_CONFIG, issueType: 'bug', simulate: { sam: { 1: t182Sam(T183_PLAIN) }, samTargetFiles: ['workflows/deliver-pipeline.js'], morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true, true) }] } })
+  const p = r.nickPromptPreview || ''
+  const error1 = eq('status', r.status, 'ready')
+  const error2 = includes('ticked trace', r.trace || [], 'acceptance-ticked:round=0,n=4')
+  const error3 = includes('nickPromptPreview carries the engine R2 line', p, T661_R2_LINE)
+  const error4 = p.includes('add this acceptance item to the checklist verbatim') ? { ok: false, msg: 'nickPromptPreview: tells Nick to add the R2 item itself' } : null
+  return error1 || error2 || error3 || error4 || { ok: true }
+})
+
+await testCase('T661b r2Applies false: no R2 engine item, 3 boxes ticked', async () => {
+  const r = await run({ mode: 'auto', config: R2_ENGINE_CONFIG, issueType: 'bug', simulate: { sam: { 1: t182Sam(T183_PLAIN) }, samTargetFiles: ['agents/nick.md'], morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] } })
+  const p = r.nickPromptPreview || ''
+  const error1 = eq('status', r.status, 'ready')
+  const error2 = includes('ticked trace', r.trace || [], 'acceptance-ticked:round=0,n=3')
+  const error3 = p.includes('fixtures/incidents/') || p.includes('ac:4') ? { ok: false, msg: 'nickPromptPreview: unexpected R2 item or ac:4' } : null
+  return error1 || error2 || error3 || { ok: true }
+})
+
 await testCase('T444 the tick entry of the trace names the round and the number of boxes ticked: two boxes ticked in round 1 record acceptance-ticked:round=1,n=2', async () => {
   const r = await t183Review({
     prBody: t183Body(T183_L3),
@@ -8048,6 +8294,25 @@ await testCase('T469c review entry with a reconciled prefix → ready reports th
   return eq('status', r.status, 'ready') || eq('branch', r.branch, 'feat/issue-1') || { ok: true }
 })
 
+// T622a (#622) — the Sam plan-comment lookup is paginated: without `--paginate`, `gh api .../comments` returns only
+// the first 30 comments, so past 30 the marker lookup misses and a second plan comment is created. No Sam prompt
+// preview seam exists and none is added (a `samPromptPreview` would be a new seam, a one-way door), so the assertion
+// is anchored on the prompt template source; `samScoutPrompt` interpolates only constants into that line.
+await testCase('T622a the Sam plan-comment lookup passes --paginate (#622)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T622a: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const from = source.indexOf('const samScoutPrompt =')
+  const to = from < 0 ? -1 : source.indexOf('VERSION RULE: do NOT bump', from)
+  const slice = from < 0 || to < 0 ? '' : source.slice(from, to)
+  const error1 = eq('Sam prompt slice found', slice.length > 0, true)
+  const error2 = includes('paginated plan lookup', slice, `comments --paginate --jq '.[]|select(.body|startswith("\${planMarker}"))|.id'`)
+  const error3 = eq('no unpaginated lookup left in the Sam prompt', slice.includes('comments --jq'), false)
+  return error1 || error2 || error3 || { ok: true }
+})
+
 // T123 (#42) — every test ID is unique across the suite. Must stay the LAST case so `results`
 // holds every other case name. Includes a negative control proving the detector really detects.
 // T533 (#533) — a plan reference instead of a retyped planText. The engine pins the sha256 of the plan artifact when it
@@ -8248,6 +8513,262 @@ await testCase('T545h the run-state lines are interpolated in the Theo, Sam and 
   return eq('interpolations of RUN_STATE_LINES', source.split('${RUN_STATE_LINES}').length - 1, 3)
     || eq('header rows of the five arguments', source.split('\n').filter((line) => /^\/\/ \| `(title|parallel|decided|merged|epic)` \|/.test(line)).length, 5)
     || { ok: true }
+})
+
+// T631a-i (#631) — a proven box of a bound run counts only when Morgan executed the exact command of its item.
+// Vectors are literals checked through the extracted sha256Hex; the source-anchored cases skip without SUITE_ARGS.fpSource.
+const T631_ITEMS = [
+  { id: 1, text: 'a', humanGate: false, command: 'git grep -c foo -- a.txt' },
+  { id: 2, text: 'the maintainer confirms the wording', humanGate: true },
+  { id: 3, text: 'b', humanGate: false, command: 'bash t.sh' },
+]
+const T631_LINES = 'proof-command ac:1: git grep -c foo -- a.txt\nproof-command ac:3: bash t.sh'
+const T631_ENTRIES = [{ text: 'a', command: 'git grep -c foo -- a.txt' }, { text: 'the maintainer confirms the wording', humanGate: true }, { text: 'b', command: 'bash t.sh' }]
+const t631Fns = () => t182Block()
+await testCase('T631a binding pure functions: reviewLine, proof lines, issues table, note, window traces', async () => {
+  const f = t631Fns()
+  const sha = t533Sha()
+  if (!f || !sha) return t182Skip('T631a')
+  const hash = (s) => sha(s)
+  const check1 = eq('reviewLine plain', f.reviewLine('/w/x', 'git status --porcelain'), "cd '/w/x' && git status --porcelain")
+  const check2 = eq('reviewLine quote', f.reviewLine("/w/o'b", 'git status --porcelain'), "cd '/w/o'\\''b' && git status --porcelain")
+  const check3 = eq('reviewLine space', f.reviewLine('/w/a b', 'ls'), "cd '/w/a b' && ls")
+  const check4 = eq('proofLinesText', f.proofLinesText(T631_ITEMS), T631_LINES)
+  const check5 = eq('proofLinesText none', f.proofLinesText([{ id: 1, text: 'a', humanGate: false }]), '')
+  const check6 = eq('proofLinesOf', f.proofLinesOf('x\r\n' + T631_LINES.split('\n')[0] + '\r\n  proof-command indented\n' + T631_LINES.split('\n')[1]), T631_LINES)
+  const cm = f.commandsFromPlan(T631_LINES + '\nproof-command ac:3: other')
+  const check7 = eq('commandsFromPlan', [...f.commandsFromPlan(T631_LINES).entries()], [[1, 'git grep -c foo -- a.txt'], [3, 'bash t.sh']])
+  const check8 = eq('commandsFromPlan conflict', cm.get(3), null)
+  const pi = (items, plan, digest) => f.proofCommandIssues(items, plan, digest, hash, 'p.md').length
+  const good = hash(T631_LINES)
+  const check9 = eq('no line gives []', pi(T631_ITEMS, 'no contract here', good), 0)
+  const check10 = eq('equal lines', pi(T631_ITEMS, 'x\n' + T631_LINES + '\n', good), 0)
+  const check11 = eq('missing line', pi(T631_ITEMS, 'x\n' + T631_LINES.split('\n')[0], null), 1)
+  const check12 = eq('altered line', pi(T631_ITEMS, T631_LINES + ' ', null), 1)
+  const check13 = eq('line while no command', pi([{ id: 1, text: 'a', humanGate: false }], T631_LINES, null), 1)
+  const check14 = eq('command with newline', pi([{ id: 1, text: 'a', humanGate: false, command: 'a\nb' }], 'proof-command ac:1: a', null) >= 1, true)
+  const check15 = eq('differing artifact digest', pi(T631_ITEMS, T631_LINES, hash('other')), 1)
+  const check16 = eq('null digest adds nothing', pi(T631_ITEMS, T631_LINES, null), 0)
+  const note = f.reviewAttestNote('0123456789abcdef', T631_ITEMS, '/w/x')
+  const phrase = 'never run a box line in the background'
+  const check17 = eq('note phrase once', note.split(phrase).length - 1, 1)
+  const check18 = eq('note lines', note.includes("ac:1: cd '/w/x' && git grep -c foo -- a.txt\nac:3: cd '/w/x' && bash t.sh") && note.includes('<!-- pipeline-attest nonce=0123456789abcdef -->'), true)
+  const check19 = eq('note empty', [f.reviewAttestNote('', T631_ITEMS, '/w/x'), f.reviewAttestNote('0123456789abcdef', [{ id: 1, text: 'a', humanGate: false }], '/w/x')], ['', ''])
+  const check20 = eq('windowStartTraces', [f.windowStartTraces(null, 0), f.windowStartTraces({ nonce: 'n' }, 1), f.windowStartTraces({ nonce: 'n', forgeable: true }, 2), f.windowStartTraces({ forgeable: true }, 3)],
+    [['review-nonce-unavailable:0'], [], ['review-attest-forgeable:2'], ['review-nonce-unavailable:3', 'review-attest-forgeable:3']])
+  const check21 = eq('recordEmptyTraces', [f.recordEmptyTraces([1], [], 0), f.recordEmptyTraces([1], undefined, 1), f.recordEmptyTraces([1], ['k'], 2), f.recordEmptyTraces([], [], 3)], [['review-record-empty:0'], ['review-record-empty:1'], [], []])
+  return check1 || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check9 || check10 || check11 || check12 || check13 || check14 || check15 || check16 || check17 || check18 || check19 || check20 || check21 || { ok: true }
+})
+
+await testCase('T631b commandsDigest vectors and a resume that binds only lines hashing to planRef.commandsDigest', async () => {
+  const f = t631Fns()
+  const sha = t533Sha()
+  if (!f || !sha) return t182Skip('T631b')
+  const items = T631_ITEMS
+  const good = 'c00f0946f1ea366f85676dc85b566e66cabb5bb31c14f8c4c548f6c78f55f664'
+  const check1 = eq('digest vector', f.commandsDigest(items, sha), good)
+  const altered = [items[0], items[1], { ...items[2], command: 'bash t.sh ' }]
+  const check2 = eq('altered byte', f.commandsDigest(altered, sha), 'be56f6f364fdf4ee6f980e91da37242dbc6590daf1121629100129fb8c6b70d5')
+  const check3 = eq('no command gives null', f.commandsDigest([{ id: 1, text: 'a', humanGate: false }], sha), null)
+  const planText = t182Sam(T182_ITEMS).plan
+  const withLines = (lines) => planText + lines + '\n'
+  const base = t182Sam(T182_ITEMS)
+  const plan = (lines) => withLines(lines)
+  const itemsOfPlan = f.itemsFromPlan(plan(T631_LINES))
+  const idsOk = itemsOfPlan !== null && itemsOfPlan.length === 3
+  const resume = (text, digest) => t533Message({
+    entryStage: 'review', prNumber: 7, planText: text,
+    planRef: { issue: 1, digest: sha(text), ...(digest ? { commandsDigest: digest } : {}) },
+    simulate: { morgan: [{ verdict: 'LGTM' }] },
+  })
+  const heldItems = f.withCommands(itemsOfPlan, f.commandsFromPlan(plan(T631_LINES)))
+  const tokenDigest = f.commandsDigest(heldItems, sha)
+  const check4 = eq('lines hash back to the vector', idsOk && tokenDigest, good)
+  const bad = await resume(plan(T631_LINES.replace('bash t.sh', 'bash t.sh ')), tokenDigest)
+  const missing = await resume(plan(T631_LINES.split('\n')[0]), tokenDigest)
+  const check5 = eq('altered line throws', typeof bad === 'string' && bad.startsWith('plan-ref-mismatch'), true)
+  const check6 = eq('missing line throws', typeof missing === 'string' && missing.startsWith('plan-ref-mismatch'), true)
+  const none = await resume(plan(T631_LINES), null)
+  const check7 = eq('no digest binds nothing and does not throw', none, null)
+  return check1 || check2 || check3 || check4 || check5 || check6 || check7 || { ok: true }
+})
+
+// A plan whose items carry the T631 commands: the plan text holds the item lines and, optionally, proof-command lines.
+const t631Plan = (items, lines) => ({
+  plan: '## Plan\n1. change it\ntargetFiles: none\n\n## Acceptance checklist\n' + t182Lines(items, true, false).join('\n') + '\n' + (lines ? lines + '\n' : ''),
+  acceptanceItems: items.map((item) => (item.command ? { text: item.text, humanGate: item.humanGate, command: item.command } : { text: item.text, humanGate: item.humanGate })),
+})
+const T631_PLAN_ITEMS = [
+  { text: 'item one', humanGate: false, command: 'git grep -c foo -- a.txt' },
+  { text: 'item two', humanGate: false, command: 'bash t.sh' },
+]
+await testCase('T631c plan gate: no line is unbound, a partial contract is refused, exact lines pass, the artifact read is real', async () => {
+  const f = t631Fns()
+  const sha = t533Sha()
+  const source = SUITE_ARGS.fpSource
+  if (!f || !sha || !source) return t182Skip('T631c')
+  const lines2 = 'proof-command ac:1: git grep -c foo -- a.txt\nproof-command ac:2: bash t.sh'
+  const refusals = (r) => (r.trace || []).filter((t) => String(t).startsWith('plan-proof-commands-refused:'))
+  const none = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan(T631_PLAN_ITEMS, '') }, planCheck: T182_CONFORMING } })
+  const check1 = eq('no contract: no refusal', refusals(none), [])
+  const check1b = eq('no contract: no commandsDigest', none.planRef && none.planRef.commandsDigest, undefined)
+  const partial = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan(T631_PLAN_ITEMS, lines2.split('\n')[0]), 2: t631Plan(T631_PLAN_ITEMS, lines2.split('\n')[0]) }, planCheck: T182_CONFORMING } })
+  const check2 = eq('partial contract refused at pass 1', refusals(partial)[0], 'plan-proof-commands-refused:1')
+  const noCommand = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan([{ text: 'item one', humanGate: false }], 'proof-command ac:1: x'), 2: t631Plan([{ text: 'item one', humanGate: false }], 'proof-command ac:1: x') }, planCheck: T182_CONFORMING } })
+  const check3 = eq('a line while no item carries a command is refused', refusals(noCommand)[0], 'plan-proof-commands-refused:1')
+  const exact = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan(T631_PLAN_ITEMS, lines2) }, planCheck: T182_CONFORMING } })
+  const check4 = eq('exact lines: no refusal', refusals(exact), [])
+  const check5 = eq('exact lines pin the digest', exact.planRef && exact.planRef.commandsDigest, sha(lines2))
+  // the real PLAN_ARTIFACT_JS with a stub fs and a stub crypto backed by sha256Hex
+  const start = source.indexOf('const PLAN_ARTIFACT_JS = ')
+  const js = new Function(source.slice(start, source.indexOf('\n', start)) + '\nreturn PLAN_ARTIFACT_JS')()
+  const runJs = (fileText, fail) => {
+    const out = []
+    const fsStub = { readFileSync: () => { if (fail) throw new Error('nope'); return { toString: () => fileText, text: fileText } } }
+    const hashStub = { createHash: () => { const o = { data: '', update(b) { o.data = typeof b === 'string' ? b : b.text; return o }, digest() { return sha(o.data) } }; return o } }
+    new Function('require', 'process', 'console', js)((m) => (m === 'fs' ? fsStub : hashStub), { argv: ['node', 'p.md'] }, { log: (x) => out.push(x) })
+    return out
+  }
+  const art = 'x\n' + lines2 + '\n'
+  const same = runJs(art, false)
+  const diff = runJs(art.replace('bash t.sh', 'bash t.sh '), false)
+  const check6 = eq('lines digest equals the plan\'s', same, [sha(art), sha(lines2)])
+  const check7 = eq('one byte differs', diff[1] !== same[1], true)
+  const check8 = eq('read failure', runJs('', true), ['PLAN-DIGEST-ERROR'])
+  const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
+  const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
+  const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues)'), true)
+  const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
+  return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check9 || check10 || { ok: true }
+})
+
+await testCase('T631d demotion: a proven bound box whose exact command is not in reviewKeys is demoted', async () => {
+  const f = t631Fns()
+  const sha = t533Sha()
+  if (!f || !sha) return t182Skip('T631d')
+  const keyOf = (s) => sha(s).slice(0, 16)
+  const check0 = eq('key vector plain', keyOf("cd '/w/x' && git status --porcelain"), 'ea2b8547dee67be2')
+  const check0b = eq('key vector quoted', keyOf("cd '/w/o'\\''b' && git status --porcelain"), 'aac05bf38d926eac')
+  const items = [
+    { id: 1, text: 'a', humanGate: false, command: 'git status --porcelain' },
+    { id: 2, text: 'g', humanGate: true },
+    { id: 3, text: 'c', humanGate: false, command: 'bash t.sh' },
+    { id: 4, text: 'd', humanGate: false },
+  ]
+  const boxes = [
+    { id: 1, humanGate: false, proven: true }, { id: 2, humanGate: true, proven: true },
+    { id: 3, humanGate: false, proven: false }, { id: 4, humanGate: false, proven: true },
+  ]
+  const k1 = keyOf("cd '/w/x' && git status --porcelain")
+  const check1 = eq('recorded key keeps the box', f.attestDemotions(boxes, items, [k1], keyOf, '/w/x'), [])
+  const check2 = eq('a key of no item is ignored, the box is demoted', f.attestDemotions(boxes, items, ['0123456789abcdef'], keyOf, '/w/x'), [1])
+  const check3 = eq('empty, absent, not a list demote every proven bound box', [f.attestDemotions(boxes, items, [], keyOf, '/w/x'), f.attestDemotions(boxes, items, undefined, keyOf, '/w/x'), f.attestDemotions(boxes, items, 'k', keyOf, '/w/x')], [[1], [1], [1]])
+  const check4 = eq('unbound, gate and unproven boxes are kept', f.attestDemotions(boxes, items, [], keyOf, '/w/x').includes(4) || f.attestDemotions(boxes, items, [], keyOf, '/w/x').includes(2) || f.attestDemotions(boxes, items, [], keyOf, '/w/x').includes(3), false)
+  const check5 = eq('another worktree is another key', f.attestDemotions(boxes, items, [k1], keyOf, '/w/y'), [1])
+  // an LGTM carrying a demoted box becomes REQUIRED_CHANGES (the engine path under simulate has the gate off; the table is the proof)
+  return check0 || check0b || check1 || check2 || check3 || check4 || check5 || { ok: true }
+})
+
+await testCase('T631e review window: mint on the window start only, nonce on the window end only, note only with a nonce, nothing under simulate', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) return t182Skip('T631e')
+  const start = source.indexOf('const reviewerWindowStart = async')
+  const startEnd = source.indexOf('const flagReviewerWindowIssues')
+  const win = source.slice(start, startEnd)
+  const check1 = eq('mintNonce passed on the window start, once', source.split('mintNonce: true').length - 1, 1)
+  const check2 = eq('window start passes it', win.includes("prState('window-start', round, bound ? { mintNonce: true } : {})"), true)
+  const check3 = eq('windowNonce reset first, before the simulate return', win.indexOf('windowNonce = null') > 0 && win.indexOf('windowNonce = null') < win.indexOf('if (simulate)'), true)
+  const check4 = eq('window end passes the nonce', source.includes("prState('window-end', round, { ...(windowStart ? { since: windowStart } : {}), ...(windowNonce ? { nonce: windowNonce } : {}) })"), true)
+  const check5 = eq('note appended only when the nonce is set', source.includes('if (windowNonce) prompt += reviewAttestNote(windowNonce, samAcceptanceItems, worktreePath)'), true)
+  const check6 = eq('window start traces pushed', win.includes('windowStartTraces(st, round)'), true)
+  const check7 = eq('attestBound is false under simulate', source.includes('const attestBound = () => !simulate &&'), true)
+  const check8 = eq('--mint-nonce and --nonce only behind a flag of prState', source.split("'--mint-nonce'").length - 1 === 1 && source.split("'--nonce', nonce").length - 1 === 1, true)
+  return check1 || check2 || check3 || check4 || check5 || check6 || check7 || check8 || { ok: true }
+})
+
+await testCase('T631f box mapping: demote before the boxes are assigned, then review-record-empty and box-unbound, inside attestBound()', async () => {
+  const f = t631Fns()
+  const source = SUITE_ARGS.fpSource
+  if (!f || !source) return t182Skip('T631f')
+  const a = source.indexOf('const mapMorganBoxes = ')
+  const body = source.slice(a, source.indexOf('const callMorganGuarded', a))
+  const indexBound = body.indexOf('if (attestBound()) {')
+  const indexDem = body.indexOf('attestDemotions(')
+  const indexAssign = body.indexOf('boxesMapped = mapped.boxes.map(')
+  const indexEmpty = body.indexOf('recordEmptyTraces(demoted, keys, round)')
+  const indexUnbound = body.indexOf('unboundTraces(boxesMapped, samAcceptanceItems)')
+  const check1 = eq('order inside the bound branch', indexBound > 0 && indexBound < indexDem && indexDem < indexAssign && indexAssign < indexEmpty && indexEmpty < indexUnbound, true)
+  const check2 = eq('keys only from the probe reviewKeys', body.includes('const keys = endState && endState.reviewKeys') && !body.includes('planText') && !body.includes('prBody'), true)
+  const items = [
+    { id: 1, text: 'a', humanGate: false, command: 'x' }, { id: 2, text: 'g', humanGate: true },
+    { id: 3, text: 'u', humanGate: false }, { id: 4, text: 'p', humanGate: false }, { id: 5, text: 'v', humanGate: false },
+  ]
+  const boxes = [
+    { id: 1, humanGate: false, proven: true }, { id: 2, humanGate: true, proven: true }, { id: 3, humanGate: false, proven: true },
+    { id: 4, humanGate: false, proven: false }, { id: 5, humanGate: false, proven: true },
+  ]
+  const check3 = eq('only proven non-gate boxes with no command are traced', f.unboundTraces(boxes, items), ['box-unbound:3', 'box-unbound:5'])
+  return check1 || check2 || check3 || { ok: true }
+})
+
+await testCase('T631g tick: --expect-block only in a bound run, the two-argument argv is unchanged', async () => {
+  const f = t631Fns()
+  const sha = t533Sha()
+  const source = SUITE_ARGS.fpSource
+  if (!f || !sha || !source) return t182Skip('T631g')
+  const two = f.tickIdsArgv(7, [1, 3])
+  const check1 = eq('two arguments', two, ['--pr', 7, '--mode', 'tick-ids', '--ids', '1,3'])
+  const check2 = eq('three arguments', f.tickIdsArgv(7, [1, 3], 'f'.repeat(64)), [...two, '--expect-block', 'f'.repeat(64)])
+  const items = [
+    { id: 1, text: '`git grep -c foo -- a.txt` prints `1`', humanGate: false },
+    { id: 2, text: 'the maintainer confirms the wording', humanGate: true },
+    { id: 3, text: '`bash t.sh` ends with `failed=0`', humanGate: false },
+  ]
+  const check3 = eq('block digest vector', sha(f.blockDigestText(items)), '44505406f0dcc318bf7890b005578f2849396cb7c469bce66e119e6b4aeb0377')
+  const check4 = eq('digest only when attestBound()', source.includes('tickIdsArgv(pr, tickIds, attestBound() ? sha256Hex(blockDigestText(samAcceptanceItems)) : undefined)'), true)
+  return check1 || check2 || check3 || check4 || { ok: true }
+})
+
+await testCase('T631h the only agent type the engine can give Morgan is lgtmgate:Morgan', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) return t182Skip('T631h')
+  const a = source.indexOf('const PIPELINE_ROLES')
+  const b = source.indexOf('// --- projectSpecifics:start')
+  const normalize = new Function(source.slice(a, b) + '; return normalizeAgentType')()
+  const check1 = eq("agentType: 'Morgan' occurs twice", source.split("agentType: 'Morgan'").length - 1, 2)
+  const check2 = eq('no personaFallback beside Morgan', source.split('\n').filter((l) => l.includes("agentType: 'Morgan'") && l.includes('personaFallback')).length, 0)
+  const check3 = eq('callAgent, not callAgentSafe', source.includes("callAgent('morgan'") && !source.includes("callAgentSafe('morgan'"), true)
+  const check4 = eq('normalized', [normalize('Morgan'), normalize('morgan'), normalize('lgtmgate:probe')], ['lgtmgate:Morgan', 'morgan', 'lgtmgate:probe'])
+  return check1 || check2 || check3 || check4 || { ok: true }
+})
+
+await testCase('T631i binding rule on the recorded shape: a placeholder command and no proof-command line binds nothing', async () => {
+  const f = t631Fns()
+  const sha = t533Sha()
+  const source = SUITE_ARGS.fpSource
+  if (!f || !sha || !source) return t182Skip('T631i')
+  const entries = [0, 1, 2, 3].map((n) => ({ text: 'item ' + n, humanGate: false, command: '_' }))
+  const plan = 'plan with no contract line\n'
+  const check1 = eq('bindCommands equals numberItems', f.bindCommands(f.numberItems(entries), entries, plan), f.numberItems(entries))
+  const check2 = eq('no command key', f.bindCommands(f.numberItems(entries), entries, plan).some((item) => 'command' in item), false)
+  const check3 = eq('contractAbsent', f.contractAbsent(entries, plan), true)
+  const check4 = eq('proofCommandIssues empty', f.proofCommandIssues(f.numberItems(entries), plan, null, sha, 'p.md'), [])
+  const check5 = eq('commandsDigest null', f.commandsDigest(f.bindCommands(f.numberItems(entries), entries, plan), sha), null)
+  const withLine = 'proof-command ac:1: _\nproof-command ac:2: _\nproof-command ac:3: _\nproof-command ac:4: _\n'
+  const bound = f.bindCommands(f.numberItems(entries), entries, withLine)
+  const check6 = eq('with a line the commands are kept', bound.map((item) => item.command), ['_', '_', '_', '_'])
+  // every engine occurrence of the new flags and labels sits behind attestBound() or proofLinesOf(
+  const lines = source.split('\n')
+  const bad = []
+  lines.forEach((l, index) => {
+    for (const needle of ["'--mint-nonce'", "'--nonce'", "'--expect-block'", "label: 'plan-artifact'", "'box-unbound:", '`box-unbound:']) {
+      if (!l.includes(needle) || l.trimStart().startsWith('//')) continue
+      const around = lines.slice(Math.max(0, index - 40), index + 1).join('\n')
+      if (!around.includes('attestBound()') && !around.includes('proofLinesOf(') && !around.includes('mintNonce') && !around.includes('if (nonce)') && !around.includes('blockDigest') && !around.includes('readPlanArtifact')) bad.push(`${index + 1}: ${needle}`)
+    }
+  })
+  const check7 = eq('no unguarded occurrence', bad, [])
+  return check1 || check2 || check3 || check4 || check5 || check6 || check7 || { ok: true }
 })
 
 await testCase('T123 test IDs are unique across the suite (no duplicated T<n>)', async () => {
