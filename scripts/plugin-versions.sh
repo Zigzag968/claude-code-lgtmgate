@@ -10,7 +10,10 @@
 # contains the project. Among the applicable entries of one channel the most specific scope loads (local, project, user): the
 # others are SHADOWED, listed with a note and never counted; an enabled local or project entry that does not apply is listed,
 # never counted (OTHER-PROJECT; an unknown scope is still counted). --loaded-root is the plugin root the session loaded (the runbook
-# substitutes it in the command text); when it is not an enabled, non-shadowed install of the project, LOADED-CACHE is a problem.
+# substitutes it in the command text). With it, the loaded root decides (#732): its version is the listed version of the installs
+# whose installPath is that root, and LOADED-ROOT or LOADED-CACHE is a problem only when that version is not the target, or when no
+# enabled install backs the root. Only with --loaded-root, a stale record of a LINKED worktree of the repository of the current
+# directory (`git worktree list --porcelain`, every entry but the first, which is the main checkout) is informational.
 # One line per install: <scope> project=<projectPath or -> channel=<marketplace> enabled=<true|false> version=<v>, followed by
 #   ` MISMATCH: found <v>, target <t>` when the install is enabled and its version is not the target (string equality: a
 #   disabled install never counts, like the stale channel left next to the beta one);
@@ -22,13 +25,22 @@
 #   `MARKETPLACE-CONFLICT: <name> is declared with different sources: <file> (<kind> <value>), ...` when one marketplace name
 #   is declared in two or more of the user, project and local settings files (`extraKnownMarketplaces`) with different `source`
 #   objects (whole-object comparison); one problem per name, whatever the plugin;
-#   `LOADED-CACHE: ... remove the loaded one: claude plugin uninstall <plugin>@<channel> --scope <scope>` (printed, never run).
+#   ` STALE-WORKTREE-RECORD: found <v>, target <t> (informational, not counted: the loaded root decides)` instead of MISMATCH, with
+#   --loaded-root, on an enabled local or project record of a linked worktree whose version is not the target;
+#   ` REPOSITORY-CHECKOUT: not loaded for this project, not counted` instead of OTHER-PROJECT, with --loaded-root, when the project
+#   is a checkout (main or linked) of the repository of the current directory;
+#   `LOADED-ROOT: <root> is the loaded plugin root MISMATCH: found <v>, target <t>; remedy: ...` when the loaded root is an install
+#   of the project and its version is not the target;
+#   `LOADED-CACHE: the loaded plugin root is the <scope> install <plugin>@<channel> version <v> (<root>); the install for this project
+#   is <cur>; ...; remedy: ...` when the loaded root is not an install of the project and its version is not the target, or no enabled
+#   install backs it. The remedy (printed, never run; from the main checkout) is an update, an enable or a restart, never a removal.
 # --check (#731, the pre-launch and post-merge gate): also counts the installs scoped (local or project) to a WORKTREE of the repository of the
 #   current directory (`git worktree list --porcelain`), which the default mode hides as OTHER-PROJECT: such a line carries ` WORKTREE-INSTALL`
-#   and, when its version is not the target, ` MISMATCH: found <v>, target <t>` (one problem). Without --check the output is unchanged.
+#   and, when its version is not the target, ` MISMATCH: found <v>, target <t>` (one problem; with --loaded-root a linked worktree's record
+#   gets STALE-WORKTREE-RECORD instead, not counted). Without --check and --loaded-root the output is unchanged.
 # Last line: `plugin-versions: <n> install(s) of <plugin>, target <t>, <k> problem(s)`, or `plugin-versions: no install of
 # <plugin> found`. Read-only: the only external call is `claude plugin list --json`; the three settings files are read.
-# Exit: 0 clean (or no install), 1 any MISMATCH (a WORKTREE-INSTALL one included), CONFLICT, MARKETPLACE-CONFLICT or LOADED-CACHE, 2 cannot decide (no target, claude failed, the payload
+# Exit: 0 clean (or no install; informational lines never count), 1 any MISMATCH (a WORKTREE-INSTALL one included), CONFLICT, MARKETPLACE-CONFLICT, LOADED-ROOT or LOADED-CACHE, 2 cannot decide (no target, claude failed, the payload
 # is not the expected list, the loaded root matches no listed install, the CLI reports a local or project install of this project disabled while that project's
 # .claude/settings.local.json or settings.json enables it: the sandbox hides that file from the CLI, #480): it never reports "all fine" on something it could not read.
 # Updating an install is a user-level action: the command is printed by the runbook (skills/deliver/SKILL.md step 0), never run here.
@@ -65,9 +77,9 @@ fi
 # 2. the installs, captured before any parsing (a failed claude is a failure, never an empty list)
 listing="$(claude plugin list --json </dev/null)" || die2 "claude plugin list --json failed"
 
-# --check: the worktrees of the repository of the current directory (empty outside a git repository)
+# --check or --loaded-root: the worktrees of the repository of the current directory, main checkout first (empty outside a git repository)
 worktrees=""
-if [ "$CHECK" -eq 1 ]; then
+if [ "$CHECK" -eq 1 ] || [ -n "$LOADED" ]; then
   worktrees="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')" || worktrees=""
 fi
 
@@ -79,7 +91,8 @@ plugin, target, project, loaded = sys.argv[1:5]
 RANK = {"user": 1, "project": 2, "local": 3}
 rp = os.path.realpath(project)
 check = os.environ.get("CHECK") == "1"
-wts = {os.path.realpath(w) for w in os.environ.get("WORKTREES", "").split("\n") if w}
+wt_list = [os.path.realpath(w) for w in os.environ.get("WORKTREES", "").split("\n") if w]
+wts, main, linked = set(wt_list), (wt_list[0] if wt_list else None), set(wt_list[1:])
 
 def fail(msg):
     print("plugin-versions: " + msg, file=sys.stderr)
@@ -180,22 +193,30 @@ if loaded:
 
 problems = 0
 groups = {}
+def judge(r):
+    """The suffix of a judged install whose version may differ from the target; counts the problem."""
+    global problems
+    if r["version"] == target:
+        return ""
+    if loaded and r["scope"] in ("local", "project") and r["proj"] != "-" and os.path.realpath(r["proj"]) in linked:
+        return " STALE-WORKTREE-RECORD: found %s, target %s (informational, not counted: the loaded root decides)" % (r["version"], target)
+    problems += 1
+    return " MISMATCH: found %s, target %s" % (r["version"], target)
+
 for r in rows:
     line = "%s project=%s channel=%s enabled=%s version=%s" % (r["scope"], r["proj"], r["market"], "true" if r["enabled"] else "false", r["version"])
     if r["enabled"] and r["shadow"]:
         line += " SHADOWED by %s install version %s" % (r["shadow"]["scope"], r["shadow"]["version"])
     elif check and r["enabled"] and r["scope"] in ("local", "project") and not r["applies"] and r["proj"] != "-" and os.path.realpath(r["proj"]) in wts:
-        line += " WORKTREE-INSTALL"
-        if r["version"] != target:
-            line += " MISMATCH: found %s, target %s" % (r["version"], target)
-            problems += 1
+        line += " WORKTREE-INSTALL" + judge(r)
     elif r["enabled"] and r["scope"] in RANK and not r["applies"]:
-        line += " OTHER-PROJECT: not loaded for this project, not counted"
+        if loaded and r["proj"] != "-" and os.path.realpath(r["proj"]) in wts:
+            line += " REPOSITORY-CHECKOUT: not loaded for this project, not counted"
+        else:
+            line += " OTHER-PROJECT: not loaded for this project, not counted"
     elif r["enabled"]:
         groups.setdefault((r["scope"], r["proj"]), set()).add(r["market"])
-        if r["version"] != target:
-            line += " MISMATCH: found %s, target %s" % (r["version"], target)
-            problems += 1
+        line += judge(r)
     print(line)
 for (scope, proj) in sorted(groups):
     if len(groups[(scope, proj)]) > 1:
@@ -205,12 +226,26 @@ for (scope, proj) in sorted(groups):
 for l in decl_lines:
     print(l)
     problems += 1
-if hit and not any(r in good for r in hit):
-    cur = "%s version %s" % (good[0]["scope"], good[0]["version"]) if good else "none enabled"
-    for r in hit:
-        print("LOADED-CACHE: the loaded plugin root is the %s install %s@%s version %s; the install for this project is %s; remove the loaded one: claude plugin uninstall %s@%s --scope %s"
-              % (r["scope"], plugin, r["market"], r["version"], cur, plugin, r["market"], r["scope"]))
-    problems += 1
+if hit:
+    r = (next((h for h in hit if h in good), None)
+         or next((h for h in hit if h["proj"] != "-" and os.path.realpath(h["proj"]) == main), None)
+         or hit[0])
+    stale = r["version"] != target
+    foreign = not any(h in good for h in hit)
+    if stale or (foreign and not any(h["enabled"] for h in hit)):
+        mismatch = "MISMATCH: found %s, target %s" % (r["version"], target)
+        if stale or not good:
+            verb = "update" if stale else "enable"
+            remedy = "claude plugin %s %s@%s --scope %s (from %s), then restart the session" % (verb, plugin, r["market"], r["scope"], main or rp)
+        else:
+            remedy = "restart the session"
+        if foreign:
+            cur = "%s version %s" % (good[0]["scope"], good[0]["version"]) if good else "none enabled"
+            print("LOADED-CACHE: the loaded plugin root is the %s install %s@%s version %s (%s); the install for this project is %s%s; remedy: %s"
+                  % (r["scope"], plugin, r["market"], r["version"], loaded, cur, "; " + mismatch if stale else "", remedy))
+        else:
+            print("LOADED-ROOT: %s is the loaded plugin root %s; remedy: %s" % (loaded, mismatch, remedy))
+        problems += 1
 print("plugin-versions: %d install(s) of %s, target %s, %d problem(s)" % (len(rows), plugin, target, problems))
 sys.exit(1 if problems else 0)
 PY
