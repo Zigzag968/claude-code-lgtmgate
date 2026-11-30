@@ -85,7 +85,7 @@
 #   without the flag one offer line is printed. A cleanup refusal never changes the exit code. Afterwards prints the manual main-sync step and, in a
 #   plugin repo, updates the local install (#731, scripts/lib/post-merge-install.sh: `claude plugin update <plugin>@<channel> --scope <scope>` for each
 #   stale user-scope or main-checkout install found by `scripts/plugin-versions.sh --check`, never `--yes`) and prints the sessions to restart, with the
-#   manual command of every install it did not update (worktree or other project); a failure prints the old hint (#233) and never changes the exit code.
+#   manual command of every install it did not update (other project; a linked-worktree record is informational, no command); a failure prints the old hint (#233) and never changes the exit code.
 #   This script bumps, never the PR.
 # Env: LEAD_MERGE_POLL_MAX (default 30), LEAD_MERGE_POLL_SLEEP seconds (default 10).
 set -euo pipefail

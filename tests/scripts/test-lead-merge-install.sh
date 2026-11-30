@@ -3,7 +3,7 @@
 # prints a canned `plugin list --json` payload and logs every call as `<cwd> :: <argv>`; the git side is a throwaway repo (main checkout
 # plus one linked worktree) under $TMPDIR. The real `claude`, the network and the real tree are never touched.
 # Cases: a stale local install of the main checkout is updated from that directory and its session listed for restart, a stale user-scope
-# install is updated, a stale install scoped to a worktree is NOT updated (its manual command and directory are printed), a clean list makes
+# install is updated, a stale record of a linked worktree is informational (no update call, no command), a clean list makes
 # no update call, a refused update and an undecidable listing print the manual hint and return 0, and the real lead-merge.sh happy path
 # ends with the update call logged and the merge exit code unchanged.
 set -uo pipefail
@@ -58,11 +58,12 @@ helper "$BASE/l2.json"
 grep -q " :: plugin update $BETA --scope user$" "$FAKE_CLAUDE_LOG" && [ "$RC" -eq 0 ] && has "updated $BETA scope=user to $T" && has "restart these sessions: (all user-scope sessions)" \
   && ok "stale user-scope install: updated, restart line names the user-scope sessions" || bad "user update (rc=$RC): $OUT"
 
-# 3. stale install scoped to a worktree of the repository: listed with its manual command and directory, never updated
+# 3. stale record of a linked worktree of the repository (#732): informational, no command, never updated
 list "$BASE/l3.json" "$(entry "$BETA" 0.8.80 local true "$WT")"
 helper "$BASE/l3.json"
-[ "$(updates)" = 0 ] && [ "$RC" -eq 0 ] && has "still stale (local install of $WT, channel zigzag-plugins-beta): run from $WT: claude plugin update $BETA --scope local" && has "restart these sessions: $WT" \
-  && ok "stale worktree install: no update call, manual command and directory printed, restart line names it" || bad "worktree install (rc=$RC): $OUT :: $(cat "$FAKE_CLAUDE_LOG")"
+[ "$(updates)" = 0 ] && [ "$RC" -eq 0 ] && has "stale record of a linked worktree (local install of $WT, channel zigzag-plugins-beta): informational, nothing to run there" \
+  && has "no stale install to update (linked worktree records are informational)" && ! has "claude plugin update" && ! has "restart these sessions" \
+  && ok "stale worktree record: informational line, no update call, no command" || bad "worktree install (rc=$RC): $OUT :: $(cat "$FAKE_CLAUDE_LOG")"
 
 # 4. nothing stale: no update call
 list "$BASE/l4.json" "$(entry "$BETA" "$T" local true "$REPO")"

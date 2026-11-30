@@ -5,8 +5,9 @@
 # engine only runs once the installed plugin is updated and the session restarted (#233), so the hint alone left a stale install at every
 # merge. The helper lists the installs with `scripts/plugin-versions.sh --check --target <merged_ver>` (user installs, installs of this
 # repo's main checkout and installs scoped to its worktrees) and runs `claude plugin update <plugin>@<channel> --scope <scope>` for each
-# stale install of scope user or of the main checkout, from the project directory. A stale install of a worktree or of another project is
-# never touched: its exact command and directory are printed. Never `--yes`: a marketplace-declared command is shown to a person.
+# stale install of scope user or of the main checkout, from the project directory. A stale record of a linked worktree is informational
+# (#732): no command is printed and nothing is run there. A stale install of another project is never touched: its exact command and
+# directory are printed. Never `--yes`: a marketplace-declared command is shown to a person.
 # It then prints the sessions to restart. Any failure (claude missing, listing exit 2, an update refused) prints the manual hint with
 # the reason; the exit code of a merged PR never changes (always returns 0).
 # Needs $SCRIPT_DIR (the directory of lead-merge.sh, which holds plugin-versions.sh); $LM_MAIN_CHECKOUT (the main checkout, read before
@@ -18,7 +19,7 @@ lm_install_hint() {
 }
 
 lm_post_merge_install() {
-  local plugin="${1:-}" ver="${2:-}" main rc=0 out reason line scope proj chan cmd updated="" stale="" real_main real_proj
+  local plugin="${1:-}" ver="${2:-}" main rc=0 out reason line scope proj chan cmd updated="" stale="" real_main real_proj worktree_record=""
   main="${LM_MAIN_CHECKOUT:-}"
   if [ -z "$main" ] || [ ! -d "$main" ]; then
     main="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{sub(/^worktree /,""); print; exit}')" || main=""
@@ -57,13 +58,23 @@ lm_post_merge_install() {
         stale="$stale $main"
       fi
     else
-      echo "lead-merge: still stale ($scope install of $proj, channel $chan): run from $proj: $cmd"
-      stale="$stale $proj"
+      case "$line" in
+        *" WORKTREE-INSTALL "*)
+          echo "lead-merge: stale record of a linked worktree ($scope install of $proj, channel $chan): informational, nothing to run there"
+          worktree_record=1 ;;
+        *)
+          echo "lead-merge: still stale ($scope install of $proj, channel $chan): run from $proj: $cmd"
+          stale="$stale $proj" ;;
+      esac
     fi
   done <<EOF
 $out
 EOF
   if [ -z "$updated" ] && [ -z "$stale" ]; then
+    if [ -n "$worktree_record" ]; then
+      echo "lead-merge: plugin $plugin $ver merged; no stale install to update (linked worktree records are informational)"
+      return 0
+    fi
     echo "lead-merge: plugin $plugin $ver merged; no stale install of the plugin found (scripts/plugin-versions.sh --check)"
     return 0
   fi
