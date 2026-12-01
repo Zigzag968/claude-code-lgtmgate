@@ -1,5 +1,6 @@
 {
   "name": "257-long-tick-ids",
+  "note": "Edited after capture (issue 752, P-01): the acceptance items of the replayed plans gained the command, expectedExit and type fields that the plan contract requires, and a command that ended in a hiding branch was rewritten, so the plans pass the contract; the rest is the capture.",
   "args": {
     "issue": 257,
     "brief": "_",
