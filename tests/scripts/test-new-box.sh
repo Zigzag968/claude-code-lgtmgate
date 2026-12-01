@@ -43,6 +43,9 @@ check "a renamed file" 0 "lib/after.js" base "node lib/after.js"
 check "a quoted path with a trailing semicolon" 0 "suites/new.sh" base 'bash "suites/new.sh"; true'
 check "a --flag= prefix and a leading ./" 0 "suites/new.sh" base "run --file=./suites/new.sh"
 check "a bare name without its directory" 1 "" base "bash new.sh"
+check "a directory names no file" 1 "" base "bash run-all.sh suites/"
+check "a glob whose star would cross a directory" 1 "" base "bash ./*.sh"
+check "two added files, each once" 0 "$(printf 'lib/after.js\nsuites/new.sh')" base "bash suites/new.sh lib/*.js suites/*.sh"
 check "a bad ref" 2 "" no-such-ref "bash suites/new.sh"
 
 (cd "$TMP" && bash "$SCRIPT" base HEAD >/dev/null 2>&1)
