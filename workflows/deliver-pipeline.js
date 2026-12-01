@@ -1167,17 +1167,24 @@ function unquotedShape(command) {
   }
   return shape
 }
-// True when the last `;` or `||` branch of the command is `true`, `:`, an `echo` word or `exit 0`, which replaces its exit code.
+// True when the last `;`, newline or `||` branch of the command ends in `true`, `:`, an `echo` word or `exit 0`, which
+// replaces its exit code. Whitespace runs (spaces, tabs) are one space; after a `&&` only its last link counts.
 function hidesExitCode(command) {
   let shape = unquotedShape(command).trimEnd()
   while (shape.endsWith(';')) shape = shape.slice(0, -1).trimEnd()
-  const semicolon = shape.lastIndexOf(';')
-  const either = shape.lastIndexOf('||')
-  if (semicolon < 0 && either < 0) return false
-  const tail = command.slice(either > semicolon ? either + 2 : semicolon + 1, shape.length).trim()
-  const space = [...tail].findIndex((c) => c === ' ' || c === '\t' || c === '\n')
-  const head = space < 0 ? tail : tail.slice(0, space)
-  return tail === 'true' || tail === ':' || tail === 'exit 0' || head === 'echo'
+  let cut = -1
+  let width = 1
+  for (let index = 0; index < shape.length; index++) {
+    if (shape[index] === ';' || shape[index] === '\n') { cut = index; width = 1 }
+    else if (shape[index] === '|' && shape[index + 1] === '|') { cut = index; width = 2; index++ }
+  }
+  if (cut < 0) return false
+  let tail = command.slice(cut + width, shape.length)
+  const and = shape.slice(cut + width).lastIndexOf('&&')
+  if (and >= 0) tail = tail.slice(and + 2)
+  const words = tail.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+  const joined = words.join(' ')
+  return joined === 'true' || joined === ':' || joined === 'exit 0' || words[0] === 'echo'
 }
 // The first unquoted `<placeholder>` of a command (`<changed files>`), else null. `<in >out` and `<in>out` are two redirections.
 function placeholderIn(command) {
@@ -3711,9 +3718,20 @@ const ABSENCE_CLAIMS_RULE = 'ABSENCE CLAIMS: any claim that something outside th
 const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. BOX FORM (P-29), for every item that is not a human gate: it is NOT conforming when its result is read in the output of its command instead of its exit code (the command prints a number or a list for the reader to compare); when its type is `change` and its command would succeed without the work of the pull request (it passes on the base, or checks nothing the work adds); or when its type is `non-regression` and its command NAMES a path that the pull request adds (a suite that merely includes the new path is conforming).'
 // --- planCheckPrompt:start --- (pure & self-contained — keep extractable by the flow suite)
 // The plan-check judge's input (#727): the plan text, then the criteria. The verdict is the judge's (haiku); a test pins what reaches it.
-function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote) {
+// One line per non-gate box: its id, type, expected exit code and command, which the plan text does not carry (P-29).
+function boxFormLines(entries) {
+  const lines = []
+  ;(Array.isArray(entries) ? entries : []).forEach((entry, index) => {
+    if (!entry || entry.humanGate === true) return
+    lines.push(`- box ac:${index + 1}: type=${entry.type} expectedExit=${entry.expectedExit} command=${JSON.stringify(entry.command)}`)
+  })
+  return lines
+}
+function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries) {
+  const boxes = boxFormLines(entries)
   return `You are a cheap, binary conformance gate on Sam's plan for issue #${issueNumber} — verify it against the plan text below (authoritative; do NOT re-read the issue from GitHub).\n\n` +
     `PLAN:\n${plan}\n\n` +
+    (boxes.length > 0 ? `BOXES (the type, the expected exit code and the command of each non-gate box; judge BOX FORM on these):\n${boxes.join('\n')}\n\n` : '') +
     `Verify: (1) a corpus/asset spec is cited when one exists, for human-facing/asset lanes; (2) any external interface is cited from a REAL observed payload, never reconstructed; (3) human-facing/asset lanes have a written output example + named content contracts. Lanes with no human-facing/asset deliverable (pure backend/mechanical) auto-pass item (3) as N/A.\n` +
     `(4) CONFORMANCE COMPLETENESS: the plan MUST contain an acceptance-checklist section. A criterion is an ORPHAN only when it names a concrete deliverable or behavior that no plan step addresses => NOT_CONFORMING (list each orphan in issues). Standard boilerplate verification criteria — full regression/test suite green, lint clean, format-check clean, scope-guard/diff-stat checks — are gate-level (satisfied by the project's own build/test/format commands, never authored as a dedicated plan step) and are EXEMPT from this check; never flag them as orphans. No acceptance-checklist section at all => NOT_CONFORMING.\n` +
     `(5) ACCEPTANCE PROOF CHECK: NOT_CONFORMING (list each offending item in issues) when an acceptance item has no executed command with its verbatim quoted output in the plan (Proof log), or is phrased as an external-world state or a "no known X" / "absence of Y" claim about anything outside the diff. EXEMPTION: a read-only confirmation of an action that was already authorized and executed (a run-status query, a policy read, a log read) is conforming although it reads the outside world, when its Proof-log entry is its command (with the verbatim output when the action happened before planning and the command can run in the worktree, otherwise the command alone with the words "not runnable at planning") and the item text cites the earlier human decision inline; every other external-world state and every "no known X" claim stays NOT_CONFORMING. When you refuse a read-only confirmation item for a missing inline citation or command, put the REWRITTEN item (text with the inline citation, plus the command) in \`issues\`, so Sam can paste it in the amendment round. ${readOnlyRule} ${humanGateNote}\n` +
@@ -3892,7 +3910,7 @@ if (after('plan', entryStage)) {
           }
         : await callAgentSafe(
         'planCheck',
-        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE),
+        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries),
         { schema: PLAN_CHECK, label: `plan-check-${issue}-${planPass}`, model: 'haiku' },
         planPass,
       )

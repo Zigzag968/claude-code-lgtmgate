@@ -109,7 +109,9 @@
           "read in the output of its command instead of its exit code",
           "would succeed without the work of the pull request",
           "NAMES a path that the pull request adds",
-          "the file has 25 lines: `wc -l < README.md` prints 25"
+          "the file has 25 lines: `wc -l < README.md` prints 25",
+          "BOXES (the type, the expected exit code and the command of each non-gate box",
+          "- box ac:1: type=change expectedExit=0 command=\"wc -l < README.md\""
         ]
       },
       {

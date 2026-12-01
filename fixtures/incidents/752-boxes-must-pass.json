@@ -270,6 +270,80 @@
           "item 1: the command is not literal (`<changed files>`): write the command exactly as it runs; see docs/consumer-reference.md (plan-not-conforming)"
         ]
       }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false ;  exit  0",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false; exit\t0",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false\nexit 0",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "cmd || echo failed && exit 1",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
     }
   ]
 }
