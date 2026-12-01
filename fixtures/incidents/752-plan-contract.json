@@ -1,6 +1,6 @@
 {
   "name": "752-plan-contract",
-  "note": "P-01 (issue 752). Synthetic: one box per contract defect (no command, no expected exit code, no type, an absolute count, a hidden exit code, a placeholder). The engine refuses them by script, naming each box, with no plan-check call, and loops back to Sam, whose second answer is conforming.",
+  "note": "P-01 (issue 752). Synthetic: one box per contract defect (no command, no expected exit code, no type, a placeholder in the command). The engine refuses them by script, naming each box, with no plan-check call, and loops back to Sam, whose second answer is conforming.",
   "args": {
     "pluginRoot": "/plugin",
     "issue": 752,
@@ -45,7 +45,7 @@
     },
     "scout-issue-752-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale\n- [ ] <!-- ac:3 --> the default locale is unchanged\n- [ ] <!-- ac:4 --> the suite reports total=1037 on the branch\n- [ ] <!-- ac:5 --> the guard run is clean\n- [ ] <!-- ac:6 --> the changed files are formatted\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale\n- [ ] <!-- ac:3 --> the default locale is unchanged\n- [ ] <!-- ac:4 --> the changed files are formatted\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -69,20 +69,6 @@
           "humanGate": false,
           "command": "node check.cjs",
           "expectedExit": 0
-        },
-        {
-          "text": "the suite reports total=1037 on the branch",
-          "humanGate": false,
-          "command": "node check.cjs",
-          "expectedExit": 0,
-          "type": "change"
-        },
-        {
-          "text": "the guard run is clean",
-          "humanGate": false,
-          "command": "node scripts/guards.cjs; echo exit=$?",
-          "expectedExit": 0,
-          "type": "change"
         },
         {
           "text": "the changed files are formatted",
@@ -137,9 +123,7 @@
         "item 1: lacks a command",
         "item 2: lacks a written expected exit code",
         "item 3: lacks a type",
-        "item 4: asserts an absolute count (`total=1037`)",
-        "item 5: the command hides its exit code",
-        "item 6: the command is not literal",
+        "item 4: the command is not literal",
         "see docs/consumer-reference.md (plan-not-conforming)"
       ]
     },

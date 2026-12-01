@@ -1,6 +1,6 @@
 {
   "name": "752-human-gate-rules",
-  "note": "P-24 (issue 752). Synthetic: two human gates a command could decide (one writes none, one writes it in its text) reach the plan-check judge with the replayable rule; its refusal loops back to Sam, whose second answer holds a command box, an over-timeout gate and a wording gate. The over-timeout gate is traced and logged.",
+  "note": "P-24 (issue 752). Synthetic: two human gates a command could decide (one writes none, one writes it in its text) reach the plan-check judge with the replayable rule; its refusal loops back to Sam, whose second answer holds a command box and a wording gate.",
   "args": {
     "pluginRoot": "/plugin",
     "issue": 752,
@@ -71,7 +71,7 @@
     },
     "scout-issue-752-2": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> [human-gate] [over-timeout] the maintainer runs the overnight soak and reads its report; the plan says it takes a whole night\n- [ ] <!-- ac:3 --> [human-gate] the maintainer judges the wording of the error message\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> [human-gate] the maintainer judges the wording of the error message\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -84,10 +84,6 @@
           "command": "node check.cjs",
           "expectedExit": 0,
           "type": "change"
-        },
-        {
-          "text": "[over-timeout] the maintainer runs the overnight soak and reads its report; the plan says it takes a whole night",
-          "humanGate": true
         },
         {
           "text": "the maintainer judges the wording of the error message",
@@ -108,7 +104,6 @@
       "probe:provision:haiku",
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
-      "gates-over-timeout:1",
       "probe:lines:haiku",
       "probe:pr-write:haiku"
     ],
@@ -122,23 +117,21 @@
         ]
       },
       {
-        "label": "plan-check-752-2",
-        "includes": [
-          "[over-timeout]",
-          "[human-gate] [over-timeout] the maintainer runs the overnight soak and reads its report; the plan says it takes a whole night"
-        ]
-      },
-      {
         "label": "scout-issue-752-2",
         "includes": [
           "item 1: a replayable command can decide the CI state; write it as a command box",
           "item 2: the gate text writes a command that decides it; write it as a command box"
         ]
+      },
+      {
+        "label": "plan-check-752-2",
+        "includes": [
+          "[human-gate] the maintainer judges the wording of the error message"
+        ]
       }
     ],
     "logsInclude": [
-      "looping back to Sam",
-      "over the command timeout (ac:2)"
+      "looping back to Sam"
     ]
   }
 }

@@ -1,0 +1,275 @@
+{
+  "name": "752-boxes-must-pass",
+  "blocks": [
+    "acceptanceItems"
+  ],
+  "cases": [
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the run ends with timeout=600 in its log",
+            "humanGate": false,
+            "command": "node check.cjs",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the page size is limit=10",
+            "humanGate": false,
+            "command": "node check.cjs",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the server listens on port=8080",
+            "humanGate": false,
+            "command": "node check.cjs",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the log shows 2 lines",
+            "humanGate": false,
+            "command": "node check.cjs",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the sorted file is written",
+            "humanGate": false,
+            "command": "sort <in>out",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the tool runs",
+            "humanGate": false,
+            "command": "node check.cjs; echoes-tool",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the note is kept",
+            "humanGate": false,
+            "command": "command grep -F '; exit 0' notes.txt",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the note is kept",
+            "humanGate": false,
+            "command": "command grep -F '|| true' notes.txt",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the note is kept",
+            "humanGate": false,
+            "command": "command grep -F \"; exit 0\" notes.txt",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false; exit 0",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false || exit 0",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "node check.cjs; echo done",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "node check.cjs; echo",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "node check.cjs; true",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "node format.cjs <changed files>",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command is not literal (`<changed files>`): write the command exactly as it runs; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    }
+  ]
+}

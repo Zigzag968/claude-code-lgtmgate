@@ -6691,6 +6691,58 @@ await testCase('T182k plan amendment with items: valid items feed the sync (read
   return error1 || error2 || error3 || error4 || { ok: true }
 })
 
+// T752a-b (#752, P-01) — an amended checklist the plan contract refuses goes back to Sam (at most maxPlanAttempts attempts)
+// instead of ending the run; a second answer that conforms is synced, one that is refused again escalates as before.
+await testCase('T752a an amendment refused by the plan contract returns to Sam; the conforming second answer is synced (ready)', async () => {
+  const items = T182_ITEMS.map((item) => ({ ...item, humanGate: false }))
+  const amendedText = '`node scripts/guards.cjs > /dev/null; echo "exit=$?"` prints `exit=0`'
+  const amended = items.map((item, index) => (index === 0 ? { ...item, text: amendedText } : item))
+  const wording = t182Lines(items)[0]
+  const noType = t182Sam(amended).acceptanceItems.map(({ type, ...rest }) => rest)
+  const r = await run({
+    mode: 'auto',
+    maxPlanAmendRounds: 1,
+    simulate: {
+      sam: { 1: t182Sam(items), 2: { acceptanceItems: noType }, '2.2': t182Sam(amended) },
+      samAcceptanceChecklist: '',
+      prBody: 'Closes #752\n\n<!-- acceptance:start -->\n' + t182Lines(items).join('\n') + '\n<!-- acceptance:end -->\n',
+      morgan: [
+        { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
+        { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'checklist-wording-defect', proof: 'the command prints 1, the item says 0' }] },
+        { verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: 'p1' }, { id: 2, proven: true, proof: 'p2' }, { id: 3, proven: true, proof: 'p3' }] },
+      ],
+    },
+  })
+  const preview = String(r.prBodyPreview ?? '')
+  const error1 = eq('status', r.status, 'ready')
+  const error2 = includes('trace', r.trace || [], 'plan-amend-refused:2:1')
+  const error3 = preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview lacks the amended item 1: ${JSON.stringify(preview)}` }
+  return error1 || error2 || error3 || { ok: true }
+})
+await testCase('T752b an amendment refused by the plan contract on every attempt escalates acceptance-sync-failed after maxPlanAttempts', async () => {
+  const items = T182_ITEMS.map((item) => ({ ...item, humanGate: false }))
+  const wording = t182Lines(items)[0]
+  const noType = t182Sam(items).acceptanceItems.map(({ type, ...rest }) => rest)
+  const r = await run({
+    mode: 'auto',
+    maxPlanAmendRounds: 1,
+    maxPlanAttempts: 3,
+    simulate: {
+      sam: { 1: t182Sam(items), 2: { acceptanceItems: noType }, '2.2': { acceptanceItems: noType }, '2.3': { acceptanceItems: noType } },
+      samAcceptanceChecklist: '',
+      morgan: [
+        { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
+        { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'plan-defect', proof: 'the plan step never names the command' }] },
+      ],
+    },
+  })
+  const refusals = (r.trace || []).filter((t) => String(t).startsWith('plan-amend-refused:'))
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'acceptance-sync-failed')
+  const error3 = eq('refused attempts before the last', refusals, ['plan-amend-refused:2:1', 'plan-amend-refused:2:2'])
+  return error1 || error2 || error3 || { ok: true }
+})
+
 // T182l-n (#182, PR #190 review) — the `semi` flow stops at plan-ready and the Lead relaunches at entryStage dev
 // (then review) with `planText`: no Plan phase runs in that process, so the items are rebuilt from the plan's
 // `<!-- ac:N -->` lines. The plan also holds a task list without ids, which must not become an item.
