@@ -1151,39 +1151,7 @@ function validateAcceptanceItems(entries) {
 // What a structurally valid, non-gate box must also say. A human gate gets none of these checks (its `command` field is
 // refused by validateAcceptanceItems). String operations only: no regex, no program name.
 const CONTRACT_REF = '; see docs/consumer-reference.md (plan-not-conforming)'
-const OVER_TIMEOUT_TAG = '[over-timeout]'
-const COUNT_NOUNS = ['tests', 'suites', 'files', 'lines', 'cases', 'checks', 'fixtures']
-const WORD_BREAKS = ' \t\n\r`"\'()[],;'
-const isDigits = (word) => word !== '' && [...word].every((c) => c >= '0' && c <= '9')
 const isLetter = (c) => c.toLowerCase() !== c.toUpperCase()
-// The words of a box text, without their trailing `.` and `:`.
-function boxWords(text) {
-  const words = []
-  let word = ''
-  for (const c of `${text} `) {
-    if (!WORD_BREAKS.includes(c)) { word += c; continue }
-    while (word.endsWith('.') || word.endsWith(':')) word = word.slice(0, -1)
-    if (word !== '') words.push(word)
-    word = ''
-  }
-  return words
-}
-// The first absolute count a box text asserts (`total=1037`, `12 tests`), else null.
-function absoluteCount(text) {
-  const words = boxWords(text)
-  for (let index = 0; index < words.length; index++) {
-    const current = words[index]
-    const equals = current.indexOf('=')
-    if (equals > 0) {
-      const name = current.slice(0, equals)
-      const value = current.slice(equals + 1)
-      const lowerName = [...name].every((c) => c === '_' || (c >= 'a' && c <= 'z'))
-      if (name !== 'exit' && lowerName && isDigits(value) && Number(value) > 0) return current
-    }
-    if (isDigits(current) && Number(current) >= 2 && COUNT_NOUNS.includes(words[index + 1])) return `${current} ${words[index + 1]}`
-  }
-  return null
-}
 // `command` with every quoted or backslash-escaped character (and the quotes) replaced by `"`, same length.
 function unquotedShape(command) {
   let shape = ''
@@ -1199,7 +1167,7 @@ function unquotedShape(command) {
   }
   return shape
 }
-// True when the last `;` or `||` branch of the command is `true`, `:` or an `echo`, which replaces its exit code.
+// True when the last `;` or `||` branch of the command is `true`, `:`, an `echo` word or `exit 0`, which replaces its exit code.
 function hidesExitCode(command) {
   let shape = unquotedShape(command).trimEnd()
   while (shape.endsWith(';')) shape = shape.slice(0, -1).trimEnd()
@@ -1207,9 +1175,11 @@ function hidesExitCode(command) {
   const either = shape.lastIndexOf('||')
   if (semicolon < 0 && either < 0) return false
   const tail = command.slice(either > semicolon ? either + 2 : semicolon + 1, shape.length).trim()
-  return tail === 'true' || tail === ':' || tail.startsWith('echo')
+  const space = [...tail].findIndex((c) => c === ' ' || c === '\t' || c === '\n')
+  const head = space < 0 ? tail : tail.slice(0, space)
+  return tail === 'true' || tail === ':' || tail === 'exit 0' || head === 'echo'
 }
-// The first unquoted `<placeholder>` of a command (`<changed files>`), else null. `<in >out` is two redirections.
+// The first unquoted `<placeholder>` of a command (`<changed files>`), else null. `<in >out` and `<in>out` are two redirections.
 function placeholderIn(command) {
   const shape = unquotedShape(command)
   const inName = (c) => isLetter(c) || (c >= '0' && c <= '9') || c === ' ' || c === '_' || c === '-'
@@ -1217,7 +1187,8 @@ function placeholderIn(command) {
     const close = shape.indexOf('>', open + 1)
     if (close < 0) return null
     const inner = shape.slice(open + 1, close)
-    if (inner !== '' && isLetter(inner[0]) && !inner.endsWith(' ') && [...inner].every(inName)) return command.slice(open, close + 1)
+    const glued = close + 1 < shape.length && (isLetter(shape[close + 1]) || (shape[close + 1] >= '0' && shape[close + 1] <= '9') || '_-./'.includes(shape[close + 1]))
+    if (!glued && inner !== '' && isLetter(inner[0]) && !inner.endsWith(' ') && [...inner].every(inName)) return command.slice(open, close + 1)
   }
   return null
 }
@@ -1228,16 +1199,12 @@ function planContractIssues(entries) {
     if (entry.humanGate === true) return
     const add = (defect) => issues.push(`item ${index + 1}: ${defect}${CONTRACT_REF}`)
     const command = typeof entry.command === 'string' ? entry.command.trim() : ''
-    const text = entry.text.trim()
     if (command === '') add('lacks a command: write the command that decides the box, or flag a human gate if no command can')
     if (!(Number.isInteger(entry.expectedExit) && entry.expectedExit >= 0 && entry.expectedExit <= 255)) add('lacks a written expected exit code: set expectedExit to the integer (0 to 255) the command must give on the final tree')
     if (entry.type !== 'change' && entry.type !== 'non-regression') add('lacks a type: set type to change (the command must fail on the base) or non-regression')
-    const count = absoluteCount(text)
-    if (count !== null) add(`asserts an absolute count (\`${count}\`), which goes stale: express the expectation through the exit code of the command`)
-    if (command !== '' && hidesExitCode(command)) add('the command hides its exit code: drop the trailing `true`, `:` or `echo` branch so the exit code decides the box')
+    if (command !== '' && hidesExitCode(command)) add('the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box')
     const placeholder = placeholderIn(command)
     if (placeholder !== null) add(`the command is not literal (\`${placeholder}\`): write the command exactly as it runs`)
-    if (text.startsWith(OVER_TIMEOUT_TAG)) add(`${OVER_TIMEOUT_TAG} marks a human gate only: set humanGate and drop the command, or drop the tag`)
   })
   return issues
 }
@@ -1249,10 +1216,6 @@ function itemEntryIssues(entries) {
 // The non-gate items keep the contract fields of their entry. Key order: id, text, humanGate, expectedExit, type.
 function withContract(items, entries) {
   return items.map((item, index) => (item.humanGate ? item : { ...item, expectedExit: entries[index].expectedExit, type: entries[index].type }))
-}
-// The ids of the human gates whose action is longer than the command timeout (their text starts with the tag).
-function overTimeoutIds(items) {
-  return items.filter((item) => item.humanGate && item.text.startsWith(OVER_TIMEOUT_TAG)).map((item) => item.id)
 }
 // The rendered lines of `items` that the plan text holds neither with their id comment nor without it (the plan gate
 // of #153, now per item). Empty items -> [].
@@ -2530,7 +2493,8 @@ function agentDeathRouting(role, attempt, maxAttempts = 2) {
 // ---------------------------------------------------------------------------
 
 // #182: an OBJECT value of simulate.probes.sam is a per-attempt map of partial Sam returns, keyed like planCheck's: the
-// plan-verification attempt, or the review round of a plan amendment. GO / NO-GO / DIE keep their meaning; no new key.
+// plan-verification attempt, or the review round of a plan amendment (a retry of the amendment after a script refusal is
+// keyed `<round>.<attempt>`, e.g. `2.2`). GO / NO-GO / DIE keep their meaning; no new key.
 const samAttemptFixture = (round) => { const fx = simulate.probes?.sam; return (fx !== null && typeof fx === 'object' && fx[round]) || {} }
 
 function simFixture(role, round = 0, pullRequestNumber = null) {
@@ -3260,13 +3224,6 @@ async function checkProofLines(items, returnedPlan) {
   }
   return issues
 }
-// #752: the over-timeout gates of an accepted checklist are counted (trace) and named (log); silent without one.
-function noteOverTimeoutGates(items) {
-  const over = overTimeoutIds(items || [])
-  if (over.length === 0) return
-  trace.push(`gates-over-timeout:${over.length}`)
-  log(`Plan gate: ${items.filter((item) => item.humanGate).length} human gate(s), ${over.length} over the command timeout (${over.map((id) => `ac:${id}`).join(', ')})`)
-}
 async function planReferenceFor(textInHand) {
   if (planReferenceMemo !== undefined) return planReferenceMemo
   const given = planReferenceArgument && !planReferenceStale ? planReferenceArgument : null
@@ -3751,7 +3708,7 @@ const ABSENCE_CLAIMS_RULE = 'ABSENCE CLAIMS: any claim that something outside th
 // #169: appended to the plan-check and plan-audit proof checks. The script refuses a human-gate item that carries a
 // `command` field (validateAcceptanceItems, structure only); this sentence leaves the text to the model: a command written
 // in a gate item's text, and a gate that restates another item.
-const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, within the timeout, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. A gate whose text starts with [over-timeout] is conforming when the plan says how long its action takes and that is longer than 600 s, even if a command could run it.'
+const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. BOX FORM (P-29), for every item that is not a human gate: it is NOT conforming when its result is read in the output of its command instead of its exit code (the command prints a number or a list for the reader to compare); when its type is `change` and its command would succeed without the work of the pull request (it passes on the base, or checks nothing the work adds); or when its type is `non-regression` and its command NAMES a path that the pull request adds (a suite that merely includes the new path is conforming).'
 // --- planCheckPrompt:start --- (pure & self-contained — keep extractable by the flow suite)
 // The plan-check judge's input (#727): the plan text, then the criteria. The verdict is the judge's (haiku); a test pins what reaches it.
 function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote) {
@@ -3765,7 +3722,7 @@ function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote) {
 }
 // --- planCheckPrompt:end ---
 // #182: Sam's instruction for the checklist as data; ends the scout prompt (see validateAcceptanceItems for the refusals).
-const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command?, expectedExit?, type? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. Every item that is not a human gate carries `command` (the command that proves it), `expectedExit` (the exit code it must give on the final tree) and `type` (`change`: it must fail on the base; `non-regression`). The script refuses a missing one, an absolute count in the text (express the expectation through the exit code), a command that hides its exit code and a command holding a `<placeholder>`. REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, within the timeout (600 s), that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; test and build commands are replayable. A proof command only reads outside the clone, and a confirmation an authenticated GitHub read can decide is a command box, not a human gate. Anything else (a lasting write outside the clone, an action a person performs after the review, a judgement) is a human gate. An action longer than 600 s is a human gate whose text starts with `[over-timeout]`, and the plan says how long it takes. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Do not return `acceptanceChecklist`.'
+const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command?, expectedExit?, type? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. Every item that is not a human gate carries `command` (the command that proves it), `expectedExit` (the exit code it must give on the final tree) and `type` (`change`: it must fail on the base; `non-regression`). The script refuses a missing one, a command that hides its exit code (a last `;` or `||` branch that is `true`, `:`, `echo` or `exit 0`) and a command holding a `<placeholder>`. The plan check also refuses a box whose result is read in the output of its command instead of its exit code, a `change` box whose command would succeed without the work, and a `non-regression` box whose command NAMES a path that the pull request adds. REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; test and build commands are replayable. A proof command only reads outside the clone, and a confirmation an authenticated GitHub read can decide is a command box, not a human gate. Anything else (a lasting write outside the clone, an action a person performs after the review, a judgement) is a human gate. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Do not return `acceptanceChecklist`.'
 // #153: checklist lines (`- [ ]`) Sam returned in acceptanceChecklist that are absent from the
 // returned plan text. Pure string ops, no regex. Empty checklist => [] (nothing to compare).
 const planMissingChecklistLines = (plan, checklist) => {
@@ -3944,7 +3901,6 @@ if (after('plan', entryStage)) {
       }
 
       if (planCheck.verdict === 'CONFORMING') {
-        noteOverTimeoutGates(samAcceptanceItems)
         break
       }
 
@@ -5455,19 +5411,39 @@ if (after('review', entryStage)) {
       planAmendRounds++
       trace.push(`plan-amend-round:${round}`)
       log(`Round ${round}: routing ${planRoutes.length} plan-defect item(s) to Sam for a plan amendment (amend round ${planAmendRounds}/${maxPlanAmendRounds})`)
-      const samAmend = await callAgentSafe(
-        'sam',
-        samScoutPrompt({ reviewFixBlock: composeReviewFixBlock(planRoutes) }),
-        { agentType: 'Sam', phase: roundPhase, schema: SAM, label: `scout-amend-${issue}-r${round}`, model: scoutModel },
-        round,
-      )
-      if (isAgentDeath(samAmend)) {
-        return finish(STATUS['plan-died'], { issue, planPath, trace })
-      }
-      if (samAmend.decision === 'NO-GO') {
-        log(`Sam (plan amendment): NO-GO — ${samAmend.rationale || 'see report'}`)
-        await updateStatus('Blocked')
-        return finish(STATUS['no-go'], { reason: samAmend.rationale, plan: samAmend.plan, trace })
+      // #752: an amended checklist the script refuses (the plan contract, a human gate carrying a command, a bad proof line) goes
+      // back to Sam with the refusals, up to maxPlanAttempts attempts; only then does the run escalate. The amendment feeds the
+      // checks and the sync below, never anything else.
+      let samAmend = null
+      let amendEntries = null
+      let amendIssues = []
+      let amendBound = null
+      let amendFix = ''
+      const amendOptions = { agentType: 'Sam', phase: roundPhase, schema: SAM, label: `scout-amend-${issue}-r${round}`, model: scoutModel }
+      for (let amendAttempt = 1; amendAttempt <= maxPlanAttempts; amendAttempt++) {
+        samAmend = await callAgentSafe(
+          'sam',
+          samScoutPrompt({ reviewFixBlock: composeReviewFixBlock(planRoutes), fixBlock: amendFix }),
+          amendAttempt === 1 ? amendOptions : { ...amendOptions, label: `scout-amend-${issue}-r${round}-${amendAttempt}` },
+          amendAttempt === 1 ? round : `${round}.${amendAttempt}`,
+        )
+        if (isAgentDeath(samAmend)) {
+          return finish(STATUS['plan-died'], { issue, planPath, trace })
+        }
+        if (samAmend.decision === 'NO-GO') {
+          log(`Sam (plan amendment): NO-GO — ${samAmend.rationale || 'see report'}`)
+          await updateStatus('Blocked')
+          return finish(STATUS['no-go'], { reason: samAmend.rationale, plan: samAmend.plan, trace })
+        }
+        // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
+        amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
+        amendIssues = amendEntries ? itemEntryIssues(amendEntries) : []
+        amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(withContract(numberItems(amendEntries), amendEntries), amendEntries, samAmend.plan) : null
+        if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
+        if (amendIssues.length === 0 || amendAttempt >= maxPlanAttempts) break
+        trace.push(`plan-amend-refused:${round}:${amendAttempt}`)
+        log(`Round ${round}: the amended acceptance items are refused by the script (attempt ${amendAttempt}) — looping back to Sam`)
+        amendFix = `\n\nTHE SCRIPT REFUSED YOUR AMENDED ACCEPTANCE ITEMS (attempt ${amendAttempt}) — fix ALL of these before resubmitting:\n${amendIssues.map((issueText) => `- ${issueText}`).join('\n')}`
       }
       samPlan = appendLanesLine(samAmend.plan, lanesDevelopment)
       resetPlanReference()
@@ -5475,15 +5451,9 @@ if (after('review', entryStage)) {
       // The amendment renumbers the boxes (an id is a position): the blockers of the rounds before it are not the same
       // boxes as the ones after it, so the history that reviewProgress compares is dropped.
       previousRoundItems = null
-      // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
-      const amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
-      const amendIssues = amendEntries ? itemEntryIssues(amendEntries) : []
-      const amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(withContract(numberItems(amendEntries), amendEntries), amendEntries, samAmend.plan) : null
-      if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
       if (amendBound && amendIssues.length === 0) {
         samAcceptanceItems = r2ItemText === null ? amendBound : withR2Item(amendBound, r2ItemText)
         acceptanceBlock = renderChecklist(samAcceptanceItems)
-        noteOverTimeoutGates(samAcceptanceItems)
       }
       if (amendIssues.length > 0) log(`Round ${round}: the amended acceptance items are refused by the script (${amendIssues.join(' | ')}) — not synced`)
       const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(amendEntries ? acceptanceBlock : samAmend.acceptanceChecklist, round)
