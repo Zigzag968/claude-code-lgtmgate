@@ -1168,7 +1168,7 @@ function unquotedShape(command) {
   return shape
 }
 // True when the last `;`, newline or `||` branch of the command ends in `true`, `:`, an `echo` word or `exit 0`, which
-// replaces its exit code. Whitespace runs (spaces, tabs) are one space; after a `&&` only its last link counts.
+// replaces its exit code. Whitespace runs (spaces, tabs) are one space; a `&&` chain hides it only when every link does.
 function hidesExitCode(command) {
   let shape = unquotedShape(command).trimEnd()
   while (shape.endsWith(';')) shape = shape.slice(0, -1).trimEnd()
@@ -1179,12 +1179,18 @@ function hidesExitCode(command) {
     else if (shape[index] === '|' && shape[index + 1] === '|') { cut = index; width = 2; index++ }
   }
   if (cut < 0) return false
-  let tail = command.slice(cut + width, shape.length)
-  const and = shape.slice(cut + width).lastIndexOf('&&')
-  if (and >= 0) tail = tail.slice(and + 2)
-  const words = tail.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
-  const joined = words.join(' ')
-  return joined === 'true' || joined === ':' || joined === 'exit 0' || words[0] === 'echo'
+  const tail = command.slice(cut + width, shape.length)
+  const tailShape = shape.slice(cut + width)
+  const links = []
+  let from = 0
+  for (let at = tailShape.indexOf('&&'); at >= 0; at = tailShape.indexOf('&&', from)) { links.push(tail.slice(from, at)); from = at + 2 }
+  links.push(tail.slice(from))
+  // A chain keeps the exit code of a failing link: it is hidden only when every link is a hiding form.
+  return links.every((link) => {
+    const words = link.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+    const joined = words.join(' ')
+    return joined === 'true' || joined === ':' || joined === 'exit 0' || words[0] === 'echo'
+  })
 }
 // The first unquoted `<placeholder>` of a command (`<changed files>`), else null. `<in >out` and `<in>out` are two redirections.
 function placeholderIn(command) {

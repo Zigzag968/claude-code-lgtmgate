@@ -335,6 +335,91 @@
           {
             "text": "x",
             "humanGate": false,
+            "command": "cmd || { echo failed; exit 1; }",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "cd d; make test && echo ok",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "cd d; npm test && true",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "cd d; cmd && exit 0",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "a || b && echo ok",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
             "command": "cmd || echo failed && exit 1",
             "expectedExit": 0,
             "type": "change"
@@ -343,6 +428,25 @@
       ],
       "expect": {
         "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "x; true && echo done",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
       }
     }
   ]
