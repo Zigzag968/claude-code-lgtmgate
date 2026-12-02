@@ -9,7 +9,7 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
 LA="$ROOT/scripts/runtime/launch-args.cjs"
-GEN="$ROOT/scripts/gen-launch-fixtures.cjs"
+GEN="${LAUNCH_GEN:-$ROOT/scripts/gen-launch-fixtures.cjs}"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
@@ -84,12 +84,45 @@ check "mode full: sessionRoot still defaults to --root without the flag" 'a.sess
 refused "mode ref without --session-root is refused" --root "$TREE" --stage plan --mode ref
 if grep -q 'entry --session-root)$' "$TMP/err"; then ok "mode ref without --session-root: the message ends with the pointer"; else bad "mode ref without --session-root: no pointer at the end of the message"; fi
 refused "mode ref with a relative --session-root is refused" --root "$TREE" --stage plan --mode ref --session-root rel/dir
+H64=$(printf 'a%.0s' $(seq 1 64)); C64=$(printf 'c%.0s' $(seq 1 64))
+run --root "$TREE" --stage review --mode ref --session-root "$SESSION" --pr 5 --plan-ref "{\"issue\":1,\"digest\":\"$H64\",\"commandsDigest\":\"$C64\"}"
+check "[631] --plan-ref with a commandsDigest of 64 hex is accepted and echoed" "a.planRef.commandsDigest === '$C64' && a.planRef.digest === '$H64'"
+refused "[631] --plan-ref with a short commandsDigest is refused" --root "$TREE" --stage review --mode ref --session-root "$SESSION" --pr 5 --plan-ref "{\"issue\":1,\"digest\":\"$H64\",\"commandsDigest\":\"abc\"}"
+refused "[631] --plan-ref with a non-hex commandsDigest is refused" --root "$TREE" --stage review --mode ref --session-root "$SESSION" --pr 5 --plan-ref "{\"issue\":1,\"digest\":\"$H64\",\"commandsDigest\":\"$(printf 'Z%.0s' $(seq 1 64))\"}"
 refused "unknown mode is refused" --root "$TREE" --stage plan --mode bogus
 refused "unknown stage is refused" --root "$TREE" --stage x
 refused "unknown flag is refused" --root "$TREE" --stage plan --bogus
 mkdir -p "$TMP/plain/.claude"
 cp "$TREE/.claude/pipeline.config.json" "$TMP/plain/.claude/pipeline.config.json"
 refused "a root that is not a git tree is refused" --root "$TMP/plain" --stage plan
+
+# The builders must ignore the repo-scoped git variables a git hook exports (the pre-commit hook runs this suite).
+HOST="$TMP/host"
+git init -q "$HOST"
+git -C "$HOST" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m host
+host_snapshot() { printf '%s|%s|%s' "$(git -C "$HOST" rev-parse HEAD)" "$(git -C "$HOST" for-each-ref)" "$(git -C "$HOST" rev-list --count --all)"; }
+BEFORE=$(host_snapshot)
+GIT_DIR="$HOST/.git" GIT_INDEX_FILE="$HOST/.git/index" node -e 'require(process.argv[1]).makeTree(process.argv[2], "4k")' "$GEN" "$TMP/leak" >/dev/null 2>&1
+AFTER=$(host_snapshot)
+if [ "$BEFORE" = "$AFTER" ]; then
+  ok "host repo untouched under a dummy GIT_DIR and GIT_INDEX_FILE (HEAD, refs, commit count)"
+else
+  bad "host repo moved under a dummy GIT_DIR and GIT_INDEX_FILE (before=$BEFORE after=$AFTER)"
+fi
+if git -C "$TMP/leak" rev-parse -q --verify refs/remotes/origin/main >/dev/null 2>&1; then
+  ok "the fixture tree holds its own refs/remotes/origin/main"
+else
+  bad "the fixture tree has no refs/remotes/origin/main"
+fi
+if node -e '
+const { suiteEnvironment } = require(process.argv[1])
+const e = suiteEnvironment({ GIT_DIR: "x", GIT_INDEX_FILE: "y", GIT_WORK_TREE: "z", GIT_AUTHOR_NAME: "a", PATH: process.env.PATH })
+const bad = ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"].some((k) => k in e) || e.PYTHONDONTWRITEBYTECODE !== "1" || e.GIT_AUTHOR_NAME !== "a"
+process.exit(bad ? 1 : 0)' "$ROOT/scripts/lib/count-tests.cjs"; then
+  ok "countAll child env drops the repo-scoped GIT_ variables"
+else
+  bad "countAll child env keeps a repo-scoped GIT_ variable or loses another"
+fi
 
 STATUS=ok; [ "$FAIL" -eq 0 ] || STATUS=fail
 echo "[test-launch-args] status=${STATUS} passed=${PASS} failed=${FAIL}"

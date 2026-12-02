@@ -7,7 +7,7 @@
 # project, the real user-scope shape (stable disabled, beta enabled), channels in different scopes or projects,
 # other plugins ignored, target from origin/main, fail closed (exit 2) on every unexpected payload, no install,
 # --plugin, shadowed installs (a more specific scope of the same channel applies to --project), the loaded plugin root
-# (--loaded-root, LOADED-CACHE and its printed uninstall command), installs of another project (listed, not counted),
+# (--loaded-root, LOADED-CACHE and its printed update command, never an uninstall), installs of another project (listed, not counted),
 # a CLI-disabled install that the project's own settings enable (#480, exit 2), one marketplace declared with different
 # sources across user, project and local settings (MARKETPLACE-CONFLICT, #501), the CONFLICT runbook (#516: the deliver step 0 stops, the printed disable command of each channel), and read-only (the fake only ever sees `plugin list --json`).
 set -uo pipefail
@@ -213,8 +213,8 @@ OUT="$(cd "$BASE/proj-cwd" && PATH="$BASE/bin:$PATH" FAKE_LIST="$BASE/l11f.json"
 list "$BASE/l11g.json" "$USR" "$LOC"
 pv "$BASE/l11g.json" --target 1.3.0 --project $P --loaded-root /cache/$BETA/1.1.0
 [ "$RC" -eq 1 ] && has 'LOADED-CACHE: the loaded plugin root is the user install lgtmgate@zigzag-plugins-beta version 1.1.0' && has 'the install for this project is local version 1.3.0' \
-  && has 'claude plugin uninstall lgtmgate@zigzag-plugins-beta --scope user' && [ "$(last_line)" = "plugin-versions: 2 install(s) of lgtmgate, target 1.3.0, 1 problem(s)" ] \
-  && ok "loaded root is the shadowed user install: exit 1, LOADED-CACHE names it and prints the uninstall command" || bad "loaded cache (rc=$RC): $OUT"
+  && has 'claude plugin update lgtmgate@zigzag-plugins-beta --scope user' && ! has 'plugin uninstall' && [ "$(last_line)" = "plugin-versions: 2 install(s) of lgtmgate, target 1.3.0, 1 problem(s)" ] \
+  && ok "loaded root is the shadowed user install: exit 1, LOADED-CACHE names it and prints the update command, no uninstall" || bad "loaded cache (rc=$RC): $OUT"
 pv "$BASE/l11g.json" --target 1.3.0 --project $P --loaded-root /cache/$BETA/1.3.0
 [ "$RC" -eq 0 ] && ! has LOADED-CACHE && ok "loaded root equal to the project install: exit 0, nothing about it" || bad "loaded ok (rc=$RC): $OUT"
 pv "$BASE/l11g.json" --target 1.3.0 --project $P --loaded-root /cache/elsewhere/9.9.9

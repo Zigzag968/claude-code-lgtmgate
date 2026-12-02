@@ -7,12 +7,20 @@
 ### Who writes it — Sam
 Sam drafts the checklist in the plan (posted on the issue). Every item MUST be :
 - **Relevant** — an acceptance criterion that actually matters for what the PR ships.
-- **Verifiable by Morgan** — a concrete command Morgan can run, or an artifact he can inspect.
-  Never an item Morgan cannot verify (no "looks good", no manual step out of his reach).
+- **Verifiable by Morgan** — every item that is not a human gate carries `command` (the command Morgan runs to
+  prove it), `expectedExit` (the exit code, 0 to 255, it must give on the final tree) and `type` (`change`: it
+  must fail on the base; `non-regression`). A file or screenshot the item claims is checked by that command, not
+  in place of it. The plan is refused when one of the three is missing, or when the command hides its exit code
+  (a last `;` or `||` branch that is `true`, `:`, `echo` or
+  `exit 0`, as in `cmd; exit 0` or `cmd || exit 0`) or holds a `<placeholder>`. The plan check also refuses a box whose result is read in the output of its command, a `change` box whose command would succeed
+  without the work, and a `non-regression` box whose command names a path the pull request adds. Remedy: the plugin's
+  `docs/consumer-reference.md`, entry `plan-not-conforming`. Never an item Morgan cannot verify (no "looks
+  good", no manual step out of his reach).
 - **Marked `[human-gate]` only for a decision, an authorization or an action to perform, or a judgement no
   read-only command can confirm.** A human-gate item carries no `command`; a command written in its text is
   judged by the plan check (a command that could decide the item is not conforming; a judgement about
   wording, layout or taste is).
+- **Literal-safe** — a proof command that searches for a literal pattern writes `command grep -F '<literal>'`: a plain `grep` can be a shell shim with another pattern dialect, and the same pattern then exits with the opposite status, so a box is proven or refused wrongly. A pattern that must be a regex uses `command grep -E`.
 
 **When `[human-gate]` applies.** Before tagging an item `[human-gate]`, ask whether the box asks someone to decide, authorize or perform an action (tag it), or only to confirm that an action already happened (do not tag it). A confirmation has a read-only command (a run-status query, a policy read, a log read): write that command as a normal Morgan-verifiable box and cite the earlier human decision inline in the item text. Default to a normal box whenever a read-only command exists; tag only a genuine judgment call or an action no read-only command can confirm.
 

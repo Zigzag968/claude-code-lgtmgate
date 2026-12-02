@@ -58,6 +58,25 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/PostToolUse-probe-attest.sh\"",
             "timeout": 10,
             "description": "Attest the PROBE and VERIFY lines the lgtmgate:probe agent copies from scripts/runtime/probe-run.cjs (fail-open, never blocks)"
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/PostToolUse-review-attest.sh\"",
+            "timeout": 10,
+            "description": "Witness the box commands the Morgan reviewer runs as `cd '<worktree>' && <command>` into the plugin data directory (fail-open, never blocks)"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/PostToolUse-review-attest.sh\"",
+            "timeout": 10,
+            "description": "Witness the box commands the Morgan reviewer runs as `cd '<worktree>' && <command>` into the plugin data directory (fail-open, never blocks)"
           }
         ]
       }
@@ -82,6 +101,30 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/SubagentStop-probe.sh\"",
             "timeout": 10,
             "description": "Block the lgtmgate:probe agent from stopping without attested PROBE and VERIFY entries for its call (only agent_type lgtmgate:probe)"
+          }
+        ]
+      }
+    ],
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/worktree-create.sh\"",
+            "timeout": 60,
+            "description": "Create the issue-N or agent-ID worktree and branch the engine creates today and print its path (refuses any other name)"
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/worktree-remove.sh\"",
+            "timeout": 30,
+            "description": "Remove a worktree only through scripts/cleanup-worktree.sh, so every cleanup guard applies"
           }
         ]
       }

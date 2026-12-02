@@ -127,7 +127,7 @@ dr clean
 
 list "$BASE/list.json" "$(entry "$BETA" 1.0.0 user true "$ROOT")" "$(entry "$BETA" "$T" local true /cache/other "$BASE/clean")"
 dr clean
-[ "$RC" -eq 1 ] && has 'stop loaded-cache:' && has 'claude plugin uninstall lgtmgate@zigzag-plugins-beta --scope user' && ok "the loaded root is a shadowed install: stop loaded-cache with the uninstall command" || bad "loaded-cache (rc=$RC): $OUT"
+[ "$RC" -eq 1 ] && has 'stop loaded-cache:' && has 'claude plugin update lgtmgate@zigzag-plugins-beta --scope user' && ! has 'plugin uninstall' && ok "the loaded root is a shadowed install: stop loaded-cache with the update command, no uninstall" || bad "loaded-cache (rc=$RC): $OUT"
 
 list "$BASE/list.json" "$CLEAN" "$(entry "$BETA" "$T" local true /cache/other /work/other-project)"
 dr clean
@@ -159,6 +159,21 @@ printf 'Bad <project_specifics> tag.\n' > "$BASE/body-bad.txt"
 mkproj refused 1 "$BASE/body-bad.txt"
 dr refused
 [ "$RC" -eq 1 ] && has 'stop agents-context-refused:' && has 'agent-context.cjs exit 3' && ok "a refused context file: stop agents-context-refused, exit 1" || bad "agents-context-refused (rc=$RC): $OUT"
+
+# 5b. #732, owner decision 2: no remedy removes the main checkout install or touches the record of a linked worktree
+mkproj remedy 1
+git -C "$BASE/remedy" worktree add -q "$BASE/remedy-linked" -b linked >/dev/null 2>&1
+MAIN_REAL="$(cd "$BASE/remedy" && pwd -P)"; LINKED_REAL="$(cd "$BASE/remedy-linked" && pwd -P)"
+list "$BASE/list.json" "$(entry "$BETA" "$T" local true "$ROOT" "$MAIN_REAL")" "$(entry "$BETA" 1.0.0 local true /cache/old "$LINKED_REAL")"
+quiet=1; seen=""
+for p in remedy-linked remedy; do
+  dr "$p"
+  { [ "$RC" -eq 0 ] && ! has 'plugin uninstall' && ! has 'plugin update' && ! has 'installs-elsewhere' && ! has 'stop '; } || { quiet=0; seen="$p (rc=$RC): $OUT"; }
+done
+list "$BASE/list.json" "$(entry "$BETA" 1.0.0 local true "$ROOT" "$MAIN_REAL")" "$(entry "$BETA" "$T" local true /cache/new "$LINKED_REAL")"
+dr remedy-linked
+[ "$quiet" -eq 1 ] && [ "$RC" -eq 1 ] && has 'stop loaded-cache:' && has "claude plugin update lgtmgate@zigzag-plugins-beta --scope local (from $MAIN_REAL)" && ! has 'plugin uninstall' \
+  && ok "doctor: no remedy touches the main checkout or a worktree record" || bad "remedies (quiet=$quiet $seen) (rc=$RC): $OUT"
 
 # 6. writes nothing
 snapshot() {

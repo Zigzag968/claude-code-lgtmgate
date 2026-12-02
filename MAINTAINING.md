@@ -6,6 +6,7 @@ the trust model of the delivery channel it ships through. Linked from `README.md
 ## 1. Dev loop (`--plugin-dir`)
 
 Edit `workflows/deliver-pipeline.js` (or any component) in a worktree, never on `main` directly.
+Create that worktree with `claude -w issue-<N>` from the main checkout (WorktreeCreate hook, `hooks/worktree-create.sh`; never from a linked worktree); for the case without the hook, see `docs/consumer-reference.md, Run reasons, worktree-git-dir-not-writable`.
 Local pre-check: `git config core.hooksPath .githooks` runs `tests/templates/test-canonical-guards.sh`
 on every commit (a local pre-check only — see §5 Enforcement below for why it is not the real
 gate).
@@ -41,6 +42,13 @@ procedure, not a caveat**:
 
 The `-dev` value is never committed — it exists only in the worktree for the duration of the dev
 loop. §4 (Release) governs what IS committed.
+
+### Creating the worktree under the tooling sandbox
+
+From Claude Code 2.1.323 the sandbox refuses `git worktree add`, `move` and `remove`, and writes
+under `.git/worktrees/`, when the session's starting directory is the repository or one of its linked
+worktrees. The remedy is the one in `docs/consumer-reference.md, Run reasons, worktree-git-dir-not-writable`.
+The engine reports the case as `worktree-git-dir-not-writable`.
 
 ## 2. Names, S2→S4 window
 
@@ -144,7 +152,7 @@ and rulesets were unavailable on the free private plan; see git history of this 
 state.)
 
 **Publishing (human decision, 2026-08-23, route confirmed 2026-09-12): merging the publish PR
-is the human-only gesture — never an agent, never the unattended nightly runner.** A commit
+is the human-only gesture — never an agent, never an unattended runner.** A commit
 cannot carry its own SHA, so publishing moves `.claude-plugin/marketplace.json`'s `lgtmgate`
 entry's `source.sha` forward to the just-merged release commit via a **separate, one-line PR**,
 never a raw push to `main`:
@@ -403,8 +411,20 @@ then `claude plugin install lgtmgate@zigzag-plugins`.
 
 ### Canary re-initialised from scratch before every release candidate
 
-- Before every release candidate, the canary repository is re-initialised from scratch: a fresh clone, no copy of the previous config, `/lgtmgate:init` run in it (commands: `docs/canary-kit.md`).
+- Before every release candidate, the canary repository is re-initialised from scratch (Scenario B below): a fresh clone at the scenario B folder, no copy of the previous config, `/lgtmgate:init` run in it (commands: `docs/canary-kit.md`).
+- Scenario A (update): runs in the canary checkout the maintainer opened once, never a fresh clone; an existing committed configuration and a newly installed plugin version. After the plugin update, check the loaded version with `scripts/plugin-versions.sh` and start a new session; on a `LOADED-ROOT` or `LOADED-CACHE` line, run the printed update in the root checkout, restart, then recheck.
+- Scenario B (fresh install): runs in a dedicated folder already trusted, emptied and cloned again at the same path for each release; no configuration; the committed configuration is deleted before `/lgtmgate:init`. A then B are run in that order, without asking which one a consumer is in.
+- Trust gesture: a human accepts the `Workspace not trusted` prompt once for a never-opened folder; a fresh clone anywhere else than the two fixed locations needs it (see `docs/canary-kit.md`).
+- Findings of the 1.6.0-beta.9 canary: scenario B ran on a branch with the base overridden; the stable plugin is disabled at the local scope before `/lgtmgate:init`; the friction `1 userConfig option not yet set` appears during init. Init answers: `docs/canary-kit.md`.
 - It is then given one path-scoped rule file through a lane (`sam.<lane>.md` with `lane:` and `paths:`) and one listed context file.
 - First proof of the candidate: `scripts/template-drift.cjs`, `scripts/config-check.cjs` and `scripts/runtime/agent-context.cjs` are run against it; their outputs are posted before the canary run. The canary run itself follows.
-- Cost, stated: one more canary run per candidate. It is the price of the criterion: a canary that passes as `ready` with a hand-kept config says nothing about a consumer that installs from scratch or upgrades.
+- Cost, stated: one more canary run per candidate and per scenario. It is the price of the criterion: a canary that passes as `ready` with a hand-kept config says nothing about a consumer that installs from scratch or upgrades.
 - Second consumer: the criterion also needs a complete delivery by two consumers of different stacks, without a gesture from the Lead of this repository.
+
+### Review attestation canary
+
+- Run before the stable pin moves (tracked by #639), by an agent, after the owner's authorization (the human-gate box ac:38 of the PR of #631): in the canary repository with the branch's plugin loaded, one throwaway review round whose issue states three checks (one passing, one failing, one of the git kind).
+- Then read the record. One JSON line per window; done when `morganOnly`, `hasSuccess` and `hasFailure` are true and `distinctKeys` is at least 3. Run it from a script file (a shell may error on an unmatched glob):
+  `jq -s -c 'group_by(.nonce) | .[] | {nonce: .[0].nonce, entries: length, distinctKeys: (map(.key) | unique | length), agentTypes: (map(.agent_type) | unique), morganOnly: all(.[]; .agent_type | ascii_downcase | . == "lgtmgate:morgan"), hasSuccess: any(.[]; .event == "post" and .exit == 0), hasFailure: any(.[]; .event == "failure" and .exit != 0)}' "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}"/data/lgtmgate-*/review-attest-*.jsonl`
+- The agent also reports, without a gate: the `reviewKeys` of the window-end probe, the `forgeable` value of the window-start probe against the sandbox state of the run (a window-start sample), the absence of a "failed to initialize" sandbox message, and whether a box line run in the background or moved there at its timeout left an entry (the moved case is DEBT(#640)).
+- Records older than 30 days are pruned by the hook at each append (#635): a window older than that no longer satisfies the command; the canary round reads only fresh files.

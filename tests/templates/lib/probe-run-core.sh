@@ -115,8 +115,8 @@ check "verify no-attestation: no attest file" "$ok"
 
 node -e 'console.log(JSON.stringify({agent_id:"a",tool_use_id:"t",kind:"probe",label:"vt",round:0,line:process.argv[1],ts:new Date().toISOString()}))' "$VLINE" > "$ATT"
 VOUT="$(node "$PR" --verify --label vt --round 0 --out "$VD" --parser lines --attest "$ATT")"
-ok=0; [ "$VOUT" = "VERIFY ok line=$VLINE" ] && ok=1
-check "verify ok: attested line equals the recomputed one (entry bound to label and round)" "$ok"
+ok=0; [ "$VOUT" = "VERIFY ok linesha=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "$VLINE")" ] && ok=1
+check "verify ok: attested line equals the recomputed one, VERIFY carries its sha256 not the line (entry bound to label and round, #699)" "$ok"
 
 # the attestation is bound to the call (#83): the same line attested for another label or round does not verify
 cp "$VD/vt-r0.json" "$VD/vt-r1.json"; cp "$VD/vt-r0.json" "$VD/other-r0.json"
@@ -170,7 +170,7 @@ ok=0; [ "$SOUT" = "VERIFY fail reason=stale-attestation" ] && ok=1
 check "verify: an attestation older than the record does not satisfy VERIFY" "$ok"
 node -e 'const l=process.argv[1];const e=(ts,line)=>JSON.stringify({agent_id:"a",tool_use_id:"t",kind:"probe",label:"sv",round:0,line,ts});console.log(e("2000-01-01T00:00:00Z",l));console.log(e(new Date().toISOString(),l))' "$SL" > "$SA"
 SOUT="$(node "$PR" --verify --label sv --round 0 --out "$SD" --parser lines --attest "$SA")"
-ok=0; [ "$SOUT" = "VERIFY ok line=$SL" ] && ok=1
+ok=0; [ "$SOUT" = "VERIFY ok linesha=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "$SL")" ] && ok=1
 check "verify: a fresh latest attestation after an old one passes" "$ok"
 node -e 'const l=process.argv[1];const e=(ts,line)=>JSON.stringify({agent_id:"a",tool_use_id:"t",kind:"probe",label:"sv",round:0,line,ts});console.log(e(new Date().toISOString(),l));console.log(e(new Date().toISOString(),"PROBE name=lines exit=0 sha=0 json={}"))' "$SL" > "$SA"
 SOUT="$(node "$PR" --verify --label sv --round 0 --out "$SD" --parser lines --attest "$SA")"
@@ -186,7 +186,7 @@ if command -v jq >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
 case "$*" in
   *"pr view"*) [ -n "${GH_FAIL:-}" ] && { [ -n "${GH_ERR:-}" ] && printf '%s\n' "$GH_ERR" >&2; exit 1; }; echo "feat/issue-83" ;;
   *"issue view"*) [ -n "${GH_FAIL:-}" ] && exit 1; echo "${GH_TOTAL:-0}" ;;
-  *"sub_issues"*) printf '12\n15\n' ;;
+  *"sub_issues"*) DEF='[{"number":12,"state":"open","body":"a"},{"number":15,"state":"open","body":"b"},{"number":99,"state":"closed","body":"c"}]'; printf '%s\n' "${GH_SUBS:-$DEF}" ;;
   *) exit 1 ;;
 esac
 GHEOF
@@ -234,6 +234,12 @@ GHEOF
   ok=0
   [ "$(printf '%s' "$OUT" | jq -c '[.planStale, .openSubIssues]')" = '[null,["12","15"]]' ] && ok=1
   check "preflight.sh dev: empty targets -> planStale null, open sub-issues listed" "$ok"
+
+  SUBS='[{"number":20,"state":"open","body":"<!-- pipeline-followup:issue-83:slug -->\nx"},{"number":21,"state":"open","body":"pipeline-followup:issue-8:slug"},{"number":22,"state":"open","body":"plain"},{"number":23,"state":"open","body":null}]'
+  OUT="$(PATH="$PFD/bin:$PATH" GH_TOTAL=4 GH_SUBS="$SUBS" bash "$PF" dev --worktree "$PFD/repo" --issue 83 --base main --repo o/r --targets '')"
+  ok=0
+  [ "$(printf '%s' "$OUT" | jq -c '.openSubIssues')" = '["21","22","23"]' ] && ok=1
+  check "preflight.sh dev: the run's own follow-up is not an open sub-issue (own follow-up is not an open sub-issue)" "$ok"
 
   OUT="$(GH_FAIL=1 PATH="$PFD/bin:$PATH" bash "$PF" dev --worktree "$PFD/repo" --issue 83 --base main --repo o/r --targets 'a.txt')"
   ok=0

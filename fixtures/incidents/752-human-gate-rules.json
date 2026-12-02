@@ -1,0 +1,137 @@
+{
+  "name": "752-human-gate-rules",
+  "note": "P-24 (issue 752). Synthetic: two human gates a command could decide (one writes none, one writes it in its text) reach the plan-check judge with the replayable rule; its refusal loops back to Sam, whose second answer holds a command box and a wording gate.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 752,
+    "brief": "every plan box is fully specified",
+    "worktreePath": "/wt/root/issue-752",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-752-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-752-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=20713c9e6ef58bbbaf94dc0beb609687b59cb3eb5c6a67ee27441fd0d8887f2d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=20713c9e6ef58bbbaf94dc0beb609687b59cb3eb5c6a67ee27441fd0d8887f2d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-752-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-752-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=758840bf6fee0393e2c0f81141af944a5e9f984f37ed30c54e319a6f5b2f7d7e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=758840bf6fee0393e2c0f81141af944a5e9f984f37ed30c54e319a6f5b2f7d7e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-752-pr-write-run-state-plan-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=4e287b4b007cc54d50314602f0507d14ea8cf5fadd56f3beed8f2ebd691d7be4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=4e287b4b007cc54d50314602f0507d14ea8cf5fadd56f3beed8f2ebd691d7be4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-752-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "diagnose-issue-752": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-752-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> [human-gate] check that the CI run of this branch is green\n- [ ] <!-- ac:2 --> [human-gate] the maintainer runs `bash soak.sh` and reads its report\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "check that the CI run of this branch is green",
+          "humanGate": true
+        },
+        {
+          "text": "the maintainer runs `bash soak.sh` and reads its report",
+          "humanGate": true
+        }
+      ]
+    },
+    "plan-check-752-1": {
+      "verdict": "NOT_CONFORMING",
+      "issues": [
+        "item 1: a replayable command can decide the CI state; write it as a command box",
+        "item 2: the gate text writes a command that decides it; write it as a command box"
+      ]
+    },
+    "scout-issue-752-2": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> [human-gate] the maintainer judges the wording of the error message\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the label is formatted per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the maintainer judges the wording of the error message",
+          "humanGate": true
+        }
+      ]
+    },
+    "plan-check-752-2": {
+      "verdict": "CONFORMING",
+      "issues": []
+    }
+  },
+  "expect": {
+    "status": "plan-ready",
+    "trace": [
+      "branch-prefix-fallback-default",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "promptIncludes": [
+      {
+        "label": "plan-check-752-1",
+        "includes": [
+          "REPLAYABLE",
+          "[human-gate] check that the CI run of this branch is green",
+          "[human-gate] the maintainer runs `bash soak.sh` and reads its report"
+        ]
+      },
+      {
+        "label": "scout-issue-752-2",
+        "includes": [
+          "item 1: a replayable command can decide the CI state; write it as a command box",
+          "item 2: the gate text writes a command that decides it; write it as a command box"
+        ]
+      },
+      {
+        "label": "plan-check-752-2",
+        "includes": [
+          "[human-gate] the maintainer judges the wording of the error message"
+        ]
+      }
+    ],
+    "logsInclude": [
+      "looping back to Sam"
+    ]
+  }
+}

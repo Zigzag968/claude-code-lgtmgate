@@ -11,6 +11,7 @@ before it is committed, and the `no-private-refs` invariant scans the whole trac
 | `specifics/` | project specifics (#265): payloads shaped like the assembler output with a fake ref, asserted through `promptIncludes`/`promptOrder`; the launch refusals end in a `throws` with no agent call | `run-offline.cjs --all fixtures` (CI) |
 | `metrics/` | synthetic REST `issues.json` / `pulls.json` payloads, not replay fixtures (`run-offline.cjs --all` skips a directory named `metrics`) | `scripts/test-run-metrics.sh` |
 | `probes/` | raw stdout of a real `gh`/`git` command (`*.raw`), consumed by `tests/templates/test-probe-run.sh` once the probe layer exists (E2.2) | `test-probe-run.sh` |
+| `hooks/` | raw stdin of a real hook event (`*.raw`, one JSON line), replayed by `tests/hooks/test-worktree-*.sh`; never an engine fixture (`run-offline.cjs` lists only `.json`) | `tests/hooks/test-worktree-create.sh`, `tests/hooks/test-worktree-remove.sh` |
 
 ## Fixture format
 
@@ -62,7 +63,7 @@ A bug in a pure function of the engine has no `agent()` call to replay. A functi
 - `calls` is keyed by the `label` of each `agent()` call. A migrated probe (#82: provision, provision
   freshness, review-phase behind-count) is keyed `probe-<issue>-<parser>-<label>-r<round>` and answered
   `{ line, verify }`: `line` built with `require('./templates/probe-run.cjs').probeLine(parser, { stdout, exit })`,
-  `verify` = `VERIFY ok line=<line>`. A string answers a schema-less call
+  `verify` = `VERIFY ok linesha=<sha256 of the line>` (what `probe-run.cjs --verify` prints since #699; a hand-edited `line` needs its digest recomputed, `publish-fixture.cjs` does it) or the former `VERIFY ok line=<line>`, still accepted. A string answers a schema-less call
   (the engine's own parser runs on it), an object answers a schema call. An array is consumed
   in call order (one entry per round).
 - Probe fixtures need `args.pluginRoot` (any absolute string, e.g. `/plugin`) or `config.probeRunPath`; without it
