@@ -5431,7 +5431,7 @@ await testCase('T114 plan owner with empty proof → falls back to code-defect (
 // T559a (#559) — the plan-amendment lever, replayed offline: a checklist-wording-defect verdict with a proof (review
 // round 2: simulate.probes.sam is keyed by round, and key 1 is the plan attempt itself), at maxPlanAmendRounds 1, routes to Sam (plan-amend-round), skips Nick (nick-skipped-plan-only) and syncs the amended
 // checklist into the PR body (observed through prBodyPreview: the simulated sync path pushes no trace entry).
-await testCase('T559a plan-defect verdict at maxPlanAmendRounds 1 → Sam amends, Nick skipped, amended checklist in the PR body', async () => {
+await testCase('T559a plan-defect verdict at maxPlanAmendRounds 1 → Sam amends, Nick skipped, the published checklist stays in the PR body (#753)', async () => {
   const items = T182_ITEMS.map((item) => ({ ...item, humanGate: false }))
   const amendedText = '`node scripts/guards.cjs > /dev/null; echo "exit=$?"` prints `exit=0`'
   const amended = items.map((item, index) => (index === 0 ? { ...item, text: amendedText } : item))

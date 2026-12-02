@@ -1,0 +1,263 @@
+{
+  "name": "753-frozen-list-amend-kept",
+  "note": "P-04 (issue 753), a review amendment. Round 1 of the review routes a checklist wording defect to Sam (maxPlanAmendRounds 1); Sam amends box 1. The amended box is ignored: the engine keeps the published list, publishes no new version, and the next review round (Morgan) is given the original box, never the amended one.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 753,
+    "brief": "fix slugify accents",
+    "worktreePath": "/wt/root/issue-753",
+    "config": {},
+    "mode": "auto",
+    "maxPlanAmendRounds": 1
+  },
+  "calls": {
+    "probe-753-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-753-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-753-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "diagnose-issue-753": {
+      "confirmed": true,
+      "evidence": "reproduced: `node -e` prints the wrong slug",
+      "actualCause": "accent stripping",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-753-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/slugify.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceChecklist": "- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1",
+      "acceptanceItems": [
+        {
+          "text": "`grep -c FOO file` prints exactly 1",
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ]
+    },
+    "plan-check-753-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-753-preflight-dev-r0": {
+      "line": "PROBE name=preflight exit=0 sha=0acd6243a89b98b4bb2d70cb70c8f020921b3ba8feae419783c1e32c54be75dd cmd=4c12d0869ff18c5e17a70e1586539ef4bab482c085f136462f136b93541c9a9f json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/wt/root/.git/worktrees/issue-753\",\"writable\":true}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=0acd6243a89b98b4bb2d70cb70c8f020921b3ba8feae419783c1e32c54be75dd cmd=4c12d0869ff18c5e17a70e1586539ef4bab482c085f136462f136b93541c9a9f json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/wt/root/.git/worktrees/issue-753\",\"writable\":true}"
+    },
+    "nick-issue-753": {
+      "prNumber": 42,
+      "branch": "features/issue-753",
+      "testsPass": true,
+      "summary": "opened PR #42"
+    },
+    "probe-753-preflight-branch-r0": {
+      "line": "PROBE name=preflight exit=0 sha=5fbfdf840750936170ea0caa2986e56765751306cca75f230cff37f141b42cdc cmd=96644d005f8e8dc38d39cf5a63c2b5db746f5cee1bb56cf4d4c8a57c9b8643dd json={\"mode\":\"branch\",\"headRef\":\"features/issue-753\",\"branchPrefix\":\"\"}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=5fbfdf840750936170ea0caa2986e56765751306cca75f230cff37f141b42cdc cmd=96644d005f8e8dc38d39cf5a63c2b5db746f5cee1bb56cf4d4c8a57c9b8643dd json={\"mode\":\"branch\",\"headRef\":\"features/issue-753\",\"branchPrefix\":\"\"}"
+    },
+    "probe-753-git-rev-list-count-worktree-behind-42-r0": {
+      "line": "PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}",
+      "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
+    },
+    "preflight-753-42-0": {
+      "pass": true,
+      "issues": [],
+      "testCommandRun": "run the unit tests"
+    },
+    "probe-753-pr-state-window-start-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+    },
+    "morgan-pr-753-42-r0": {
+      "verdict": "REQUIRED_CHANGES",
+      "items": [
+        "- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1"
+      ],
+      "boxes": [
+        {
+          "id": 1,
+          "proven": false,
+          "proof": ""
+        }
+      ],
+      "ciGreen": true,
+      "artifactProofs": [],
+      "itemOwners": [
+        {
+          "item": "- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1",
+          "itemOwner": "checklist-wording-defect",
+          "proof": "$ grep -c FOO file\n2"
+        }
+      ]
+    },
+    "probe-753-pr-state-window-end-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=ab19d56631c4490de026ce613907ab7d706cbb3a5c506de5b5fcc6400f97f131 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=ab19d56631c4490de026ce613907ab7d706cbb3a5c506de5b5fcc6400f97f131 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+    },
+    "probe-753-pr-write-acceptance-tick-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=4fce543528aee0f38f3dc725bd175ca03dc1678c04d1b65d31f819c2a0edb1d0 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=4fce543528aee0f38f3dc725bd175ca03dc1678c04d1b65d31f819c2a0edb1d0 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}"
+    },
+    "probe-753-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=feabc20f48aaaabe4c7f9e808bd6e4909bc1ccc07d5a4c3a08e582ad6443bbda json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=feabc20f48aaaabe4c7f9e808bd6e4909bc1ccc07d5a4c3a08e582ad6443bbda json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-753-pr-write-run-state-dev-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=17d15b4431228f23faa0b34572bd05d862d9e39f5f1be8a027faa0b38dca4471 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=17d15b4431228f23faa0b34572bd05d862d9e39f5f1be8a027faa0b38dca4471 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-753-pr-write-run-state-review-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=cc026c4acf8a05f7f61eb165c8620291dd582a456e3fa86c732ce52cf1a8bf11 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=cc026c4acf8a05f7f61eb165c8620291dd582a456e3fa86c732ce52cf1a8bf11 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "scout-amend-753-r1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `grep -c FOO file` prints at most 2\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/slugify.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceChecklist": "- [ ] <!-- ac:1 --> `grep -c FOO file` prints at most 2",
+      "acceptanceItems": [
+        {
+          "text": "`grep -c FOO file` prints at most 2",
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ]
+    },
+    "morgan-pr-753-42-r1": {
+      "verdict": "LGTM",
+      "items": [],
+      "boxes": [
+        {
+          "id": 1,
+          "proven": true,
+          "proof": "bash check.sh exited 0"
+        }
+      ],
+      "ciGreen": true,
+      "artifactProofs": []
+    },
+    "preflight-753-42-1": {
+      "pass": true,
+      "issues": [],
+      "testCommandRun": "run the unit tests"
+    },
+    "probe-753-pr-state-window-start-r1": {
+      "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+    },
+    "probe-753-pr-state-window-end-r1": {
+      "line": "PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=ab19d56631c4490de026ce613907ab7d706cbb3a5c506de5b5fcc6400f97f131 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=ab19d56631c4490de026ce613907ab7d706cbb3a5c506de5b5fcc6400f97f131 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+    },
+    "probe-753-pr-state-merge-r1": {
+      "line": "PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+    },
+    "probe-753-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=ce3401cef9c264b2f52807d61f5d60f9d641e86313e42fcb836208d9917e5d55 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=fb388fca2b777da59ab28cefd10033e2c878c0afe00183e7c2099f00addc35b1"
+    },
+    "probe-753-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=b640b7754b9524dcdafa9de892dd7818fe673ccc918c887b691b1389c61f2aa0 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=7d9776501f4e96160f7d652c6ebc2eef851fcb28ec5c63a40c954abe76d7aecd"
+    },
+    "probe-753-pr-write-acceptance-sync-r1": {
+      "line": "PROBE name=pr-write exit=0 sha=a7fc84da9cdb9b56a79de55acbade210dd6a17d98d1c15d88d472620f83d0f3f cmd=6f12ff0e298cac14e1036a824254f71c89f9398d90b3575a399b2925cc095021 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=0a9720ef7c1d18bb8384e2adf2a8de8bce3bf76302ba369737c31b084483c9ae"
+    },
+    "probe-753-pr-write-acceptance-tick-r1": {
+      "line": "PROBE name=pr-write exit=0 sha=a7fc84da9cdb9b56a79de55acbade210dd6a17d98d1c15d88d472620f83d0f3f cmd=2b2b8baff2d2d84d1c269051a6ba04b5800251205cda4583daf5344f7e362c98 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=a073d6b3ee5d22d050d2d9764ecf4b4c6d3774e355a3f2a4cab2e2f1d65dbd39"
+    },
+    "probe-753-pr-write-run-state-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=cc744ba7cddbe68e2f3c15e255e10b726c6701bf730c5cd806e991a8a024d765 cmd=e3230c16e9eef1f88633a9bc76db95d05a7b260ddfacadc891c61bccad833f85 json={\"op\":\"x\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=109f5bdfa5dd389b07f8bbf451b89405a9aee8074a053b8ef08bf25de05fca0b"
+    }
+  },
+  "expect": {
+    "status": "ready",
+    "trace": [
+      "branch-prefix-fallback-default",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku",
+      "probe:pr-write:haiku",
+      "probe:preflight:haiku",
+      "probe:preflight:haiku",
+      "probe:pr-write:haiku",
+      "probe:git-rev-list-count:haiku",
+      "probe:pr-state:haiku",
+      "probe:pr-state:haiku",
+      "probe:pr-write:haiku",
+      "decision-log-skipped:no-prior-read",
+      "plan-amend-round:1",
+      "plan-amend-list-kept:1",
+      "probe:pr-write:haiku",
+      "acceptance-synced:1",
+      "nick-skipped-plan-only:1",
+      "probe:pr-state:haiku",
+      "probe:pr-state:haiku",
+      "probe:pr-write:haiku",
+      "acceptance-ticked:round=1,n=1",
+      "probe:pr-state:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "callLabelsAbsent": [
+      "probe-753-pr-write-frozen-list-v2"
+    ],
+    "logsInclude": [
+      "the amendment's acceptance items are ignored: the list changes only through a new plan"
+    ],
+    "promptIncludes": [
+      {
+        "label": "probe-753-pr-write-acceptance-sync-r1",
+        "includes": [
+          "- [ ] <!-- ac:1 --> **ac:1** `grep -c FOO file` prints exactly 1"
+        ]
+      },
+      {
+        "label": "morgan-pr-753-42-r1",
+        "includes": [
+          "- [ ] <!-- ac:1 --> **ac:1** `grep -c FOO file` prints exactly 1"
+        ]
+      }
+    ],
+    "promptExcludes": [
+      {
+        "label": "morgan-pr-753-42-r1",
+        "excludes": [
+          "**ac:1** `grep -c FOO file` prints at most 2"
+        ]
+      },
+      {
+        "label": "probe-753-pr-write-acceptance-sync-r1",
+        "excludes": [
+          "`grep -c FOO file` prints at most 2"
+        ]
+      }
+    ]
+  }
+}
