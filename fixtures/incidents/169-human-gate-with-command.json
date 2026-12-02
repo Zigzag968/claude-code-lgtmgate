@@ -43,7 +43,10 @@
       "acceptanceItems": [
         {
           "text": "`node scripts/guards.cjs; echo $?` prints `0` as its last line",
-          "humanGate": false
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "Visual check: the PR body pastes verbatim the output of the fr-FR locale render and the human confirms both",
@@ -64,7 +67,10 @@
       "acceptanceItems": [
         {
           "text": "`node scripts/guards.cjs; echo $?` prints `0` as its last line",
-          "humanGate": false
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "the maintainer confirms the rendered label reads well to a third party",
@@ -105,6 +111,8 @@
       "probe:lines:haiku",
       "probe:pr-write:haiku"
     ],
+    "callLabelsAbsent": ["plan-check-169-1"],
+    "promptIncludes": { "label": "scout-issue-169-2", "includes": ["item 2: flagged humanGate but carries the command", "if only a person can judge it; see docs/consumer-reference.md (plan-not-conforming)"] },
     "logsInclude": [
       "acceptance item problem(s) found by the script",
       "looping back to Sam"
