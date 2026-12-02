@@ -43,7 +43,10 @@
       "acceptanceItems": [
         {
           "text": "`grep -c FOO file` prints exactly 1",
-          "humanGate": false
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
         }
       ]
     },
