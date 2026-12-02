@@ -79,9 +79,11 @@ mkb amb-f3-prose.md    "$AS and $AE delimit it" "$AS" '- [x] a' "$AE"
 mkb amb-f3-dash.md     "- the gate reads \`acceptance:start\` $EMD as the engine" "$AS" '- [x] <!-- ac:1 --> `grep -c "acceptance:" f` '"$ARW"' 3' "$AE"
 mkb amb-f3-accent-fence.md "$AS" '- [x] a' "$AE" $'```swift \xc3\xa9' "$AS" '- [ ] example' "$AE" '```'
 PASS=0; FAIL=0
+# The hook runs in its own repo on a named branch: a bare `gh pr merge` resolves the current branch, and a CI checkout is detached.
+git init -q -b work "$T/repo" && git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 t() { # name expected-rc body cmd [comments-file (default: a review on the head)] [head-file] [expected-output-substring...]
   local out rc name="$1" want="$2" body="$3" cmd="$4" comments="${5:-c-fresh.json}" headf="${6:-head}" sub
-  out="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}' | PATH="$T/bin:$PATH" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$comments" FAKE_HEAD="$T/$headf" bash "$HOOK" 2>&1)"; rc=$?
+  out="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}' | (cd "$T/repo" && PATH="$T/bin:$PATH" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$comments" FAKE_HEAD="$T/$headf" bash "$HOOK") 2>&1)"; rc=$?
   for sub in "${@:7}"; do case "$out" in *"$sub"*) ;; *) rc="missing '$sub'" ;; esac; done
   if [ "$rc" = "$want" ]; then echo "PASS: $name"; PASS=$((PASS+1)); else echo "FAIL: $name (rc=$rc want $want): $out"; FAIL=$((FAIL+1)); fi
 }
