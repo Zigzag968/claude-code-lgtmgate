@@ -4,8 +4,9 @@
 // Lists the comments of the issue (`gh api repos/{owner}/{repo}/issues/<issue>/comments`, from the current directory's
 // repository), keeps the ones whose FIRST line starts with `<!-- pipeline-frozen-list:issue-<issue> v=` (a mention of the marker
 // later in a comment, or another issue's marker, is not a version), takes the fenced `json` block of the highest version and
-// prints ONE compact JSON line: {"version":K,"items":[...]}. No version published prints nothing and exits 0. Any failure prints
-// the single line FROZEN-LIST-ERROR. Never prints a path, never writes. The engine owns the shape check (latestFrozenList).
+// prints ONE compact JSON line: {"version":K,"items":[...]} (with "expectedBranchName" after the version when the published json carries a string one, #755). No version published prints nothing and exits 0. Any failure prints
+// the single line FROZEN-LIST-ERROR. Never prints a path, never writes. Run as a module (`require`), it only exports versionOfFirstLine, fencedJson and pickLatest (the merge gate reads
+// the full comment objects with it: scripts/lib/list-check.cjs). The engine owns the shape check (latestFrozenList).
 'use strict'
 const { execFileSync } = require('child_process')
 
@@ -31,25 +32,51 @@ function fencedJson(body) {
   return close < 0 ? null : lines.slice(open + 1, close).join('\n')
 }
 
-try {
-  if (process.argv[2] !== 'read') throw new Error('usage')
-  const issue = String(process.argv[3] ?? '')
-  if (!isDigits(issue)) throw new Error('issue')
-  const raw = execFileSync('gh', ['api', `repos/{owner}/{repo}/issues/${issue}/comments`, '--paginate', '--jq', '.[] | (.body // "") | @json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+
+// The latest published list among full comment objects ({ body, id?, created_at?, updated_at? }) of the issue: { version, items,
+// expectedBranchName?, id, created_at, updated_at, duplicate } or null; `duplicate` is true when two comments carry the highest version.
+function pickLatest(comments, issue) {
   const prefix = `<!-- pipeline-frozen-list:issue-${issue} v=`
   let best = null
-  for (const row of raw.split('\n')) {
-    if (row.trim() === '') continue
-    const body = JSON.parse(row)
-    if (typeof body !== 'string') throw new Error('body')
+  for (const comment of comments) {
+    const body = typeof comment.body === 'string' ? comment.body : ''
     const version = versionOfFirstLine(body.split('\n')[0].replace('\r', ''), prefix)
     if (version === null) continue
     const json = fencedJson(body)
     if (json === null) continue
     const parsed = JSON.parse(json)
-    if (best === null || version > best.version) best = { version, items: parsed.items }
+    if (best !== null && version === best.version) { best.duplicate = true; continue }
+    if (best === null || version > best.version) {
+      best = { version, items: parsed.items, id: comment.id ?? null, created_at: comment.created_at ?? null, updated_at: comment.updated_at ?? null, duplicate: false }
+      if (typeof parsed.expectedBranchName === 'string') best.expectedBranchName = parsed.expectedBranchName
+    }
   }
-  if (best !== null) console.log(JSON.stringify(best))
-} catch (error) {
-  console.log('FROZEN-LIST-ERROR')
+  return best
+}
+
+module.exports = { versionOfFirstLine, fencedJson, pickLatest }
+
+if (require.main === module) {
+  try {
+    if (process.argv[2] !== 'read') throw new Error('usage')
+    const issue = String(process.argv[3] ?? '')
+    if (!isDigits(issue)) throw new Error('issue')
+    const raw = execFileSync('gh', ['api', `repos/{owner}/{repo}/issues/${issue}/comments`, '--paginate', '--jq', '.[] | (.body // "") | @json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+    const bodies = []
+    for (const row of raw.split('\n')) {
+      if (row.trim() === '') continue
+      const body = JSON.parse(row)
+      if (typeof body !== 'string') throw new Error('body')
+      bodies.push({ body })
+    }
+    const best = pickLatest(bodies, issue)
+    if (best !== null) {
+      const out = { version: best.version }
+      if (best.expectedBranchName !== undefined) out.expectedBranchName = best.expectedBranchName
+      out.items = best.items
+      console.log(JSON.stringify(out))
+    }
+  } catch (error) {
+    console.log('FROZEN-LIST-ERROR')
+  }
 }

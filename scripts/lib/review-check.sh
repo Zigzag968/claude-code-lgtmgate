@@ -13,22 +13,33 @@
 #     stdout `stale <sha>`  the latest verdict was made on <sha> != <head-sha>
 #     stdout `none`         no comment carries the sha-bearing marker for this PR
 #     rc 0 always; a non-zero rc means the comments could not be parsed
+#   review_verdict_state <pr>   comments JSON on stdin (same input); the VERDICT of the LATEST sha-bearing marker comment (#755, P-10)
+#     stdout `none`                           no comment carries the sha-bearing marker for this PR
+#     stdout `<verdict> <sha> <created_at>`   verdict = lgtm | changes | regression | unknown, read from the first non-blank line after
+#                                             the marker (lowercased, `*` and backticks removed): `regression_detected` -> regression;
+#                                             `changes requested` or `required_changes` -> changes; `lgtm` first (after leading
+#                                             non-alphanumerics) or `ready to merge` -> lgtm; anything else unknown. Ticks never enter.
+#     rc 0 always; a non-zero rc means the comments could not be parsed
 #   review_own_commits_only <reviewed> <head> <base-ref>   (git, run inside the PR checkout; objects already fetched)
 #     rc 0 iff <reviewed> is an ancestor of <head> and every commit on the first-parent line <reviewed>..<head> is
 #     lead-merge's own: a `chore: bump X.Y.Z (lead-merge)` commit touching only the version files, or a merge whose extra
 #     parents are all already on <base-ref> (the base brought in). A re-run after a partial run sees such a head.
 
+# the marker line of a verdict, as a python pattern with %s for the PR number: one definition for both readers below
+_REV_MARKER_PAT='^<!--\s*pipeline-review-round\s+pr=%s\s+sha=([0-9a-fA-F]{40})\s*-->$'
+
 review_fresh_state() {
   python3 -c '
 import json, re, sys
 pr, head = sys.argv[1], sys.argv[2].lower()
+marker = sys.argv[3]
 raw, dec, i, comments = sys.stdin.read(), json.JSONDecoder(), 0, []
 while i < len(raw):
     if raw[i].isspace():
         i += 1; continue
     obj, i = dec.raw_decode(raw, i)
     comments.extend(obj if isinstance(obj, list) else [obj])
-pat = re.compile(r"^<!--\s*pipeline-review-round\s+pr=%s\s+sha=([0-9a-fA-F]{40})\s*-->$" % re.escape(pr))
+pat = re.compile(marker % re.escape(pr))
 reviewed = None
 for c in comments:
     first = ((c.get("body") or "").replace("\r", "").split("\n") or [""])[0].strip()
@@ -36,7 +47,42 @@ for c in comments:
     if m:
         reviewed = m.group(1).lower()
 print("none" if reviewed is None else ("ok " if reviewed == head else "stale ") + reviewed)
-' "$1" "$2"
+' "$1" "$2" "$_REV_MARKER_PAT"
+}
+
+review_verdict_state() {
+  python3 -c '
+import json, re, sys
+pr, marker = sys.argv[1], sys.argv[2]
+raw, dec, i, comments = sys.stdin.read(), json.JSONDecoder(), 0, []
+while i < len(raw):
+    if raw[i].isspace():
+        i += 1; continue
+    obj, i = dec.raw_decode(raw, i)
+    comments.extend(obj if isinstance(obj, list) else [obj])
+pat = re.compile(marker % re.escape(pr))
+last = None
+for c in comments:
+    lines = (c.get("body") or "").replace("\r", "").split("\n")
+    m = pat.match(lines[0].strip())
+    if m:
+        last = (m.group(1).lower(), c.get("created_at") or "", [l for l in lines[1:] if l.strip() != ""])
+if last is None:
+    print("none"); sys.exit(0)
+text = (last[2][0] if last[2] else "").lower().replace("*", "").replace("`", "")
+lead = text.lstrip()
+while lead and not lead[0].isalnum():
+    lead = lead[1:]
+if "regression_detected" in text:
+    verdict = "regression"
+elif "changes requested" in text or "required_changes" in text:
+    verdict = "changes"
+elif lead.startswith("lgtm") or "ready to merge" in text:
+    verdict = "lgtm"
+else:
+    verdict = "unknown"
+print("%s %s %s" % (verdict, last[0], last[1]))
+' "$1" "$_REV_MARKER_PAT"
 }
 
 review_own_commits_only() {
