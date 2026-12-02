@@ -165,7 +165,7 @@ if sect script-path; then
   t "the script path of a linked PR passes with command boxes still open" 0 linked-cmd.md "bash scripts/lead-merge.sh 5 -R o/r"
   t "the script path of a linked PR passes when everything is ticked" 0 linked-ok.md "bash scripts/lead-merge.sh 5"
   t "the script path of a linked PR without an acceptance block is refused" 2 linked-noblock.md "bash scripts/lead-merge.sh 5" "BLOCKED by pr-acceptance gate"
-  t "a grep naming lead-merge.sh is not a merge" 0 linked-cmd.md "grep -n x scripts/lead-merge.sh"
+  t "a command only naming lead-merge.sh is not a merge" 0 linked-cmd.md "cat scripts/lead-merge.sh"
 fi
 
 if sect human-gate; then
