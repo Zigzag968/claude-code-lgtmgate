@@ -763,10 +763,12 @@ const T182_CANON = T182_ITEMS.map((it, index) => ({ id: index + 1, text: it.text
 const t182Lines = (items, ids = true, visible = true) =>
   items.map((it, index) => `- [ ] ${ids ? `<!-- ac:${index + 1} --> ` : ''}${ids && visible ? `**ac:${index + 1}** ` : ''}${it.humanGate ? '[human-gate] ' : ''}${it.text}`)
 const t182BodyLines = (items) => t182Lines(items)
+// The #752 contract fields every non-gate entry of a Sam return carries; the entry's own values win.
+const t752Contract = (items) => items.map((it) => (it.humanGate ? it : { command: 'bash check.sh', expectedExit: 0, type: 'change', ...it }))
 // A Sam return carrying the items as data AND their lines in the plan text, as the contract asks.
 const t182Sam = (items, ids = true) => ({
   plan: '## Plan\n1. change it\ntargetFiles: none\n\n## Acceptance checklist\n' + t182Lines(items, ids, false).join('\n') + '\n',
-  acceptanceItems: items,
+  acceptanceItems: t752Contract(items),
 })
 // A permissive plan-check model: when a plan is refused, only the script can have refused it.
 const T182_CONFORMING = { 1: { verdict: 'CONFORMING' }, 2: { verdict: 'CONFORMING' } }
@@ -6095,7 +6097,7 @@ await testCase('T479b READ_ONLY_CONFIRMATION_RULE is shared by Sam and the plan 
     includes('interpolated inside samScoutPrompt', scout, '${READ_ONLY_CONFIRMATION_RULE}'),
     // #727: the plan-check prompt is a function now; the (5) line interpolates its parameter, the call site passes the constant.
     includes('interpolated on the (5) line', planCheck, '${readOnlyRule}'),
-    includes('the call site passes the constant', source, 'planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE)'),
+    includes('the call site passes the constant', source, 'planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries)'),
     includes('plan check returns the rewritten item', planCheck, 'put the REWRITTEN item'),
     eq('old remedy "Write this line in the artifact" occurrences', source.split('Write this line in the artifact').length - 1, 0),
     includes('pointer refusal names the plan field', source, 'is a summary/pointer, not the full plan'),
@@ -6404,7 +6406,7 @@ await testCase('T479a a read-only confirmation item without the inline citation 
   const error2 = eq('bound kept: status', r2.status, 'escalate')
   const error3 = eq('bound kept: reason', r2.reason, 'plan-not-conforming')
   const error4 = eq('bound kept: the issues are the plan check\'s', r2.planCheckIssues, [rewritten])
-  const summary = { plan: '## Plan\nsummary only, see the artifact\ntargetFiles: none\n', acceptanceItems: T182_ITEMS }
+  const summary = { plan: '## Plan\nsummary only, see the artifact\ntargetFiles: none\n', acceptanceItems: t752Contract(T182_ITEMS) }
   const r3 = await run({ mode: 'semi', simulate: { sam: { 1: summary, 2: summary }, planCheck: T182_CONFORMING } })
   const error5 = eq('summary plan: status', r3.status, 'escalate')
   const error6 = includes('summary plan: the remedy names the plan field', String((r3.planCheckIssues || [])[0]), '`plan` field')
@@ -6570,7 +6572,7 @@ await testCase('T182h source: ACCEPTANCE_ITEMS_RULE once, the Nick note once, th
   const error2 = eq('nickBlockNote interpolations (Nick prompt)', count('${nickBlockNote(acceptanceBlock)}'), 1)
   const error3 = eq('morganBoxesNote interpolations (initial + re-review)', count('${morganBoxesNote(acceptanceBlock)}'), 2)
   // #727: the plan-check prompt is a function (planCheckPrompt): its site interpolates the `humanGateNote` parameter, the call site passes the constant.
-  const error4 = eq('HUMAN_GATE_CHECK_NOTE interpolations (plan-audit) + plan-check parameter and call site', [count('${HUMAN_GATE_CHECK_NOTE}'), count('${humanGateNote}'), count('planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE)')], [1, 1, 1])
+  const error4 = eq('HUMAN_GATE_CHECK_NOTE interpolations (plan-audit) + plan-check parameter and call site', [count('${HUMAN_GATE_CHECK_NOTE}'), count('${humanGateNote}'), count('planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries)')], [1, 1, 1])
   const rule = source.split('\n').find((l) => l.startsWith('const ACCEPTANCE_ITEMS_RULE = ')) || ''
   const missing = ['acceptanceItems', '<!-- ac:N -->', '[human-gate]', 'a command written in its text is judged by the plan check'].filter((w) => !rule.includes(w))
   const error5 = missing.length ? { ok: false, msg: `ACCEPTANCE_ITEMS_RULE lacks ${JSON.stringify(missing)}` } : null
@@ -6588,7 +6590,7 @@ await testCase('T182h source: ACCEPTANCE_ITEMS_RULE once, the Nick note once, th
 // T182i (#153, #182) — the plan gate judges the returned text: a summary plan that lacks the rendered item lines is
 // refused without a plan-check call (one sentence plus one line per item to write), the id comment being optional.
 await testCase('T182i a summary-only plan is refused with one line per missing item; a plan holding the lines without ids passes', async () => {
-  const summary = { plan: '## Plan\nsummary only\ntargetFiles: none', acceptanceItems: T182_ITEMS }
+  const summary = { plan: '## Plan\nsummary only\ntargetFiles: none', acceptanceItems: t752Contract(T182_ITEMS) }
   const r1 = await run({ mode: 'auto', simulate: { sam: { 1: summary, 2: summary }, planCheck: T182_CONFORMING } })
   const issues = r1.planCheckIssues || []
   const error1 = eq('status', r1.status, 'escalate')
@@ -6687,6 +6689,58 @@ await testCase('T182k plan amendment with items: valid items feed the sync (read
   const error3 = eq('refused amendment: status', r2.status, 'escalate')
   const error4 = eq('refused amendment: reason', r2.reason, 'acceptance-sync-failed')
   return error1 || error2 || error3 || error4 || { ok: true }
+})
+
+// T752a-b (#752, P-01) — an amended checklist the plan contract refuses goes back to Sam (at most maxPlanAttempts attempts)
+// instead of ending the run; a second answer that conforms is synced, one that is refused again escalates as before.
+await testCase('T752a an amendment refused by the plan contract returns to Sam; the conforming second answer is synced (ready)', async () => {
+  const items = T182_ITEMS.map((item) => ({ ...item, humanGate: false }))
+  const amendedText = '`node scripts/guards.cjs > /dev/null; echo "exit=$?"` prints `exit=0`'
+  const amended = items.map((item, index) => (index === 0 ? { ...item, text: amendedText } : item))
+  const wording = t182Lines(items)[0]
+  const noType = t182Sam(amended).acceptanceItems.map(({ type, ...rest }) => rest)
+  const r = await run({
+    mode: 'auto',
+    maxPlanAmendRounds: 1,
+    simulate: {
+      sam: { 1: t182Sam(items), 2: { acceptanceItems: noType }, '2.2': t182Sam(amended) },
+      samAcceptanceChecklist: '',
+      prBody: 'Closes #752\n\n<!-- acceptance:start -->\n' + t182Lines(items).join('\n') + '\n<!-- acceptance:end -->\n',
+      morgan: [
+        { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
+        { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'checklist-wording-defect', proof: 'the command prints 1, the item says 0' }] },
+        { verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: 'p1' }, { id: 2, proven: true, proof: 'p2' }, { id: 3, proven: true, proof: 'p3' }] },
+      ],
+    },
+  })
+  const preview = String(r.prBodyPreview ?? '')
+  const error1 = eq('status', r.status, 'ready')
+  const error2 = includes('trace', r.trace || [], 'plan-amend-refused:2:1')
+  const error3 = preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview lacks the amended item 1: ${JSON.stringify(preview)}` }
+  return error1 || error2 || error3 || { ok: true }
+})
+await testCase('T752b an amendment refused by the plan contract on every attempt escalates acceptance-sync-failed after maxPlanAttempts', async () => {
+  const items = T182_ITEMS.map((item) => ({ ...item, humanGate: false }))
+  const wording = t182Lines(items)[0]
+  const noType = t182Sam(items).acceptanceItems.map(({ type, ...rest }) => rest)
+  const r = await run({
+    mode: 'auto',
+    maxPlanAmendRounds: 1,
+    maxPlanAttempts: 3,
+    simulate: {
+      sam: { 1: t182Sam(items), 2: { acceptanceItems: noType }, '2.2': { acceptanceItems: noType }, '2.3': { acceptanceItems: noType } },
+      samAcceptanceChecklist: '',
+      morgan: [
+        { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
+        { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'plan-defect', proof: 'the plan step never names the command' }] },
+      ],
+    },
+  })
+  const refusals = (r.trace || []).filter((t) => String(t).startsWith('plan-amend-refused:'))
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'acceptance-sync-failed')
+  const error3 = eq('refused attempts before the last', refusals, ['plan-amend-refused:2:1', 'plan-amend-refused:2:2'])
+  return error1 || error2 || error3 || { ok: true }
 })
 
 // T182l-n (#182, PR #190 review) — the `semi` flow stops at plan-ready and the Lead relaunches at entryStage dev
@@ -8809,7 +8863,7 @@ await testCase('T631b commandsDigest vectors and a resume that binds only lines 
 // A plan whose items carry the T631 commands: the plan text holds the item lines and, optionally, proof-command lines.
 const t631Plan = (items, lines) => ({
   plan: '## Plan\n1. change it\ntargetFiles: none\n\n## Acceptance checklist\n' + t182Lines(items, true, false).join('\n') + '\n' + (lines ? lines + '\n' : ''),
-  acceptanceItems: items.map((item) => (item.command ? { text: item.text, humanGate: item.humanGate, command: item.command } : { text: item.text, humanGate: item.humanGate })),
+  acceptanceItems: t752Contract(items.map((item) => (item.command ? { text: item.text, humanGate: item.humanGate, command: item.command } : { text: item.text, humanGate: item.humanGate }))),
 })
 const T631_PLAN_ITEMS = [
   { text: 'item one', humanGate: false, command: 'git grep -c foo -- a.txt' },
@@ -8827,7 +8881,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
   const check1b = eq('no contract: no commandsDigest', none.planRef && none.planRef.commandsDigest, undefined)
   const partial = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan(T631_PLAN_ITEMS, lines2.split('\n')[0]), 2: t631Plan(T631_PLAN_ITEMS, lines2.split('\n')[0]) }, planCheck: T182_CONFORMING } })
   const check2 = eq('partial contract refused at pass 1', refusals(partial)[0], 'plan-proof-commands-refused:1')
-  const noCommand = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan([{ text: 'item one', humanGate: false }], 'proof-command ac:1: x'), 2: t631Plan([{ text: 'item one', humanGate: false }], 'proof-command ac:1: x') }, planCheck: T182_CONFORMING } })
+  const noCommand = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan([{ text: 'item one', humanGate: true }], 'proof-command ac:1: x'), 2: t631Plan([{ text: 'item one', humanGate: true }], 'proof-command ac:1: x') }, planCheck: T182_CONFORMING } })
   const check3 = eq('a line while no item carries a command is refused', refusals(noCommand)[0], 'plan-proof-commands-refused:1')
   const exact = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan(T631_PLAN_ITEMS, lines2) }, planCheck: T182_CONFORMING } })
   const check4 = eq('exact lines: no refusal', refusals(exact), [])
