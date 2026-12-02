@@ -10,6 +10,9 @@
     "format": "echo 'no formatter configured'"
   },
   "ciChecks": ["guards", "smoke-install"],
+  "replayPrepare": "npm ci && python3 -m venv .venv && .venv/bin/pip install ruff==0.16.10",
+  "testPaths": ["tests/", "templates/test-deliver-pipeline.js"],
+  "replayTimeout": 900,
   "oneWayDoorKinds": ["status", "agent", "hook", "seam"],
   "engineRepo": true,
   "r2Scope": { "issueType": "bug", "paths": ["workflows/"], "fixtureDir": "fixtures/incidents" },

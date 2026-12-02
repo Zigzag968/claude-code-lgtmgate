@@ -7,6 +7,9 @@
 #      `<!-- pipeline-review-round pr=<N> sha=<40hex> -->` comment (Morgan's verdict; the squash note re-attests the
 #      squashed head) must name the PR head as the API reports it before any script commit; refuses `FAIL: review-stale`.
 #      A head holding only this script's own bump/merge commits after the reviewed sha (a re-run) is accepted.
+#   1a2. verdict and frozen list (#755, scripts/lib/list-gates.sh, REST reads only): the latest review verdict must read LGTM (every PR); a PR
+#      linked to an issue (head branch `<branchPrefix>issue-<N>`, or recorded in the issue's frozen list) also needs that list: published,
+#      unedited, not newer than the LGTM, conforming, human gates ticked with the list's id and text. Refuses `FAIL: list-check:`.
 #   1b. declared exceptions (#122): each `exception: <what> — <why> — #N` line between the acceptance markers
 #      (optionally prefixed `- ` or `- [x] `; ` -- ` is accepted as separator too) must parse, name an OPEN issue
 #      #N labelled `tech-debt` or `type:tech-debt` (REST), and the PR diff (`git diff origin/main...<tip>`, added lines only) must hold a
@@ -97,6 +100,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/review-check.sh"
 # shellcheck source=lib/merge-gates.sh
 . "$SCRIPT_DIR/lib/merge-gates.sh"
+# shellcheck source=lib/list-gates.sh
+. "$SCRIPT_DIR/lib/list-gates.sh"
 # shellcheck source=lib/tick-gates.sh
 . "$SCRIPT_DIR/lib/tick-gates.sh"
 # shellcheck source=lib/post-merge-cleanup.sh
@@ -196,6 +201,9 @@ case "$rf" in
        || die "FAIL: review-stale: the latest review was made on $reviewed but the PR head is $pr_head; re-review first; nothing bumped, nothing merged"
      echo "lead-merge: head $pr_head only adds lead-merge's own commits to the reviewed $reviewed (a re-run)" ;;
 esac
+
+# --- 1a2. verdict and frozen list (#755) ----
+lm_gate_list "$lm_tmp" "$body"
 
 # --- 1b. declared exceptions (#122) -------------------------------------------
 # Format: `exception: <what> — <why> — #N` (em dash; ` -- ` also accepted). Only lines inside the acceptance markers.

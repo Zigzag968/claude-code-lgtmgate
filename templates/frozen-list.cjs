@@ -47,7 +47,7 @@ function pickLatest(comments, issue) {
     const parsed = JSON.parse(json)
     if (best !== null && version === best.version) { best.duplicate = true; continue }
     if (best === null || version > best.version) {
-      best = { version, items: parsed.items, id: comment.id ?? null, created_at: comment.created_at ?? null, updated_at: comment.updated_at ?? null, duplicate: false }
+      best = { version, items: parsed.items, id: comment.id ?? null, 'created_at': comment.created_at ?? null, 'updated_at': comment.updated_at ?? null, duplicate: false }
       if (typeof parsed.expectedBranchName === 'string') best.expectedBranchName = parsed.expectedBranchName
     }
   }
