@@ -110,27 +110,37 @@
         {
           "text": "`grep -n \"MINIMALITY\" workflows/deliver-pipeline.js` shows the criterion in the plan-check prompt (written as `command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js`).",
           "humanGate": false,
-          "command": "command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js"
+          "command": "command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "A prompt-preview test T624a in `templates/test-deliver-pipeline.js` asserts the MINIMALITY text and the NOT_CONFORMING consequence are in the plan-check prompt source.",
           "humanGate": false,
-          "command": "command grep -nF \"T624a\" templates/test-deliver-pipeline.js"
+          "command": "command grep -nF \"T624a\" templates/test-deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "A fixture test T624b replays an unneeded-mechanism verdict and the gate returns NOT_CONFORMING (escalate plan-not-conforming) naming the mechanism.",
           "humanGate": false,
-          "command": "command grep -nF \"T624b\" templates/test-deliver-pipeline.js"
+          "command": "command grep -nF \"T624b\" templates/test-deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "The model-call ratchet check still passes (no new model call added).",
           "humanGate": false,
-          "command": "env GUARDS_ONLY=r1 node scripts/guards.cjs"
+          "command": "env GUARDS_ONLY=r1 node scripts/guards.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "The full offline test suite passes on the branch.",
           "humanGate": false,
-          "command": "node scripts/run-flow-suite.cjs"
+          "command": "node scripts/run-flow-suite.cjs",
+          "expectedExit": 0,
+          "type": "change"
         }
       ],
       "plan": "_\n\n_\n\n_\n\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n\n- [ ] <!-- ac:1 --> `grep -n \"MINIMALITY\" workflows/deliver-pipeline.js` shows the criterion in the plan-check prompt (written as `command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js`).\n- [ ] <!-- ac:2 --> A prompt-preview test T624a in `templates/test-deliver-pipeline.js` asserts the MINIMALITY text and the NOT_CONFORMING consequence are in the plan-check prompt source.\n- [ ] <!-- ac:3 --> A fixture test T624b replays an unneeded-mechanism verdict and the gate returns NOT_CONFORMING (escalate plan-not-conforming) naming the mechanism.\n- [ ] <!-- ac:4 --> The model-call ratchet check still passes (no new model call added).\n- [ ] <!-- ac:5 --> The full offline test suite passes on the branch.\n\nproof-command ac:1: command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js\nproof-command ac:2: command grep -nF \"T624a\" templates/test-deliver-pipeline.js\nproof-command ac:3: command grep -nF \"T624b\" templates/test-deliver-pipeline.js\nproof-command ac:4: env GUARDS_ONLY=r1 node scripts/guards.cjs\nproof-command ac:5: node scripts/run-flow-suite.cjs\n\n_\n\n_\n\n_\n_\n_\n\n_\n_\n_\n\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n"
