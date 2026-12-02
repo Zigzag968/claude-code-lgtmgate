@@ -27,6 +27,10 @@
     "probe-123-preflight-already-done-r0": {
       "line": "PROBE name=preflight exit=0 sha=cac4461bdb8850fc1b8f925395c0f462e51b2e413c0f023755744d75b8779385 cmd=07bd731f6325e2aa322e79fb0b6d1d1bd3e0b03cd9edf939ba4fddae8607678f json={\"mode\":\"already-done\",\"isAlreadyDone\":true,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":true,\"mergedAt\":\"2026-07-31T10:52:36Z\",\"mergedPr\":446,\"mergedHeadRef\":\"features/issue-123\",\"mergedPrClosesIssue\":true,\"checkFailed\":false}",
       "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=cac4461bdb8850fc1b8f925395c0f462e51b2e413c0f023755744d75b8779385 cmd=07bd731f6325e2aa322e79fb0b6d1d1bd3e0b03cd9edf939ba4fddae8607678f json={\"mode\":\"already-done\",\"isAlreadyDone\":true,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":true,\"mergedAt\":\"2026-07-31T10:52:36Z\",\"mergedPr\":446,\"mergedHeadRef\":\"features/issue-123\",\"mergedPrClosesIssue\":true,\"checkFailed\":false}"
+    },
+    "probe-123-lines-frozen-list-resume-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=e11f5e18672e4e11877a34ffab9c726e6471ca9cd9875c85983ba5b4225f282d"
     }
   },
   "expect": {
@@ -36,6 +40,7 @@
       "probe:lines:haiku",
       "probe:lines:haiku",
       "probe:provision:haiku",
+      "probe:lines:haiku",
       "probe:preflight:haiku"
     ],
     "traceExact": true,
@@ -43,6 +48,7 @@
       "probe-123-lines-plugin-version-r0",
       "probe-123-lines-config-project-recheck-r0",
       "probe-123-provision-provision-r0",
+      "probe-123-lines-frozen-list-resume-r0",
       "probe-123-preflight-already-done-r0"
     ],
     "resultIncludes": {

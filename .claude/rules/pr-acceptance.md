@@ -87,9 +87,19 @@ order the `pr-body-structure` invariant (`tests/templates/test-canonical-guards.
 against Nick's Dev-phase prompt and against `agents/nick.md`.
 
 ### Scope pivots
-If the scope changes mid-PR, the checklist is updated in the **same PR** (Sam amends it ; Nick
-syncs the body). A checklist that contradicts the diff blocks the merge — a stale criterion is a
-defect, not a detail.
+The checklist is a frozen, versioned artifact: the engine publishes it as one issue comment per version
+when a plan is approved, and it changes only through a new plan — never through a review amendment, a
+relaunch or an edit of the PR description; a run reads the latest published version back. A new plan
+that removes or modifies a box gives a written reason for each such box (`listChangeReasons`), refused
+by script otherwise; adding a box needs none. If the scope changes mid-PR, Sam writes a new plan and
+the checklist follows it (Nick syncs the body). A checklist that contradicts the diff blocks the merge —
+a stale criterion is a defect, not a detail.
+
+### Human gates and the declared limit
+The engine never ticks a `[human-gate]` box; an agent ticks one only with the maintainer's agreement.
+Declared limit: nothing prevents an agent from editing the PR description or the published list
+comment, which is not authenticated; a mechanism (signature, protected tag, separate identity) is built
+at the second occurrence of such an edit.
 
 ### Enforcement
 - **Morgan is the primary gate** (above) — no LGTM with an open or unproven box.

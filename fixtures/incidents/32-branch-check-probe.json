@@ -110,6 +110,10 @@
     "probe-32-pr-write-run-state-preflight-stuck-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=23b743ce49b751facaa291dd6cf5b254c978e9f1b22efbadba61303a2d7c36ff json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=23b743ce49b751facaa291dd6cf5b254c978e9f1b22efbadba61303a2d7c36ff json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-32-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=8703da8cea01625253717a28acceb1667bba4b35f8c240b291029cb6b80697d5 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=0d995d12b19ddc72a75dc9281e26e6964c98066f33c649e092e2bb73637278dd"
     }
   },
   "expect": {

@@ -88,6 +88,14 @@
     "plan-check-752-2": {
       "verdict": "CONFORMING",
       "issues": []
+    },
+    "probe-752-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=a07b550ada86dad925ecca369ac73530f61091fc3c8f09726f2782172c361668 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=56c79b08c2148d983c45f8d9c29b0417ed166b52aba222f215ded187d3df1dbf"
+    },
+    "probe-752-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=5661c66ca8834931341e6f3145e9fefc81337e7d2d1f36ee73df6a02dc912ba6 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=95ffc1243a7a81f0296e7630d9626cbe88fb34ba59ef9b62c3019c180541b147"
     }
   },
   "expect": {
