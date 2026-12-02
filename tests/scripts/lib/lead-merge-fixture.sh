@@ -69,6 +69,7 @@ case "$1 $2" in
   "api repos/o/r/commits/"*) echo "${FAKE_HEAD_DATE:-2025-12-31T00:00:00Z}" ;; # --tick-from-review head date (#9)
   "api repos/o/r/pulls/7")
     case "$*" in
+      *head.ref*) echo "${FAKE_BRANCH:-feat/x}" ;; # the head branch (#755 list gate)
       *head.sha*) echo "${FAKE_HEAD_SHA:-$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")}" ;; # the real remote head; FAKE_HEAD_SHA = a lagging REST read (#157)
       *merged_at*) [ "${FAKE_MERGED:-true}" = true ] && echo "2026-10-01T00:00:00Z" || echo null ;;
       *) echo "${FAKE_MERGED:-true}" ;;
@@ -77,7 +78,9 @@ case "$1 $2" in
     inum="$(printf '%s' "${2##*/}" | sed -E 's/^0+([0-9])/\1/')" # the real API serves issue 30 for /issues/030
     [ -e "$FAKE_ISSUES/$inum.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; } # <n>.fail: the REST read of issue <n> errors (#174)
     case "$*" in
-      *comments*) cat "$FAKE_COMMENTS" 2>/dev/null || echo '[]' ;; # --tick-from-review (#9)
+      *comments*) # --tick-from-review (#9); #755: an issue with its own file $FAKE_ISSUES/<n>.comments (its frozen list), else the same comments
+        cnum="$(printf '%s' "$2" | sed -E 's#^repos/o/r/issues/0*([0-9]+)/.*#\1#')"
+        if [ -f "$FAKE_ISSUES/$cnum.comments" ]; then cat "$FAKE_ISSUES/$cnum.comments"; else cat "$FAKE_COMMENTS" 2>/dev/null || echo '[]'; fi ;;
       *labels*) n="$inum"; cat "$FAKE_ISSUES/$n.labels" 2>/dev/null || echo "closed" ;; # declared-exception lookup (#122)
       *) n="$inum"; cat "$FAKE_ISSUES/$n" 2>/dev/null || echo open ;;
     esac ;;
@@ -114,22 +117,22 @@ setup() {
     && printf '{\n  "name": "lgtmgate",\n  "version": "0.8.80",\n  "x": 1\n}\n' > .claude-plugin/plugin.json \
     && printf "const BUILD = { plugin: 'lgtmgate', version: '0.8.80', cutFrom: 'abc1234' }\n" > workflows/deliver-pipeline.js \
     && git add -A && git commit -qm init && git push -q origin HEAD:main \
-    && git checkout -q -b feat/x && echo change > f.txt && git add -A && git commit -qm feat \
-    && git push -q origin feat/x ) >/dev/null 2>&1
+    && git checkout -q -b "${LM_BRANCH:-feat/x}" && echo change > f.txt && git add -A && git commit -qm feat \
+    && git push -q origin "${LM_BRANCH:-feat/x}" ) >/dev/null 2>&1
   echo "$d"
 }
 
 review_at() { # <dir> <sha>: $d/comments.json = one multi-line verdict whose marker carries <sha> (pages concatenated like gh --paginate)
   printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nevery box proven"}]\n' "$2" > "$1/comments.json"
 }
-head_of() { git --git-dir="$1/origin.git" rev-parse feat/x; }
+head_of() { git --git-dir="$1/origin.git" rev-parse "${LM_BRANCH:-feat/x}"; }
 run() { # <dir> <body-file> [checks-rc]; serves a review on the CURRENT head unless $d/comments.keep pins the fixture (#157)
   local d="$1"
   [ -e "$d/comments.keep" ] || review_at "$d" "$(head_of "$d")"
   : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.noreq" "$d/log.pending"; mkdir -p "$d/issues"
   [ -n "${FAKE_STALE:-}" ] && echo "$FAKE_STALE" > "$d/log.stale"
   printf '#!/bin/sh\necho "$1" >> "%s/pushes"\n' "$d" > "$d/origin.git/hooks/update"; chmod +x "$d/origin.git/hooks/update"
-  ( cd "${RUN_CWD:-$d/work}" && PATH="$BASE/bin:$PATH" FAKE_LOG="$d/log" FAKE_BODY="$2" FAKE_BRANCH=feat/x \
+  ( cd "${RUN_CWD:-$d/work}" && PATH="$BASE/bin:$PATH" FAKE_LOG="$d/log" FAKE_BODY="$2" FAKE_BRANCH="${LM_BRANCH:-feat/x}" \
       FAKE_REMOTE="$d/origin.git" FAKE_CHECKS_RC="${3:-0}" FAKE_ISSUES="$d/issues" FAKE_COMMENTS="$d/comments.json" LEAD_MERGE_POLL_SLEEP=0 bash "$SCRIPT" 7 -R o/r $RUN_FLAGS ) > "$d/out" 2>&1
 }
 # push a commit to origin/main from a second clone: main_commit <dir> <bump 0|1> <file> <content>

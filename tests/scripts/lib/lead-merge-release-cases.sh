@@ -46,7 +46,7 @@ tick_body() { printf 'Closes #1\n## Acceptance checklist\n<!-- acceptance:start 
 # tick_run: per-run copy of the body, the fake PATCH rewrites it
 tick_run() { cp "$2" "$1/body.md"; RUN_FLAGS="${RUN_FLAGS_OVERRIDE---tick-from-review}" run "$1" "$1/body.md"; }
 B1='- [ ] `bash t.sh` exits 0'; B2='- [ ] grep -c foo f.txt prints 1'
-printf '%s\n%s\n%s\n' "$MK" 'Verified, tick pending (permissions).' \
+printf '%s\n%s\n%s\n' "$MK" 'LGTM' \
   '- [ ] **`bash t.sh` exits 0** — verified, tick pending (permissions): `bash t.sh` -> exit 0, `PASS 5/5`' > "$BASE/rv1.md"
 
 # 15a. proven box ticked, then the normal merge sequence
@@ -57,7 +57,7 @@ grep -qF -- '- [x] `bash t.sh` exits 0 — ticked by lead-merge from Morgan'"'"'
 [ "$(grep -n 'PATCH repos/o/r/pulls/7' "$D/log" | cut -d: -f1)" -lt "$(grep -n 'pr merge' "$D/log" | cut -d: -f1)" ] && ok "tick happens before the merge" || bad "tick order"
 
 # 15a2. Morgan's template proof without backticks (`<command> -> <output>`) is accepted
-printf '%s\n%s\n%s\n' "$MK" 'Tick pending.' \
+printf '%s\n%s\n%s\n' "$MK" 'LGTM' \
   '- [ ] **`bash t.sh` exits 0** — verified, tick pending (permissions): bash t.sh -> exit 0, PASS 5/5' > "$BASE/rv1b.md"
 D="$(setup tk-arrow)"; tick_body "$B1" "$BASE/tk1b.md"; mkc "$D" "$BASE/rv1b.md"; tick_run "$D" "$BASE/tk1b.md"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && ok "tick-from-review: arrow-form proof accepted" || bad "tick arrow (rc=$rc): $(tail -3 "$D/out")"
@@ -70,14 +70,14 @@ $B2" "$BASE/tk2.md"; D="$(setup tk-noproof)"; mkc "$D" "$BASE/rv1.md"; tick_run 
 
 # 15c. [human-gate] is never ticked even if Morgan lists it as proven
 HG='- [ ] [human-gate] Alex confirms the UI'
-tick_body "$HG" "$BASE/tk3.md"; printf '%s\n%s\n%s\n' "$MK" 'Verified.' '- [ ] **[human-gate] Alex confirms the UI** — verified, tick pending (permissions): `look` -> ok' > "$BASE/rv3.md"
+tick_body "$HG" "$BASE/tk3.md"; printf '%s\n%s\n%s\n' "$MK" 'LGTM' '- [ ] **[human-gate] Alex confirms the UI** — verified, tick pending (permissions): `look` -> ok' > "$BASE/rv3.md"
 D="$(setup tk-hg)"; mkc "$D" "$BASE/rv3.md"; tick_run "$D" "$BASE/tk3.md"; rc=$?
 [ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -q 'pr merge' "$D/log" && ok "human-gate box never ticked: no PATCH, refused" || bad "human-gate (rc=$rc)"
 
 # 15d. no review comment -> refused (also when only a one-line push-note exists)
 D="$(setup tk-none)"; echo '[]' > "$D/comments.json"; : > "$D/comments.keep"; tick_run "$D" "$BASE/tk1.md"; rc=$?
 [ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -qE 'pr merge|pr checks' "$D/log" && grep -q 'FAIL: review-stale' "$D/out" && ok "no review comment: refused" || bad "no review (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup tk-note)"; printf '%s\n%s\n' "$MK" 'only a push-note' > "$BASE/note.md"; mkc "$D" "$BASE/note.md"; tick_run "$D" "$BASE/tk1.md"; rc=$?
+D="$(setup tk-note)"; printf '%s\n%s\n' "$MK" 'LGTM' > "$BASE/note.md"; mkc "$D" "$BASE/note.md"; tick_run "$D" "$BASE/tk1.md"; rc=$?
 [ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ok "one-line marker comment is not a verdict: refused" || bad "push-note only (rc=$rc)"
 
 # 15e. without the flag nothing is ticked
@@ -94,7 +94,7 @@ D="$(setup tk-stale-date)"; mkc "$D" "$BASE/rv1.md"; FAKE_HEAD_DATE="2026-01-03T
 
 # 15g. prose path on an id-format body (the review quotes the box with its id comment, as agents/morgan.md says)
 I1='- [ ] <!-- ac:1 --> `bash t.sh` exits 0'; I2='- [ ] <!-- ac:2 --> grep -c foo f.txt prints 1'; IG='- [ ] <!-- ac:3 --> [human-gate] Alex confirms the UI'
-printf '%s\n%s\n%s\n' "$MK" 'Verified, tick pending (permissions).' \
+printf '%s\n%s\n%s\n' "$MK" 'LGTM' \
   '- [ ] **<!-- ac:1 --> `bash t.sh` exits 0** — verified, tick pending (permissions): `bash t.sh` -> exit 0, `PASS 5/5`' > "$BASE/rvi.md"
 tick_body "$I1" "$BASE/tki1.md"; D="$(setup tk-idprose)"; mkc "$D" "$BASE/rvi.md"; tick_run "$D" "$BASE/tki1.md"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF -- '- [x] <!-- ac:1 -->' "$D/log.patch" 2>/dev/null \
@@ -188,7 +188,7 @@ run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && grep -qF 'no review marker' "$D/out" && ! grep -qE 'pr merge|pr checks' "$D/log" \
   && ok "review-stale: a bare marker (no sha) is not a review: refused" || bad "review-stale: bare marker (rc=$rc): $(tail -3 "$D/out")"
 D="$(setup rs-latest)"; H="$(head_of "$D")"
-printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nold\\nverdict"}][{"id":2,"created_at":"2026-01-02T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nnew\\nverdict"},{"id":3,"created_at":"2026-01-03T00:00:00Z","body":"<!-- pipeline-review-round pr=7 -->\\nNick push-note"}]\n' \
+printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREQUIRED_CHANGES\\nold verdict"}][{"id":2,"created_at":"2026-01-02T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nnew verdict"},{"id":3,"created_at":"2026-01-03T00:00:00Z","body":"<!-- pipeline-review-round pr=7 -->\\nNick push-note"}]\n' \
   "1111111111111111111111111111111111111111" "$H" > "$D/comments.json"; : > "$D/comments.keep"
 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'pr merge' "$D/log" && ok "review-stale: the latest verdict wins over an older one; a bare push-note after it is ignored" || bad "review-stale: latest verdict (rc=$rc): $(tail -3 "$D/out")"
