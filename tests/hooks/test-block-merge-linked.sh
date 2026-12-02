@@ -205,6 +205,13 @@ if sect chained; then
   t "chained: an unlinked ticked merge followed by echo passes" 0 linked-ok.md "gh pr merge 6 && echo ok"
   t "chained: a merge named in a commit message is not a merge" 0 linked-ok.md 'git commit -m "docs: gh pr merge 5"'
   t "chained: a merge named inside single quotes is not a merge" 0 linked-ok.md "echo 'gh pr merge 5'"
+  HD="git commit -m \"\$(cat <<'EOF'
+it's done, gh pr merge 5 later
+EOF
+)\""
+  t "chained: a heredoc commit message with an apostrophe and a merge text is not a merge" 0 linked-ok.md "$HD"
+  t "chained: a command that cannot be lexed is refused" 2 linked-ok.md "echo 'unterminated" "BLOCKED by merge-read gate" "the merge command"
+  t "chained: a merge inside \$(...) is judged" 2 linked-ok.md 'echo $(gh pr merge 5)' "BLOCKED by merge-path gate"
 fi
 
 if sect repo-flag-position; then

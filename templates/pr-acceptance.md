@@ -140,6 +140,11 @@ at the second occurrence of such an edit.
   refused, and a hook that cannot read whether the pull request is linked refuses. Limit written: a
   repository without the plugin, a merge from the web or a command typed by a person keeps working;
   the hook sees a session that has the plugin loaded only.
+  The hook reads the command as shell words and checks every merge it finds (chained, `-R` anywhere, the number after a flag).
+  A PR number, repository or method that is not a literal word, and a GraphQL merge, are refused.
+  Limit written: wrappers are not parsed (`bash -c`, `eval`, `env`, `xargs`, a script that calls `gh`).
+  A merge hidden in a wrapper is outside the guarantee, like a repository without the plugin or a command typed by a person.
+  The verdict line: `Ready to merge` counts only as the start of the first line (`Not ready to merge` reads as unknown).
 
 ## Autonomy in unsupervised sessions (hard rule)
 
