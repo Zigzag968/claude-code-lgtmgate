@@ -1425,6 +1425,118 @@ function reviewAttestNote(nonce, items, worktree) {
 }
 // --- acceptanceItems:end ---
 
+// --- frozenList:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// #753: the acceptance list as a frozen, versioned, published artifact. The plan stage publishes one issue comment per version
+// (marker line, one sentence, a fenced json block); only a new plan changes the list, and a new plan that removes or modifies a
+// box owes a written reason for that box (`listChangeReasons`), refused by script otherwise. A previous box is unchanged when a
+// box of the new list has the same trimmed text, humanGate, command, expectedExit and type (each new box used once, any position);
+// every other previous box is removed-or-modified (indistinguishable by a script) and is keyed by its id in the PREVIOUS published
+// list. String operations only, no regex, no module-level value.
+const FROZEN_LIST_SEE = 'see docs/consumer-reference.md (plan-not-conforming)'
+function frozenListMarker(issueNumber, version) {
+  return `<!-- pipeline-frozen-list:issue-${Number(issueNumber)} v=${Number(version)} -->`
+}
+// The read of the latest published version: the shipped script, run by path (a read probe, like planDigestCommand).
+function frozenListReadCommand(issueNumber) {
+  return `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)}`
+}
+// One item as the published data: the six fields, an absent one left out. Key order: id, text, humanGate, expectedExit, type, command.
+function frozenListItem(item) {
+  const out = { id: item.id, text: String(item.text).trim(), humanGate: item.humanGate === true }
+  if (Number.isInteger(item.expectedExit)) out.expectedExit = item.expectedExit
+  if (typeof item.type === 'string' && item.type !== '') out.type = item.type
+  if (typeof item.command === 'string' && item.command !== '') out.command = item.command
+  return out
+}
+function frozenListTuple(item) {
+  const one = frozenListItem(item)
+  return JSON.stringify([one.text, one.humanGate, one.command ?? null, one.expectedExit ?? null, one.type ?? null])
+}
+// The reasons of a plan, normalised: [{ id, reason, to? }] with a trimmed reason; a malformed entry is reported in `problems`.
+function frozenListReasonsOf(reasons) {
+  const out = []
+  const problems = []
+  if (reasons === undefined || reasons === null) return { reasons: out, problems }
+  if (!Array.isArray(reasons)) return { reasons: out, problems: ['listChangeReasons must be an array of { id, reason, to? }'] }
+  reasons.forEach((entry, index) => {
+    const reason = entry && typeof entry.reason === 'string' ? entry.reason.trim() : ''
+    if (!entry || !Number.isInteger(entry.id) || reason === '') { problems.push(`listChangeReasons entry ${index + 1} needs an integer id and a non-empty reason`); return }
+    out.push(Number.isInteger(entry.to) ? { id: entry.id, reason, to: entry.to } : { id: entry.id, reason })
+  })
+  return { reasons: out, problems }
+}
+// The comparison of the previous published list ({ version, items } or null) with the new items: { kept: [{ from, to }],
+// changed: [{ from, reason?, to? }] (a previous box no new box matches, with the written reason when there is one), added: [to] }.
+function diffFrozenList(previous, items, reasons) {
+  const previousItems = previous && Array.isArray(previous.items) ? previous.items : []
+  const used = new Set()
+  const kept = []
+  const changed = []
+  const written = frozenListReasonsOf(reasons).reasons
+  for (const old of previousItems) {
+    const tuple = frozenListTuple(old)
+    const match = items.find((item) => !used.has(item.id) && frozenListTuple(item) === tuple)
+    if (match) { used.add(match.id); kept.push({ from: old.id, to: match.id }); continue }
+    const given = written.find((entry) => entry.id === old.id)
+    changed.push(given ? { from: old.id, reason: given.reason, ...(given.to !== undefined ? { to: given.to } : {}) } : { from: old.id })
+  }
+  return { kept, changed, added: items.filter((item) => !used.has(item.id)).map((item) => item.id) }
+}
+// The script refusals of a new list against the previous one: [] when nothing is owed. One message per removed-or-modified box
+// without a reason (naming its `ac:N` in the previous list), one per reason for an id the previous list lacks, one per `to` that is
+// not an id of the new list, one per malformed entry. Each ends with the pointer to its consumer-reference entry.
+function frozenListIssues(previous, items, reasons) {
+  if (!previous || !Array.isArray(previous.items) || previous.items.length === 0) return []
+  const parsed = frozenListReasonsOf(reasons)
+  const issues = parsed.problems.map((problem) => `${problem}; ${FROZEN_LIST_SEE}`)
+  const previousIds = previous.items.map((item) => item.id)
+  const newIds = items.map((item) => item.id)
+  for (const entry of parsed.reasons) {
+    if (!previousIds.includes(entry.id)) issues.push(`listChangeReasons names ac:${entry.id}, which is not a box of the published list (version ${previous.version}, ids ${previousIds.join(', ')}); ${FROZEN_LIST_SEE}`)
+    if (entry.to !== undefined && !newIds.includes(entry.to)) issues.push(`listChangeReasons ac:${entry.id} has to=${entry.to}, which is not a box of your new list (ids ${newIds.join(', ')}); ${FROZEN_LIST_SEE}`)
+  }
+  for (const entry of diffFrozenList(previous, items, reasons).changed) {
+    if (entry.reason !== undefined) continue
+    const old = previous.items.find((item) => item.id === entry.from)
+    issues.push(`ac:${entry.from} of the published list (version ${previous.version}) is removed or modified in your new list and has no written reason: "${String(old.text).trim().slice(0, 100)}"; add { id: ${entry.from}, reason } to listChangeReasons, one entry per such box, keyed by its id in the published list; ${FROZEN_LIST_SEE}`)
+  }
+  return issues
+}
+// The published comment body of one version: marker line, one sentence, the fenced json block (one item per line).
+function renderFrozenList({ issue: issueNumber, version, items, reasons, diff }) {
+  const stored = frozenListReasonsOf(reasons).reasons.filter((entry) => diff.changed.some((c) => c.from === entry.id))
+  const json = '{\n' + [
+    `"version":${Number(version)}`,
+    `"items":[\n${items.map((item) => JSON.stringify(frozenListItem(item))).join(',\n')}\n]`,
+    `"reasons":${JSON.stringify(stored)}`,
+    `"diff":${JSON.stringify(diff)}`,
+  ].join(',\n') + '\n}'
+  return `${frozenListMarker(issueNumber, version)}\nAgent note (not decided by the owner): version ${Number(version)} of the frozen acceptance list of issue #${Number(issueNumber)}, published by the engine at plan approval; it changes only through a new plan.\n\n\`\`\`json\n${json}\n\`\`\`\n`
+}
+// The lines the read script printed -> { list: { version, items } | null, unread }. unread = the script reported an error, or the
+// highest version does not have the published shape; no line at all is { list: null, unread: false }.
+function latestFrozenList(lines) {
+  const rows = (Array.isArray(lines) ? lines : []).map((l) => String(l ?? '').trim()).filter((l) => l !== '')
+  if (rows.length === 0) return { list: null, unread: false }
+  if (rows.some((row) => row === 'FROZEN-LIST-ERROR')) return { list: null, unread: true }
+  let best = null
+  for (const row of rows) {
+    let parsed = null
+    try { parsed = JSON.parse(row) } catch (error) { parsed = null }
+    if (parsed && Number.isInteger(parsed.version) && parsed.version >= 1 && (best === null || parsed.version > best.version)) best = parsed
+  }
+  const valid = best !== null && Array.isArray(best.items) && best.items.length > 0 && best.items.every((item, index) => item && item.id === index + 1 && typeof item.text === 'string' && item.text.trim() !== '' && typeof item.humanGate === 'boolean')
+  return valid ? { list: { version: best.version, items: best.items.map(frozenListItem) }, unread: false } : { list: null, unread: true }
+}
+// The block Sam's plan-stage prompt carries when a list is already published ('' otherwise).
+function frozenListPromptBlock(previous) {
+  if (!previous || !Array.isArray(previous.items) || previous.items.length === 0) return ''
+  const rows = previous.items.map((item) => `- ac:${item.id}${item.humanGate ? ' [human-gate]' : ''} ${String(item.text).trim()}${item.command ? ` | command: ${item.command} | exit: ${item.expectedExit} | type: ${item.type}` : ''}`)
+  return `\n\nPUBLISHED ACCEPTANCE LIST (version ${previous.version}, frozen; it changes only through a plan):\n${rows.join('\n')}\n` +
+    'A box of this list that your new list removes or modifies (any change of its text, gate tag, command, expected exit code or type) needs one entry { id, reason } in `listChangeReasons`, keyed by its id in THIS list, with a non-empty reason; add `to` (the id of its replacement in your new list) when there is one. Adding a box needs no entry.'
+}
+// --- frozenList:end ---
+
 // ---------------------------------------------------------------------------
 // GH Project config (IDs supplied by the project — see config.ghProject)
 // ---------------------------------------------------------------------------
@@ -1456,6 +1568,19 @@ const SAM = {
       description: 'Issue numbers (no "#", e.g. "91") this PR FULLY resolves in addition to #<issue> ' +
         '— never a partial/residual issue (that one stays open, with a forward-reference comment ' +
         'instead of a Closes #). Empty/omitted when this plan is not a bundled/epic dispatch.',
+    },
+    listChangeReasons: {
+      type: 'array',
+      description: 'Issue #753: only when the prompt shows a PUBLISHED ACCEPTANCE LIST. One entry per box of that list that your new list removes or modifies, keyed by its id in the published list; adding a box needs none.',
+      items: {
+        type: 'object',
+        required: ['id', 'reason'],
+        properties: {
+          id: { type: 'integer', description: 'The id of the box in the published list.' },
+          reason: { type: 'string', description: 'Why the box is removed or modified; non-empty.' },
+          to: { type: 'integer', description: 'Optional: the id of the box that replaces it in your new list.' },
+        },
+      },
     },
     acceptanceChecklist: {
       type: 'string',
@@ -3220,6 +3345,16 @@ async function readPlanArtifact() {
   const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines.map((l) => String(l ?? '').trim()) : []
   return lines.length >= 2 && isHex64(lines[0]) && isHex64(lines[1]) ? { digest: lines[0], linesDigest: lines[1] } : null
 }
+// #753: the latest published version of the frozen list -> { list, unread }; { list: null, unread: false } under simulate,
+// dryRun and probeOnly (no filesystem or GitHub there). A failed read is fail-open (unread: true, trace frozen-list-unread).
+async function readFrozenList(label) {
+  if (simulate || dryRun || probeOnly) return { list: null, unread: false }
+  const r = await probe('lines', frozenListReadCommand(issue), { label, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+  const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+  const read = lines === null ? { list: null, unread: true } : latestFrozenList(lines)
+  if (read.unread) trace.push('frozen-list-unread')
+  return read
+}
 // Plan gate of the contract (#631): clears the pins, then -> the issues (a plan with no proof-command line has none).
 async function checkProofLines(items, returnedPlan) {
   planDigestPinned = null
@@ -3754,7 +3889,7 @@ const planMissingChecklistLines = (plan, checklist) => {
   return String(checklist || '').split('\n').map((l) => l.trim())
     .filter((l) => l.startsWith('- [ ]') && !text.includes(l))
 }
-const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = '' } = {}) => {
+const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = '', frozenBlock = '' } = {}) => {
   // B4: whenever the design-step trigger fired for this issue, the plan MUST
   // explicitly answer the split question. Recomputed here (not a captured outer const) so this
   // function is self-contained and callable from either call site.
@@ -3792,7 +3927,7 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
     `Then return GO/NO-GO, the COMPLETE text of the artifact in the \`plan\` field (NEVER a summary or pointer to the artifact; the plan gate judges only this field and refuses a plan lacking an acceptance item's line, see the ACCEPTANCE ITEMS RULE below), and the artifact path in \`planPath\` (use "${planPath}"), and \`targetFiles\`: the worktree-RELATIVE paths your steps modify, delete or create (repo-relative, no absolute path, no \`..\`; at most 25 paths, more is refused; when your plan touches no file, return an empty list AND write the line \`targetFiles: none\` in the plan). ${ACCEPTANCE_ITEMS_RULE}\n\n` +
     `OUTPUT-SPEC GATE: if this is a human-facing deliverable (asset/render/copy/UI-visible), the plan MUST start from a concrete OUTPUT EXAMPLE with named content contracts, and MUST cite any existing corpus/asset spec (precedent: a similar prior deliverable, if one exists). If no spec exists, propose the contract for human validation — do not skip it.\n` +
     `OBSERVED-INTERFACES RULE: any step consuming an external interface MUST cite a REAL observed payload. REUSE a provided field (e.g. \`qr_url\`) over reconstructing it — reconstruction is a plan defect.\n` +
-    `VERSION RULE: do NOT bump .claude-plugin/plugin.json or the BUILD line; the Lead's scripts/lead-merge.sh bumps at merge time.${designStepBlock}${fixBlock}${auditFixBlock}${reviewFixBlock}`
+    `VERSION RULE: do NOT bump .claude-plugin/plugin.json or the BUILD line; the Lead's scripts/lead-merge.sh bumps at merge time.${designStepBlock}${frozenBlock}${fixBlock}${auditFixBlock}${reviewFixBlock}`
 }
 
 // ---------------------------------------------------------------------------
@@ -3829,6 +3964,8 @@ if (after('plan', entryStage)) {
   // byte-identical to the state before this mechanism existed — `planPass` is monotonic across outer iterations and equals
   // `planAttempt` whenever the stage never amends, so labels/fixture indices (1, 2, …) are
   // unchanged off-path.
+  // #753: the list a previous plan published (null: none, or unreadable: fail-open, #755 closes it at merge).
+  const frozenPrevious = (await readFrozenList('frozen-list')).list
   let sam = null
   let planPass = 0
   let auditRound = 0
@@ -3850,7 +3987,7 @@ if (after('plan', entryStage)) {
 
       sam = await callAgentSafe(
         'sam',
-        samScoutPrompt({ fixBlock, auditFixBlock }),
+        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenPrevious) }),
         { agentType: 'Sam', phase: planPhase, schema: SAM, label: `scout-issue-${issue}-${planPass}`, model: scoutModel },
         planPass,
       )
@@ -3881,7 +4018,13 @@ if (after('plan', entryStage)) {
         log('Plan gate: the items carry commands but the plan carries no `proof-command` line, so no box is bound and the run proves its boxes as today (DEBT(#638))')
       }
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
-      const scriptIssues = itemIssues.concat(targetIssues, proofIssues)
+      // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
+      const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenPrevious, samAcceptanceItems, sam.listChangeReasons) : []
+      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues)
+      if (listIssues.length > 0) {
+        trace.push(`frozen-list-reasons-refused:${planPass}`)
+        log(`Plan-verification gate: ${listIssues.length} frozen-list problem(s) found by the script — refusing without a plan-check call`)
+      }
       acceptanceBlock = samAcceptanceItems ? renderChecklist(samAcceptanceItems) : ''
       if (proofIssues.length > 0) {
         trace.push(`plan-proof-commands-refused:${planPass}`)
@@ -4040,6 +4183,22 @@ if (after('plan', entryStage)) {
     })
   }
 
+  // #753: the plan is approved here (every gate above passed): publish the list as the next version when it differs from the
+  // latest one. Only this plan-stage exit writes it (never an amendment, a resume or the dev stage). Fail-open on a write failure.
+  if (samAcceptanceItems && !simulate && !dryRun && !probeOnly) {
+    const version = frozenPrevious ? frozenPrevious.version + 1 : 1
+    const unchanged = frozenPrevious && JSON.stringify(frozenPrevious.items.map(frozenListItem)) === JSON.stringify(samAcceptanceItems.map(frozenListItem))
+    if (!unchanged) {
+      const diff = diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons)
+      const body = renderFrozenList({ issue, version, items: samAcceptanceItems, reasons: sam.listChangeReasons, diff })
+      const written = await prWrite('issue-comment', `frozen-list-v${version}`, 0, ['--number', issue, '--marker', frozenListMarker(issue, version), '--body-b64', base64Utf8(body)])
+      if (!written || written.result === 'failed') {
+        trace.push('frozen-list-unpublished')
+        log(`Frozen list: version ${version} could not be published (${written ? written.reason : prWriteFailure}) — fail-open`)
+      }
+    }
+  }
+
   if (gate('plan')) {
     planTargetsInHand = sam.targetFiles
     const planReference = await planReferenceFor(sam.plan)
@@ -4080,8 +4239,17 @@ if (samPlan === null && (after('dev', entryStage) || after('review', entryStage)
 // and Morgan is still asked for `boxes` by id. A plan without ids keeps today's legacy path (items null, block '').
 if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'review')) {
   samAcceptanceItems = itemsFromPlan(planText)
+  // #753: the latest published version of the list wins over whatever planText carries (a relaunch never changes the list).
+  // Nothing published (a run that predates the list) or unreadable: planText decides, as before.
+  const publishedList = (await readFrozenList('frozen-list-resume')).list
+  if (publishedList) {
+    if (JSON.stringify(samAcceptanceItems) !== JSON.stringify(publishedList.items.map(({ id, text, humanGate }) => ({ id, text, humanGate })))) {
+      log(`Resume at entryStage='${entryStage}': the published list (version ${publishedList.version}) wins over the boxes of planText.`)
+    }
+    samAcceptanceItems = publishedList.items
+  }
   // #631: the proof commands of planText bind only when they hash to planRef.commandsDigest (no digest binds nothing).
-  if (samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
+  if (!publishedList && samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
     const held = withCommands(samAcceptanceItems, commandsFromPlan(planText))
     if (commandsDigest(held, sha256Hex) !== planReferenceArgument.commandsDigest) {
       throw new Error('plan-ref-mismatch: the proof-command lines of planText do not hash to planRef.commandsDigest; nothing ran. Relaunch from the planRef of the latest result, or in full form with planText; see docs/consumer-reference.md (plan-ref-mismatch).')
@@ -5475,12 +5643,18 @@ if (after('review', entryStage)) {
       // The amendment renumbers the boxes (an id is a position): the blockers of the rounds before it are not the same
       // boxes as the ones after it, so the history that reviewProgress compares is dropped.
       previousRoundItems = null
-      if (amendBound && amendIssues.length === 0) {
+      // #753: the list changes only through a new plan. With a list in hand (published, or rebuilt from the plan) the amended items
+      // are ignored: the amendment is for the plan text and the code. A run with no list at all keeps the legacy behaviour.
+      const listKept = samAcceptanceItems !== null
+      if (amendBound && amendIssues.length === 0 && listKept) {
+        trace.push(`plan-amend-list-kept:${round}`)
+        log(`Round ${round}: the amendment's acceptance items are ignored: the list changes only through a new plan`)
+      } else if (amendBound && amendIssues.length === 0) {
         samAcceptanceItems = r2ItemText === null ? amendBound : withR2Item(amendBound, r2ItemText)
         acceptanceBlock = renderChecklist(samAcceptanceItems)
       }
       if (amendIssues.length > 0) log(`Round ${round}: the amended acceptance items are refused by the script (${amendIssues.join(' | ')}) — not synced`)
-      const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(amendEntries ? acceptanceBlock : samAmend.acceptanceChecklist, round)
+      const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(amendEntries || listKept ? acceptanceBlock : samAmend.acceptanceChecklist, round)
       if (!acceptanceSynced) {
         await updateStatus('Blocked')
         return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round, trace })

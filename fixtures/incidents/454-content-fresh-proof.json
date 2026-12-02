@@ -92,6 +92,10 @@
     "probe-123-pr-write-run-state-ready-r0": {
       "line": "PROBE name=pr-write exit=0 sha=2a2c0dc0f60f6562aea6d5b8ed16cb437ea5d65c8f41bc0667a07b1e49e814d8 cmd=844700eebb6faf4c060106ef864a9a2e3f6af3aa7c188a01bc4cfe352e0ea076 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=2a2c0dc0f60f6562aea6d5b8ed16cb437ea5d65c8f41bc0667a07b1e49e814d8 cmd=844700eebb6faf4c060106ef864a9a2e3f6af3aa7c188a01bc4cfe352e0ea076 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-123-lines-frozen-list-resume-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=e11f5e18672e4e11877a34ffab9c726e6471ca9cd9875c85983ba5b4225f282d"
     }
   },
   "expect": {
@@ -101,6 +105,7 @@
       "probe:lines:haiku",
       "probe:lines:haiku",
       "probe:provision:haiku",
+      "probe:lines:haiku",
       "probe:preflight:haiku",
       "probe:pr-write:haiku",
       "probe:preflight:haiku",
@@ -119,6 +124,7 @@
       "probe-123-lines-plugin-version-r0",
       "probe-123-lines-config-project-recheck-r0",
       "probe-123-provision-provision-r0",
+      "probe-123-lines-frozen-list-resume-r0",
       "probe-123-preflight-already-done-r0",
       "probe-123-pr-write-run-state-review-r0",
       "probe-123-preflight-branch-r0",

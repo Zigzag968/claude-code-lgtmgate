@@ -367,6 +367,14 @@
     "probe-10-pr-write-run-state-escalate-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ab398bc5aef665476465b6b1da8263226f55735516434d8f3bdb5ecdf71fc182 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ab398bc5aef665476465b6b1da8263226f55735516434d8f3bdb5ecdf71fc182 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-10-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=9df16b5cecd794fed64fa9800aa998930f7da7bf2fd1320fa71137ade4963fcb json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=30f59d9ffee725417f3ef9caf7d14d594231e0a42fca9acc42986af5af7b1c7b"
+    },
+    "probe-10-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=2ceb7292a955d1ce9a4efa32a2874eb9f54f4afaa3141ce5d04c41120587e994 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=0ac9d735907af8e41da530baef1c20b87ac3c9871caa8f7b4f5014e787508259"
     }
   },
   "expect": {
@@ -380,10 +388,12 @@
       "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:lines:haiku",
+      "probe:lines:haiku",
       "plan-artifact-unreadable",
       "probe:lines:haiku",
       "probe:lines:haiku",
       "plan-artifact-unreadable",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku",
       "probe:preflight:haiku",
       "probe:preflight:haiku",
@@ -404,6 +414,7 @@
       "probe-10-provision-freshness-provision-freshness-r0",
       "probe-10-pr-write-run-state-plan-r0",
       "diagnose-issue-10",
+      "probe-10-lines-frozen-list-r0",
       "scout-issue-10-1",
       "probe-10-lines-plan-artifact-r0",
       "probe-10-lines-plan-artifact-r0",
@@ -412,6 +423,7 @@
       "probe-10-lines-plan-artifact-r0",
       "probe-10-lines-plan-artifact-r0",
       "plan-check-10-2",
+      "probe-10-pr-write-frozen-list-v1-r0",
       "probe-10-pr-write-run-state-dev-r0",
       "probe-10-preflight-dev-r0",
       "nick-issue-10",

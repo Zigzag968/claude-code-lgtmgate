@@ -110,6 +110,14 @@
     "plan-check-752-2": {
       "verdict": "CONFORMING",
       "issues": []
+    },
+    "probe-752-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=a07b550ada86dad925ecca369ac73530f61091fc3c8f09726f2782172c361668 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=56c79b08c2148d983c45f8d9c29b0417ed166b52aba222f215ded187d3df1dbf"
+    },
+    "probe-752-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=4374bf356906a06d3d7e7f570cda6134480be41b784b097561038f678f10e4fd json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=ec152dfd655be3a4257bde74774ee2cc41324c8566b276ed0c451bbbacb24665"
     }
   },
   "expect": {
@@ -120,7 +128,9 @@
       "probe:provision:haiku",
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
+      "probe:lines:haiku",
       "acceptance-items-refused:1",
+      "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:pr-write:haiku"
     ],

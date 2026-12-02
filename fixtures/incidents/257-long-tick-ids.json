@@ -338,6 +338,14 @@
     "probe-257-pr-write-run-state-ready-pending-human-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=42d0c4d84051b6ebc2709fb9e162dd4ad6c17d589471b05a9ba8c118e5fef505 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=42d0c4d84051b6ebc2709fb9e162dd4ad6c17d589471b05a9ba8c118e5fef505 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-257-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=8a3a4aea4cc0ccfa630066d4a775f261c18c29b25530ebc543b9ac24180629f8 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=09260e65339e80d825aef90ab2ceebb1e3d997dce46a623545618f286c197c31"
+    },
+    "probe-257-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=c9ac358771b4c43ba53571eae9db29e5170d5fbbe3e0443d3697d27db46e7d5e json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=a77723fc35be8c97a7be32b77130734327c04b6689e54094cfd73015dba0dbab"
     }
   },
   "expect": {
@@ -349,7 +357,9 @@
       "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:lines:haiku",
+      "probe:lines:haiku",
       "plan-artifact-unreadable",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku",
       "probe:preflight:haiku",
       "probe:preflight:haiku",
@@ -373,10 +383,12 @@
       "probe-257-provision-freshness-provision-freshness-r0",
       "probe-257-pr-write-run-state-plan-r0",
       "diagnose-issue-257",
+      "probe-257-lines-frozen-list-r0",
       "scout-issue-257-1",
       "probe-257-lines-plan-artifact-r0",
       "probe-257-lines-plan-artifact-r0",
       "plan-check-257-1",
+      "probe-257-pr-write-frozen-list-v1-r0",
       "probe-257-pr-write-run-state-dev-r0",
       "probe-257-preflight-dev-r0",
       "nick-issue-257",

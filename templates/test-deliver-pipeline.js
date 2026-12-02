@@ -5454,8 +5454,9 @@ await testCase('T559a plan-defect verdict at maxPlanAmendRounds 1 → Sam amends
   const error1 = eq('status', r.status, 'ready')
   const error2 = includes('trace', r.trace || [], 'plan-amend-round:2')
   const error3 = includes('trace', r.trace || [], 'nick-skipped-plan-only:2')
-  const error4 = preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview lacks the amended item 1: ${JSON.stringify(preview)}` }
-  const error5 = preview.includes(items[0].text) ? { ok: false, msg: `prBodyPreview still carries the old item 1: ${JSON.stringify(preview)}` } : null
+  // #753: the list changes only through a new plan, so the amendment's item 1 is ignored and the published one stays in the body.
+  const error4 = includes('trace', r.trace || [], 'plan-amend-list-kept:2')
+  const error5 = preview.includes(items[0].text) && !preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview must keep the published item 1 and not carry the amended one: ${JSON.stringify(preview)}` }
   return error1 || error2 || error3 || error4 || error5 || { ok: true }
 })
 
@@ -6678,7 +6679,7 @@ await testCase('T182k plan amendment with items: valid items feed the sync (read
     mode: 'auto',
     maxPlanAmendRounds: 1,
     simulate: {
-      sam: { 1: t182Sam(T182_ITEMS), 2: { acceptanceItems: refused } },
+      sam: { 1: t182Sam(T182_ITEMS), 2: { acceptanceItems: refused }, '2.2': { acceptanceItems: refused } },
       samAcceptanceChecklist: '',
       morgan: [
         { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
@@ -6716,8 +6717,10 @@ await testCase('T752a an amendment refused by the plan contract returns to Sam; 
   const preview = String(r.prBodyPreview ?? '')
   const error1 = eq('status', r.status, 'ready')
   const error2 = includes('trace', r.trace || [], 'plan-amend-refused:2:1')
-  const error3 = preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview lacks the amended item 1: ${JSON.stringify(preview)}` }
-  return error1 || error2 || error3 || { ok: true }
+  // #753: the second, conforming answer is accepted, but its items are ignored: the published list stays in the body.
+  const error3 = includes('trace', r.trace || [], 'plan-amend-list-kept:2')
+  const error4 = preview.includes(items[0].text) && !preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview must keep the published item 1: ${JSON.stringify(preview)}` }
+  return error1 || error2 || error3 || error4 || { ok: true }
 })
 await testCase('T752b an amendment refused by the plan contract on every attempt escalates acceptance-sync-failed after maxPlanAttempts', async () => {
   const items = T182_ITEMS.map((item) => ({ ...item, humanGate: false }))
@@ -7642,7 +7645,8 @@ await testCase('T727b a plan amendment on a review resume keeps the R2 item: the
   const error1 = eq('status', r.status, 'ready')
   const error2 = includes('amendment ran', r.trace || [], 'plan-amend-round:2')
   const error3 = includes('R2 item ticked after the amendment', r.trace || [], 'acceptance-ticked:round=2,n=4')
-  const error4 = preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview lacks the amended item 1: ${JSON.stringify(preview)}` }
+  // #753: the amendment's item 1 is ignored; the kept list still holds the R2 item as its 4th box.
+  const error4 = preview.includes(T183_PLAIN[0].text) && !preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview must keep the published item 1: ${JSON.stringify(preview)}` }
   return error1 || error2 || error3 || error4 || { ok: true }
 })
 
@@ -8910,7 +8914,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const check8d = eq('the engine holds no inline plan program', source.includes('PLAN_ARTIFACT_JS'), false)
     const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
     const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
-    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues)'), true)
+    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues)'), true)
     const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
     return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check8b || check8c || check8d || check9 || check10 || { ok: true }
   } finally {
