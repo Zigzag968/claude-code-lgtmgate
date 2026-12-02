@@ -77,7 +77,7 @@ check_merge() { # <kind> <prnum|-> <repo|-> <selector|->
   [ "$repo" != - ] && [ -n "$repo" ] || repo='{owner}/{repo}'
 
   # A merge with no number: the open pull request of the head branch (one read).
-  local branch owner pull body head_ref head cfg prefix linked cands m issue block gates comments state
+  local branch owner pull body head_ref head cfg prefix linked cands m
   if [ -z "$prnum" ]; then
     branch="$selector"; [ -n "$branch" ] || branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
     [ -n "$branch" ] || unreadable "the pull request of the current branch (no branch)"
@@ -113,7 +113,13 @@ check_merge() { # <kind> <prnum|-> <repo|-> <selector|->
     done
     [ "$#" -eq 2 ] || linked="$(node "$LC" link "$@" 2>/dev/null)" || unreadable "the link of pull request #$prnum to its issue"
   fi
+  gate_merge "$kind" "$prnum" "$repo" "$head" "$linked" "$body"
+}
 
+# The gates of one merge, once its pull request and link are known: the merge path of a linked pull request, then the acceptance block
+# and the review freshness of an unlinked one. Returns 0 to let the merge go on; exits 2 otherwise.
+gate_merge() { # <kind> <prnum> <repo> <head sha> <linked|unlinked> <body>
+  local kind="$1" prnum="$2" repo="$3" head="$4" linked="$5" body="$6" issue block gates comments state
   if [ "$linked" != unlinked ]; then
     issue="${linked#linked }"
     if [ "$kind" != script ]; then
