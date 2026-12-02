@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The merge hook on linked pull requests (#755, P-20/P-27): hooks/block-merge-unchecked.sh with the REAL scripts/lib/list-check.cjs, a fake
 # REST-only gh with a call log. Usage: bash tests/hooks/test-block-merge-linked.sh [section]
-#   sections: refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate
+#   sections: refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate non-literal-method
+#   chained repo-flag-position number-after-flag graphql non-literal-number obfuscated-merge
 # With a section name only that section runs, and the run FAILS when the name matches no section. Offline, bash 3.2 compatible.
 # Trailer: [test-block-merge-linked] passed=<n> failed=<n>
 set -uo pipefail
@@ -21,11 +22,16 @@ sleep "${FAKE_SLEEP:-0}"
 case "$*" in
   "pr view"*|"api graphql"*) echo "fake gh: $* must not be called" >&2; exit 97 ;;
   "api repos/"*"/pulls?state=open"*) [ -z "${FAKE_LOOKUP_EMPTY:-}" ] && echo 5; exit 0 ;;
+  "api repos/"*"/issues/6/comments"*) cat "$FAKE_COMMENTS6" ;;
   "api repos/"*"/issues/9/comments"*) [ -z "${FAKE_C9_FAIL:-}" ] || exit 1; if [ -f "$FAKE_C9" ]; then cat "$FAKE_C9"; else echo '[]'; fi ;;
   "api repos/"*"/issues/"*"/comments"*)
     [ -z "${FAKE_COMMENTS_FAIL:-}" ] || exit 1
     [ -z "${FAKE_COMMENTS_EMPTY:-}" ] || exit 0
     cat "$FAKE_COMMENTS" ;;
+  "api repos/"*"/pulls/6")
+    python3 -c '
+import json, sys
+print(json.dumps({"body": open(sys.argv[1], encoding="utf-8").read(), "head": {"ref": "feat/x", "sha": open(sys.argv[2]).read().strip()}}))' "$FAKE_OK_BODY" "$FAKE_HEAD" ;;
   "api repos/"*"/pulls/5")
     [ -z "${FAKE_PULL_FAIL:-}" ] || exit 1
     python3 -c '
@@ -61,13 +67,14 @@ json.dump([{"id": 1, "created_at": "2025-12-31T00:00:00Z", "updated_at": "2025-1
 PY
 printf '[{"id":1,"body":"<!-- pipeline-review-round pr=5 sha=0000000000000000000000000000000000000000 -->\\nLGTM\\nproven"}]\n' > "$T/c-old.json"
 printf '[]\n' > "$T/c-none.json"
+printf '[{"id":1,"body":"<!-- pipeline-review-round pr=6 sha=%s -->\\nLGTM\\nproven"}]\n' "$H1" > "$T/c6.json"
 PASS=0; FAIL=0
 REF=features/issue-9; CMTS=c-fresh.json; XENV=""; C9="$T/none"; WD="$T/cwd"
 reset() { REF=features/issue-9; CMTS=c-fresh.json; XENV=""; C9="$T/none"; WD="$T/cwd"; }
 t() { # name expected-rc body cmd [expected-output-substring...]; REF CMTS XENV C9 WD set before the call, reset after
   local out rc name="$1" want="$2" body="$3" cmd="$4" sub
   : > "$T/calls"
-  out="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}' | ( cd "$WD" && env $XENV PATH="$T/bin:$PATH" FAKE_CALLS="$T/calls" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$CMTS" FAKE_HEAD="$T/head" FAKE_REF="$REF" FAKE_C9="$C9" bash "$HOOK" ) 2>&1)"; rc=$?
+  out="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}' | ( cd "$WD" && env $XENV PATH="$T/bin:$PATH" FAKE_CALLS="$T/calls" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$CMTS" FAKE_HEAD="$T/head" FAKE_REF="$REF" FAKE_C9="$C9" FAKE_COMMENTS6="$T/c6.json" FAKE_OK_BODY="$T/ok.md" bash "$HOOK" ) 2>&1)"; rc=$?
   for sub in "${@:5}"; do case "$out" in *"$sub"*) ;; *) rc="missing '$sub'" ;; esac; done
   if [ "$rc" = "$want" ]; then echo "PASS: $name"; PASS=$((PASS+1)); else echo "FAIL: $name (rc=$rc want $want): $out"; FAIL=$((FAIL+1)); fi
   reset
@@ -173,6 +180,74 @@ if sect human-gate; then
   t "script path, linked, command box open, human gate unticked -> refuse" 2 linked-gate.md "bash scripts/lead-merge.sh 5 -R o/r --tick-ids 1" "BLOCKED by pr-acceptance gate"
   t "script path, linked, command box open, human gate ticked -> pass" 0 linked-cmd.md "bash scripts/lead-merge.sh 5"
   t "script path, linked, everything ticked -> pass" 0 linked-ok.md "bash scripts/lead-merge.sh 5"
+fi
+
+if sect non-literal-method; then
+  NL="is not a literal word"
+  t "non-literal method: a double-quoted PUT is refused" 2 linked-ok.md 'gh api -X "PUT" repos/o/r/pulls/5/merge' "$NL"
+  t "non-literal method: a single-quoted PUT is refused" 2 linked-ok.md "gh api -X 'PUT' repos/o/r/pulls/5/merge" "$NL"
+  t "non-literal method: a variable after -X is refused" 2 linked-ok.md 'gh api -X $M repos/o/r/pulls/5/merge' "$NL"
+  t "non-literal method: a variable after --method is refused" 2 linked-ok.md 'gh api --method "$M" repos/o/r/pulls/5/merge' "$NL"
+  t "non-literal method: a quoted GET is refused too (not a literal word)" 2 linked-ok.md 'gh api -X "GET" repos/o/r/pulls/5/merge' "$NL"
+  t "non-literal method: control, a literal GET passes" 0 linked-ok.md "gh api -X GET repos/o/r/pulls/5/merge"
+  t "non-literal method: control, no method passes" 0 linked-ok.md "gh api repos/o/r/pulls/5/merge"
+  t "non-literal method: a literal PUT on a linked PR is still refused by the merge-path gate" 2 linked-ok.md "gh api -X PUT repos/o/r/pulls/5/merge" "BLOCKED by merge-path gate"
+fi
+
+if sect chained; then
+  MP="BLOCKED by merge-path gate"
+  t "chained: a clean script merge then a direct merge of the linked PR is refused" 2 linked-ok.md "bash scripts/lead-merge.sh 6; gh pr merge 5" "$MP" "#5"
+  t "chained: the first of two merges is judged, not only the last" 2 linked-ok.md "gh pr merge 6; gh pr merge 5" "$MP" "#5"
+  t "chained: a linked merge followed by an unlinked one is refused (the first is not hidden by the last)" 2 linked-ok.md "gh pr merge 5; gh pr merge 6" "$MP" "#5"
+  t "chained: a merge after && and before a pipe is refused" 2 linked-ok.md "echo x && gh pr merge 5 | cat" "$MP" "#5"
+  t "chained: a merge in a subshell is refused" 2 linked-ok.md "(gh pr merge 5)" "$MP" "#5"
+  t "chained: a merge followed by || true is refused" 2 linked-ok.md "gh pr merge 5 || true" "$MP" "#5"
+  t "chained: an unlinked ticked merge followed by echo passes" 0 linked-ok.md "gh pr merge 6 && echo ok"
+  t "chained: a merge named in a commit message is not a merge" 0 linked-ok.md 'git commit -m "docs: gh pr merge 5"'
+  t "chained: a merge named inside single quotes is not a merge" 0 linked-ok.md "echo 'gh pr merge 5'"
+fi
+
+if sect repo-flag-position; then
+  MP="BLOCKED by merge-path gate"
+  t "repo flag: -R before merge is refused" 2 linked-ok.md "gh pr -R o/r merge 5" "$MP"
+  expect_eq "repo flag: every read targets repos/o/r/" "$(grep -c '^api repos/o/r/' "$T/calls")" "$(reads)"
+  t "repo flag: --repo before merge is refused" 2 linked-ok.md "gh pr --repo o/r merge 5" "$MP"
+  t "repo flag: --repo=value before merge is refused" 2 linked-ok.md "gh pr --repo=o/r merge 5" "$MP"
+  t "repo flag: -R after the number is still refused" 2 linked-ok.md "gh pr merge 5 -R o/r" "$MP"
+fi
+
+if sect number-after-flag; then
+  MP="BLOCKED by merge-path gate"
+  t "number after a flag: --squash 5" 2 linked-ok.md "gh pr merge --squash 5" "$MP" "#5"
+  expect_eq "number after a flag: no branch lookup was made" "$(grep -c 'pulls?state=open' "$T/calls" || true)" 0
+  t "number after flags with values: --subject 'x y' --body z 5" 2 linked-ok.md "gh pr merge --subject 'x y' --body z 5" "$MP" "#5"
+  t "number after boolean short flags: -d -s 5" 2 linked-ok.md "gh pr merge -d -s 5" "$MP" "#5"
+  t "number after --match-head-commit abc" 2 linked-ok.md "gh pr merge --match-head-commit abc 5" "$MP" "#5"
+  t "a pull request URL names its number" 2 linked-ok.md "gh pr merge https://github.com/o/r/pull/5" "$MP" "#5"
+  expect_eq "a pull request URL: no branch lookup was made" "$(grep -c 'pulls?state=open' "$T/calls" || true)" 0
+fi
+
+if sect graphql; then
+  t "graphql: mergePullRequest is refused" 2 linked-ok.md "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "BLOCKED by merge-read gate" "GraphQL"
+  t "graphql: enablePullRequestAutoMerge is refused" 2 linked-ok.md "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "BLOCKED by merge-read gate" "GraphQL"
+  t "graphql: control, a read-only query passes" 0 linked-ok.md "gh api graphql -f query='{ viewer { login } }'"
+fi
+
+if sect non-literal-number; then
+  NL="is not a literal word"
+  t "non-literal number: a quoted variable" 2 linked-ok.md 'gh pr merge "$N"' "$NL"
+  t "non-literal number: a bare variable" 2 linked-ok.md 'gh pr merge $N' "$NL"
+  t "non-literal number: a command substitution" 2 linked-ok.md 'gh pr merge $(cat n)' "$NL"
+  t "non-literal number: a variable in the API path" 2 linked-ok.md 'gh api -X PUT repos/o/r/pulls/$N/merge' "$NL"
+  t "non-literal number: a quoted variable on the script path" 2 linked-ok.md 'bash scripts/lead-merge.sh "$N"' "$NL"
+fi
+
+if sect obfuscated-merge; then
+  MP="BLOCKED by merge-path gate"
+  t "obfuscated: gh pr mer''ge 5 is a merge" 2 linked-ok.md "gh pr mer''ge 5" "$MP"
+  t "obfuscated: gh pr m\\erge 5 is a merge" 2 linked-ok.md 'gh pr m\erge 5' "$MP"
+  t "obfuscated: gh \"pr\" merge 5 is a merge" 2 linked-ok.md 'gh "pr" merge 5' "$MP"
+  t "obfuscated: control, gh pr view 5 passes" 0 linked-ok.md "gh pr view 5"
 fi
 
 if [ -n "$SEL" ] && [ "$RAN" -eq 0 ]; then echo "FAIL: no section named '$SEL'"; FAIL=$((FAIL+1)); fi
