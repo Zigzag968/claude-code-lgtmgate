@@ -18,7 +18,7 @@
 #     stdout `<verdict> <sha> <created_at>`   verdict = lgtm | changes | regression | unknown, read from the first non-blank line after
 #                                             the marker (lowercased, `*` and backticks removed): `regression_detected` -> regression;
 #                                             `changes requested` or `required_changes` -> changes; `lgtm` first (after leading
-#                                             non-alphanumerics) or `ready to merge` -> lgtm; anything else unknown. Ticks never enter.
+#                                             non-alphanumerics) or `ready to merge` as the start of the line only -> lgtm; anything else unknown. Ticks never enter.
 #     rc 0 always; a non-zero rc means the comments could not be parsed
 #   review_own_commits_only <reviewed> <head> <base-ref>   (git, run inside the PR checkout; objects already fetched)
 #     rc 0 iff <reviewed> is an ancestor of <head> and every commit on the first-parent line <reviewed>..<head> is
@@ -77,7 +77,7 @@ if "regression_detected" in text:
     verdict = "regression"
 elif "changes requested" in text or "required_changes" in text:
     verdict = "changes"
-elif lead.startswith("lgtm") or "ready to merge" in text:
+elif lead.startswith("lgtm") or lead.startswith("ready to merge"):
     verdict = "lgtm"
 else:
     verdict = "unknown"

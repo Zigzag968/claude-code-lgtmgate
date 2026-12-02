@@ -2,7 +2,7 @@
 # Merge preconditions of scripts/lead-merge.sh (#755): the verdict on the head, the link of a pull request to its issue, the frozen
 # acceptance list. Every case runs the real script (scripts/lib/list-gates.sh, scripts/lib/list-check.cjs) against the fake gh of
 # tests/scripts/lib/lead-merge-fixture.sh; the list comments are served per issue ($D/issues/<n>.comments).
-# Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict contract edited-newer absent link-forced link-rule
+# Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready contract edited-newer absent link-forced link-rule
 #   exception own-copy replay-keys carry fixture-box one-source published-branch. With a section name only that section runs, and the
 #   run FAILS when the name matches no section (a typo can never read as green). Offline, bash 3.2 compatible.
 # Trailer: [test-lead-merge-list] passed=<n> failed=<n>
@@ -87,6 +87,27 @@ if sect verdict; then
   . "$ROOT/scripts/lib/review-check.sh"
   review_at "$BASE" "$(head_of "$D")"; got="$(review_verdict_state 7 < "$BASE/comments.json" 2>&1)"
   case "$got" in "lgtm "*) ok "review_verdict_state prints lgtm for an LGTM whatever the body ticks" ;; *) bad "review_verdict_state ($got)" ;; esac
+fi
+
+if sect verdict-not-ready; then
+  vcase() { # <name> <first line of the review>: a review whose first line is <first line>, run through the real script
+    D="$(setup "$1")"; H="$(head_of "$D")"
+    python3 - "$D/comments.json" "$H" "$2" <<'PY'
+import json, sys
+body = "<!-- pipeline-review-round pr=7 sha=%s -->\n%s\nok" % (sys.argv[2], sys.argv[3])
+json.dump([{"id": 1, "created_at": "2026-01-01T00:00:00Z", "body": body}], open(sys.argv[1], "w"))
+PY
+    : > "$D/comments.keep"; run "$D" "$BASE/plain.md"; rc=$?
+  }
+  LM_BRANCH=""
+  vcase vn-notready "Not ready to merge"
+  refused "verdict-not-ready: 'Not ready to merge' refuses as unknown" "'unknown', not LGTM"
+  vcase vn-notlgtm "Not LGTM"
+  refused "verdict-not-ready: 'Not LGTM' refuses as unknown" "'unknown', not LGTM"
+  vcase vn-notready2 "Not ready to merge: fix the tests"
+  refused "verdict-not-ready: 'Not ready to merge: fix the tests' refuses as unknown" "'unknown', not LGTM"
+  vcase vn-control "**Ready to merge** (re-attested)"
+  merged "verdict-not-ready: control, '**Ready to merge** (re-attested)' still merges"
 fi
 
 if sect contract; then
