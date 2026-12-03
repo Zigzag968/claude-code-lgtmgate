@@ -58,6 +58,9 @@ case_fixture() {
   expect_merge "fixture: an exception line naming the fixture passes"
   check_that "fixture: the comment shows the waiver" said 'Fixture box: ac:2 waived by an exception line, left unticked'
   check_that "fixture: a waived box stays unticked" test "$(box_state 2)" = ' '
+  r2_setup fx-waived-extra 'open type:bug' 0; printf 'open tech-debt\n' > "$D/issues/12.labels"; rbranch f.txt '// DEBT(#12): owed'
+  rbody x $'- [x] exception: no fixtures/incidents/9- replay — it needs a recorded run — #12\n-  [ ] <!-- ac:9 --> x'; rrun
+  expect_refusal "fixture: a waived box does not let another open box through" replay-body 1
 }
 
 case_review_stage() {
@@ -83,6 +86,9 @@ case_tick() {
   expect_refusal "tick: a box added during CI refuses the merge" replay-body 1
   check_that "tick: the added box is still in the body" grep -qF 'added during CI' "$D/body.md"
   check_that "tick: and nothing is ticked" test "$(box_state 1)" = ' '
+  rsetup tick-late-form; rlist 'change|0|bash t.sh'; rbody
+  printf '%s\n' '-  [ ] <!-- ac:9 --> added during CI' > "$D/log.append"; rrun
+  expect_refusal "tick: an open box of an unusual form added during CI refuses the merge" replay-body 1
   rsetup tick-idless; rlist 'change|0|bash t.sh'; rbody x '- [ ] a box with no id'; rrun
   check_that "tick: an open box with no id still refuses" has 'acceptance gate failed'
   check_that "tick: before any push" test ! -s "$D/pushes" -a "$rc" -ne 0
@@ -140,6 +146,20 @@ case_body() {
   body_stray 'a ticked unknown box' '- [x] <!-- ac:2 --> **ac:2** extra ticked requirement'
   body_stray 'a second ac:1 line' '- [ ] <!-- ac:1 --> **ac:1** duplicate id other text'
   body_stray 'an edited box text' '' 's/^- \[ \] <!-- ac:1 -->.*/- [x] <!-- ac:1 --> **ac:1** run `bash other.sh` instead/'
+  body_open_form 'two spaces after the dash' '-  [ ] <!-- ac:9 --> x'
+  body_open_form 'a compact id comment' '- [ ] <!--ac:9--> x'
+  body_open_form 'no space after the box' '- [ ]<!-- ac:9 --> x'
+  body_open_form 'a tab after the dash' $'-\t[ ] <!-- ac:9 --> x'
+}
+
+# <label> <open box line>: an open box the stray check does not read still refuses on the final body
+body_open_form() {
+  rsetup "body-form-${1// /-}"; rlist 'change|0|bash t.sh'; rbody x "$2"; rrun
+  if [ "$rc" -eq 1 ] && has 'lead-merge: REFUSED replay-body:' && not_merged && [ "$(box_state 1)" = ' ' ] && grep -qxF -- "$2" "$D/body.md"; then
+    ok "body: an open box with $1 refuses, nothing ticked, the line kept"
+  else
+    bad "body: an open box with $1 (rc=$rc): $(tail -n 4 "$D/out")"
+  fi
 }
 
 # <label> <extra body line> [sed script on the body]: an id box that is not a line of the list refuses before any push
@@ -161,6 +181,51 @@ case_linked() {
   rsetup linked-forced custom/x; LIST_EXTRA='{"expectedBranchName": "custom/x"}' rlist 'change|0|bash t.sh'; rbody; rrun
   expect_merge "linked: a forced branch recorded in the list is replayed"
   check_that "linked: its replay comment is posted" said 'List used: issue #9 version 1.'
+  linked_references
+}
+
+# linked_pr <name> <first body line> [recorded branch]: a forced branch custom/x whose body header is <first body line>
+linked_pr() {
+  rsetup "$1" custom/x; LIST_EXTRA="{\"expectedBranchName\": \"${3:-custom/x}\"}" rlist 'change|0|bash t.sh'; rbody
+  sed -i.bak -e "1s/.*/$2/" "$D/pr.md"
+}
+tick_all() { sed -i.bak -e 's/^- \[ \]/- [x]/' "$D/pr.md"; }
+replayed() { [ "$rc" -eq 0 ] && ! not_merged && said 'List used: issue #9 version 1.'; }
+merged_unlinked() { [ "$rc" -eq 0 ] && ! not_merged && [ ! -e "$D/log.comment" ]; }
+
+# the header references of the link rule: closing keywords, `Refs` and `see`
+linked_references() {
+  local ref number=0 n
+  for ref in 'Refs #9' 'Refs: #9' '(see #9)' 'see #9' 'Refs #404, #9'; do
+    number=$((number + 1))
+    linked_pr "linked-ref-$number" "$ref"; : > "$D/issues/404.404"; rrun
+    check_that "linked: '$ref' on a forced branch is replayed" replayed
+  done
+  linked_pr linked-ref-red 'Refs #9'
+  LIST_EXTRA='{"expectedBranchName": "custom/x"}' rlist 'change|0|bash t.sh' 'non-regression|0|false'; rbody
+  sed -i.bak -e '1s/.*/Refs #9/' "$D/pr.md"; rrun
+  expect_refusal "linked: 'Refs #9' with a red command refuses" replay-red 1
+  linked_pr linked-ref-other 'Refs #9' custom/y; tick_all; rrun
+  check_that "linked: a list recording another branch leaves it unlinked" merged_unlinked
+  linked_pr linked-ref-dep 'Bumps x from 1 to 2.'
+  printf 'Release notes: crash in #1234 (#99), #55 and #56.\nCommits: Merge pull request #777\n\n<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -->\n' > "$D/pr.md"; rrun
+  if merged_unlinked && ! grep -qE 'issues/(1234|99|55|56|777)/comments' "$D/log"; then
+    ok "linked: a dependency-update body quoting bare upstream numbers is unlinked and reads none of them"
+  else
+    bad "linked: dependency-update body (rc=$rc): $(tail -n 4 "$D/out")"
+  fi
+  ref=''
+  for n in $(seq 1001 1040); do ref="$ref see #$n"; done
+  linked_pr linked-ref-missing "$ref" custom/y; tick_all
+  for n in $(seq 1001 1040); do : > "$D/issues/$n.404"; done
+  rrun
+  check_that "linked: 40 references that do not exist are skipped and the pull request merges" merged_unlinked
+  linked_pr linked-ref-502 'Refs #9'; tick_all; : > "$D/issues/9.comments.fail"; rrun
+  if [ "$rc" -ne 0 ] && not_merged && has 'FAIL: list-check:'; then
+    ok "linked: a candidate whose comments read answers HTTP 502 refuses"
+  else
+    bad "linked: HTTP 502 candidate (rc=$rc): $(tail -n 4 "$D/out")"
+  fi
 }
 
 # <doc> <name>...: every name has one table row `| `name` |` in the document

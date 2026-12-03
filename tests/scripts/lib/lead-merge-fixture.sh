@@ -85,6 +85,11 @@ case "$1 $2" in
     case "$*" in
       *comments*) # the review verdicts (#157); #755: an issue with its own file $FAKE_ISSUES/<n>.comments (its frozen list), else the same comments
         cnum="$(printf '%s' "$2" | sed -E 's#^repos/o/r/issues/0*([0-9]+)/.*#\1#')"
+        if [ -e "$FAKE_ISSUES/$cnum.404" ]; then # <n>.404: no issue <n> (the observed answer: body on stdout, status on stderr)
+          echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/issues/comments#list-issue-comments","status":"404"}'
+          echo "gh: Not Found (HTTP 404)" >&2; exit 1
+        fi
+        [ -e "$FAKE_ISSUES/$cnum.comments.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; } # <n>.comments.fail: the comments read of <n> errors
         if [ -f "$FAKE_ISSUES/$cnum.comments" ]; then cat "$FAKE_ISSUES/$cnum.comments"; else cat "$FAKE_COMMENTS" 2>/dev/null || echo '[]'; fi ;;
       *labels*) n="$inum"; cat "$FAKE_ISSUES/$n.labels" 2>/dev/null || echo "closed" ;; # declared-exception lookup (#122)
       *) n="$inum"; cat "$FAKE_ISSUES/$n" 2>/dev/null || echo open ;;

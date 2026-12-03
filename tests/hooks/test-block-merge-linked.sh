@@ -58,6 +58,8 @@ mkb linked-ok.md   'Closes #9' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests 
 mkb linked-cmd.md  'Closes #9' '' "$AS" '- [ ] <!-- ac:1 --> **ac:1** the tests pass' "$GATE_OK" "$AE"
 mkb linked-gate.md 'Closes #9' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests pass' "$GATE_OPEN" "$AE"
 mkb linked-noblock.md 'Closes #9' '' 'the block is gone'
+mkb linked-refs.md 'Refs #9' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests pass' "$GATE_OK" "$AE"
+mkb linked-see.md  '(see #9)' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests pass' "$GATE_OK" "$AE"
 mkb noclose.md     x "$AS" '- [x] a' "$AE"
 : > "$T/empty.md"
 # the frozen list of issue 9 recording the branch custom/x (a forced branch), as the engine publishes it
@@ -103,6 +105,8 @@ if sect refusals; then
   git init -q -b features/issue-9 "$T/gitcwd" >/dev/null 2>&1
   WD="$T/gitcwd" t "linked: a bare gh pr merge resolves the pull request and is refused" 2 linked-ok.md "gh pr merge --merge" "$MP"
   t "linked: gh pr merge with -R is refused" 2 linked-ok.md "gh pr merge 5 -R o/r --merge" "$MP"
+  REF=custom/x C9="$T/c9-custom.json" t "linked: a forced branch naming its issue with Refs #9 is refused" 2 linked-refs.md "gh pr merge 5" "$MP"
+  REF=custom/x C9="$T/c9-custom.json" t "linked: a forced branch naming its issue with (see #9) is refused" 2 linked-see.md "gh pr merge 5" "$MP"
   mkdir -p "$T/cfgcwd/.claude"; git init -q -b main "$T/cfgcwd" >/dev/null 2>&1
   printf '{"branchPrefix":"feat/"}\n' > "$T/cfgcwd/.claude/pipeline.config.json"
   REF=feat/issue-9 WD="$T/cfgcwd" t "the branch prefix is read from the working tree config: feat/issue-9 is linked" 2 ok.md "gh pr merge 5" "BLOCKED by merge-path gate"
