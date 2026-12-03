@@ -34,8 +34,8 @@ Morgan runs / inspects each item, then :
 - Checks the box `- [x]` in the PR body (`gh pr edit <N> --body ...`) **only** after having seen
   the proof.
 - Cites that proof (command + output, or the artifact) in his review comment.
-- Only renders **LGTM once every box is checked** (with ids: once every box is proven in `boxes`, the
-  workflow doing the checking). A single remaining `- [ ]` (with ids: a box not proven), or a box that
+- Only renders **LGTM once every box is checked** (with ids: once every box is proven in `boxes`;
+  only the merge script ticks command boxes of a linked pull request). A single remaining `- [ ]` (with ids: a box not proven), or a box that
   contradicts the diff, is **REQUIRED_CHANGES** — never LGTM.
 - An absent or empty acceptance block (no `acceptance:start`/`acceptance:end` marker pair, or no
   `- [ ]`/`- [x]` line between them) is **REQUIRED_CHANGES**, never LGTM; Morgan's `items` carries the
@@ -43,11 +43,11 @@ Morgan runs / inspects each item, then :
 - With ids (an `<!-- ac:N -->` comment after each checkbox) Morgan does not edit the body: she returns
   `boxes` (`{id, proven, proof}` for EACH box, one that already reads `[x]` included: she proves every box
   again at every round, and a box with no proven entry this round is not proven whatever the body shows) and
-  the workflow ticks the proven ids through the write probe. A `[human-gate]` box is never ticked by the
-  workflow and is settled only by the body showing it checked by a person (her `proven` means nothing for it).
-  If the write is refused the workflow parks the run itself (`verified-untickable`, no Nick round,
-  `untickableItems[]` = `{id, item, proof}`); the Lead re-verifies the proofs and checks the boxes by hand. A run without ids keeps the manual tick: Morgan checks the box
-  after the proof, and a refused tick is left open with a one-line `tick pending (permissions)` entry.
+  the engine ticks nothing: the merge script replays each command box of a linked pull request and ticks it. A `[human-gate]` box is never ticked by the
+  script or the engine and is settled only by the body showing it checked by a person (her `proven` means nothing for it).
+  A proven box whose command is not in the review record is informative: the verdict is unchanged, the replay at merge
+  judges the command. A run without ids keeps the manual tick: Morgan checks the box
+  after the proof, and a refused edit is left open for the Lead to check by hand.
 
 ### Markers (mandatory)
 The acceptance block lives between two HTML markers in the body :
@@ -70,7 +70,7 @@ body without ids (opened before this format) still parses.
 
 The rendered line also shows the id as bold text after the comment, `- [ ] <!-- ac:N --> **ac:N** <criterion>`:
 this is the visible id for the human reader (a human gesture names the PR description, section Acceptance
-checklist, item ac:N, as the place to act); hooks and ticks read the comment only. Morgan's posted comment
+checklist, item ac:N, as the place to act); hooks and the merge script read the comment only. Morgan's posted comment
 never renders a checkbox line: it references boxes by id in plain bullets, ends with the line
 `tick in the PR description, not here`, and a human gate reads `Human gate ac:N: act in the PR description,
 section Acceptance checklist, item ac:N`.
@@ -106,8 +106,7 @@ at the second occurrence of such an edit.
 - A `PreToolUse` hook (`hooks/block-merge-unchecked.sh`) refuses `gh pr merge`, a `gh api` PUT on
   `pulls/<N>/merge` and `scripts/lead-merge.sh <N>` as long as the body's acceptance block contains a
   `- [ ]` (an unlinked pull request) and sends a linked pull request through `scripts/lead-merge.sh`
-  only (see Merge preconditions). No tick-flag exemption: `--tick-from-review` and `--tick-ids` go
-  through the same checks as any merge. It reads over REST only and is fail-closed: a body, a comments
+  only (see Merge preconditions). It reads over REST only and is fail-closed: a body, a comments
   list or a pull request it cannot read refuses the merge. **Known limitation** : see the limit of the
   merge hook below; Morgan's gate remains the real control.
 
@@ -115,6 +114,10 @@ at the second occurrence of such an edit.
 > Enforced by `scripts/lead-merge.sh` (`scripts/lib/list-gates.sh`, `scripts/lib/list-check.cjs`) and
 > by the merge hook; the refusals are listed in `docs/consumer-reference.md` (merge list refusals).
 
+- **Proof replay (P-15).** For a linked pull request the script replays the commands of the frozen list in a
+  fresh clone of the pushed SHA, rewrites the acceptance block from the list, ticks the command boxes it proved and
+  posts the codes as a comment; any refusal ticks nothing and merges nothing (`docs/consumer-reference.md`, Proof
+  replay refusals). Only the merge script ticks command boxes; a human gate stays a person's.
 - **Verdict, not ticks (P-10).** Every merge needs the latest sha-bearing review marker to read LGTM
   on the head, read by script from the first non-blank line after the marker (`LGTM`, or the squash
   note's `Ready to merge`). A later `REQUIRED_CHANGES` or `REGRESSION_DETECTED` refuses, whatever the

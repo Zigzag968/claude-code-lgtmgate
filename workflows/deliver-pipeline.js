@@ -1258,7 +1258,7 @@ function morganBoxesNote(block) {
     'For a human-gate box write `Human gate ac:n: act in the PR description, section Acceptance checklist, item ac:n`. '
 }
 // The sentence of both Morgan prompts that tells her what to put in `items` and when to emit REQUIRED_CHANGES. Without a
-// block (a run with no ids) it is the historical text, byte for byte; with a block the workflow ticks: she ticks none,
+// block (a run with no ids) it is the historical text, byte for byte; with a block the merge script ticks: she ticks none,
 // returns a `boxes` entry for every box (one that reads [x] from an earlier round included) and LGTM needs every box proven.
 function morganItemsRule(block) {
   if (block) {

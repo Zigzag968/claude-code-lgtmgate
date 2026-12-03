@@ -30,6 +30,11 @@ install it on a repository with anything sensitive in it:
   `pipeline.config.json` is a code-review surface, not a docs change** — review it with the same
   scrutiny you'd give a change to the workflow script itself. Never merge a config change from an
   untrusted source without reading exactly what it sets.
+- **The proof replay runs the commands of the frozen acceptance list on the maintainer's machine.**
+  `scripts/lead-merge.sh` runs them outside the harness sandbox, with the real `HOME` and `PATH` and, among
+  the allowed variables, the GitHub token and the SSH agent socket (`docs/proof-replay.md`). The list is a
+  comment written from an agent's plan and is not authenticated: read it before you merge, as you would a
+  script you are about to run.
 - **Agents run with the permissions of the session that invokes them.** The plugin's own hooks deny
   a few specific destructive patterns (see `hooks/plugin-hooks.json` and
   `hooks/block-merge-unchecked.sh`), but that is a safety net for the *intended* use of this plugin,

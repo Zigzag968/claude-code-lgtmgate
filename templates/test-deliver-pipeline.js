@@ -6871,7 +6871,7 @@ await testCase('T182t itemsFromPlan: two different id\'d checklists in a plan gi
 })
 
 // ---------------------------------------------------------------------------
-// #183 — the acceptance checklist as data (2/2): the workflow ticks by id, the textual gates are gone
+// #183 — the acceptance checklist as data (2/2): boxes are read by id, the textual gates are gone
 // ---------------------------------------------------------------------------
 // (T183a-c above belong to an unrelated resume note.) Every case is an id run: Sam returns the items, Morgan returns
 // `boxes` and quotes box lines with their `<!-- ac:N -->` comment. T183d-j are written against the engine behaviour,

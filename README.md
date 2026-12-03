@@ -20,7 +20,7 @@
 - **You** run one command: `/lgtmgate:deliver 142 "Login page shows a stale error after a successful retry"`.
 - **The agents** check the issue is real, write the plan, write the code and review it, in the run's own git worktree. A workflow drives them. A workflow is a script, so the order of the steps is deterministic.
 - **You get back** a pull request where each checklist item was checked against evidence, a command's output or an artifact. An item tagged `[human-gate]` is left for you: no agent can tick it.
-- **The merge stays yours.** The pipeline's agents never merge. The Lead, the session you launched the run from, merges only on your explicit go-ahead.
+- **The merge stays yours.** The pipeline's agents never merge. The Lead, the session you launched the run from, merges only on your explicit go-ahead. At that moment the merge script replays the proofs: see [Proof replay at merge](#proof-replay-at-merge).
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/workflow-widget-static.png">
@@ -31,7 +31,7 @@
 
 <sub>Time-lapse of three runs in parallel. Durations and agent counts are illustrative.</sub>
 
-lgtmgate is a Claude Code plugin that takes a GitHub issue through to a merge-ready pull request. A diagnosis agent checks the issue is real before anyone writes a plan for it. A reviewer checks each item on the acceptance checklist against actual evidence, a command's output or an artifact, before approving. The pipeline's agents (Theo, Mia, Sam, Nick and Morgan) never merge. Merging is a separate step: the Lead, the interactive Claude session orchestrating the run, executes it on a human's explicit go-ahead, and the merge hook and script refuse it while any acceptance box is unchecked. That holds for this repo's own releases too.
+lgtmgate is a Claude Code plugin that takes a GitHub issue through to a merge-ready pull request. A diagnosis agent checks the issue is real before anyone writes a plan for it. A reviewer checks each item on the acceptance checklist against actual evidence, a command's output or an artifact, before approving. The pipeline's agents (Theo, Mia, Sam, Nick and Morgan) never merge. Merging is a separate step: the Lead, the interactive Claude session orchestrating the run, executes it on a human's explicit go-ahead, and the merge hook and script refuse it while the acceptance checklist is not settled: for a pull request linked to an issue the script replays and ticks each command box itself, and a human gate must be ticked by a person. That holds for this repo's own releases too.
 
 ## Status
 
@@ -69,7 +69,7 @@ flowchart LR
 
 Theo reproduces the reported problem before anyone touches code. Mia frames the feature in product terms, but only if asked. Sam writes the plan, anchored to files it actually read this run. Nick implements the plan and opens the PR. Morgan, a different agent than the one who wrote the code, reviews it and approves once every checklist item has evidence behind it. The PR is then mergeable: the Lead orchestrating the run merges it, never Nick or Morgan themselves. Role details are in [Agents](#agents).
 
-By default the pipeline runs in `auto` mode: it runs straight through from Sam's plan to a reviewed PR with no pause for a go-ahead. What still stops an `auto` run: a plan with one-way-door hits that is not approved (`architectureDecisionApproved:true`), an `escalate` or `*-died` status, `verified-untickable`, a `[human-gate]` box a person must settle, and an explicit `proceedThrough` (honoured in every mode). To ask for another mode, add it after the brief: `/lgtmgate:deliver 142 "<brief>" --mode semi` stops after Sam's plan and again after Nick opens the PR until you tell the Lead to go ahead, and `--mode manual` stops at every step.
+By default the pipeline runs in `auto` mode: it runs straight through from Sam's plan to a reviewed PR with no pause for a go-ahead. What still stops an `auto` run: a plan with one-way-door hits that is not approved (`architectureDecisionApproved:true`), an `escalate` or `*-died` status, a `[human-gate]` box a person must settle, and an explicit `proceedThrough` (honoured in every mode). To ask for another mode, add it after the brief: `/lgtmgate:deliver 142 "<brief>" --mode semi` stops after Sam's plan and again after Nick opens the PR until you tell the Lead to go ahead, and `--mode manual` stops at every step.
 
 Each run is an independent Claude Code `Workflow`, not a script tied to your current chat session: it survives an interrupted session and resumes where it left off, and since every run lives in its own git worktree, the Lead can have several issues running at once. See [Supervision of runs in flight](#supervision-of-runs-in-flight) for the mechanics.
 
@@ -84,15 +84,26 @@ $ /lgtmgate:deliver 142 "Login page shows a stale error after a successful retry
    - `plan-ready`: in the default `auto` mode the run continues to Nick; with `--mode semi` (or `proceedThrough`) it stops here and waits for your green light.
 3. **Nick** implements it and opens a draft PR with the checklist copied into the body, unticked.
    - `dev-done`: in `auto` the run continues to Morgan; with `--mode semi` it stops here and waits for your green light.
-4. **Morgan** runs the regression guard, checks conventions, ticks each box against real proof, posts a verdict:
+4. **Morgan** runs the regression guard, checks conventions, checks each box against real proof, posts a verdict:
    - `REQUIRED_CHANGES` → Nick fixes, Morgan re-reviews. Loops until resolved.
    - `LGTM` → PR undrafted, mergeable. The Lead merges it; Nick and Morgan never do.
 
+## Proof replay at merge
+
+For a pull request linked to an issue, `scripts/lead-merge.sh` runs the proof replay: the commands of the frozen acceptance list run again, in a fresh clone of the pushed commit merged with its base, each `change` box is also run on the old version, and the codes are posted on the pull request. In 1.6 only the merge script ticks command boxes; a `[human-gate]` box is ticked by a person. A red or hollow proof refuses the merge and ticks nothing. Details and limits: [docs/proof-replay.md](docs/proof-replay.md).
+
+The guarantee holds on the merge path, with these limits:
+
+- A deliberate circumvention is outside it: a merge from the web or typed by a person, or a repository without the plugin.
+- A repository with no CI check at all is outside the merge path: the script waits for at least one check on the pushed commit.
+- The base is read again just before the merge, and a remaining race stays between that read and the merge. An up-to-date ruleset with a required check narrows it.
+- The replay runs the commands of the list on your machine, outside the harness sandbox; read them before you merge (`SECURITY.md`).
+
 ## Why lgtmgate
 
-- lgtmgate is a complete pipeline built on Claude Code's `Workflow` tool: fixed roles (Theo, Sam, Nick, Morgan), an acceptance checklist that only gets ticked against cited evidence, a `[human-gate]` item no agent can ever tick, and a run isolated in its own git worktree, all wired together out of the box.
-- A git hook refuses `gh pr merge` from inside a hooked session while any acceptance box is unchecked; a box only gets checked once there's evidence behind it. (This only catches the `gh` command inside a session with the hook wired in: a merge from the GitHub web UI isn't intercepted, so treat it as a speed bump, not a wall.)
-- Once every box is checked, nothing merges automatically: the Lead is instructed to always wait for an explicit go-ahead before running `gh pr merge`. That's a prompt-level convention the agents follow; nothing in the tooling enforces it.
+- lgtmgate is a complete pipeline built on Claude Code's `Workflow` tool: fixed roles (Theo, Sam, Nick, Morgan), an acceptance checklist whose command boxes are replayed before they are ticked, a `[human-gate]` item no agent can ever tick, and a run isolated in its own git worktree, all wired together out of the box.
+- A git hook refuses `gh pr merge` from inside a hooked session while any acceptance box is unchecked, and sends a pull request linked to an issue through the merge script, where only the merge script ticks command boxes, after replaying them. (This only catches the `gh` command inside a session with the hook wired in: a merge from the GitHub web UI isn't intercepted, so treat it as a speed bump, not a wall.)
+- Once the review reads LGTM, nothing merges automatically: the Lead is instructed to always wait for an explicit go-ahead before running `gh pr merge`. That's a prompt-level convention the agents follow; nothing in the tooling enforces it.
 - Review and implementation are split across two different agents (Morgan and Nick), so neither one reviews its own work.
 - The human maintainer stays in the loop without babysitting the run: Sam posts the plan on the issue before Nick writes any code, so anyone watching can weigh in early. Any acceptance-checklist item tagged `[human-gate]` can never be ticked by Morgan, no matter the evidence; only a human checks it. Once a person has ticked it in the PR body, the engine settles it on the next verdict; the run then no longer waits on it.
 - The pipeline is built to need you as little as possible: when a run goes silent, the Lead resolves it on its own first, resuming a resumable run through a bounded retry loop, and a run parked on another repo's issue un-parks itself via the `blockedBy` signal once that issue's label flips. It only escalates to you when the retries are exhausted or the decision genuinely needs a human, such as any `[human-gate]` item.
@@ -137,7 +148,7 @@ The full key-by-key reference, including precedence rules and edge cases, is in 
 <details>
 <summary>Engineering highlights (you can reproduce every number below by running the scripts yourself)</summary>
 
-- 1048 offline test cases across 5 suites, no network or mocked API calls: `scripts/run-flow-suite.cjs` (436 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). `node scripts/count-tests.cjs` prints these counts, the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
+- 1035 offline test cases across 5 suites, no network or mocked API calls: `scripts/run-flow-suite.cjs` (423 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). `node scripts/count-tests.cjs` prints these counts, the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
 - An opt-in adversarial plan audit (`planAudit`): a separate agent can challenge Sam's plan before Nick starts coding, capped at a fixed number of rounds so a disagreement can't spawn agents indefinitely.
 - A regression guard based on a SET-DIFF: Morgan captures a baseline from the pre-change branch and diffs the exact test set the change touched, rather than re-running the whole suite on every PR.
 - Every run gets its own git worktree. Theo, Sam, Nick and Morgan work inside that same worktree so plan, code and review sit on the same frozen base, and the pipeline never touches your own working checkout.
