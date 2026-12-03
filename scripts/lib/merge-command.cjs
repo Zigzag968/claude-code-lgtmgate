@@ -51,10 +51,11 @@ function readHeredoc(source, index, h, cmds) { // consume the body of a heredoc,
 // `$(` and returns the index after it. Nested substitutions are parsed into the same cmds list.
 function parseSeq(source, start, inParen, cmds) {
   const n = source.length;
-  let index = start, current = null, command = [], depth = 0;
+  let index = start, current = null, command = [], depth = 0, redirect = false;
   const pend = [];
-  const endWord = () => { if (current) { command.push({ text: current.text, lit: !NONLIT.test(current.source) }); current = null; } };
-  const endCommand = () => { endWord(); if (command.length) cmds.push(command); command = []; };
+  // A redirection target (the word after `>`, `<`, `>>`, `2>`, `>&`...) is no argument of the command: it is dropped from the words.
+  const endWord = () => { if (current) { if (redirect) redirect = false; else command.push({ text: current.text, lit: !NONLIT.test(current.source) }); current = null; } };
+  const endCommand = () => { endWord(); redirect = false; if (command.length) cmds.push(command); command = []; };
   const word = () => current || (current = { text: '', source: '' });
   while (index < n) {
     const ch = source[index];
@@ -69,7 +70,14 @@ function parseSeq(source, start, inParen, cmds) {
       endCommand();
       if (depth > 0) { depth--; index++; } else if (inParen) return index + 1; else index++;
     } else if (ch === '#' && !current) { while (index < n && source[index] !== '\n') index++; }
-    else if (ch === '<' && source[index + 1] === '<' && source[index + 2] !== '<') {
+    else if ((ch === '<' || ch === '>') && !(ch === '<' && source[index + 1] === '<' && source[index + 2] !== '<')) {
+      if (current && /^[0-9]+$/.test(current.source)) current = null; // the file descriptor of `2>`
+      else endWord();
+      index++;
+      if (source[index] === ch || (ch === '>' && source[index] === '|') || (ch === '<' && source[index] === '>')) index++; // >> >| <>
+      if (source[index] === '&') index++; // >&1, <&0
+      if (source[index] !== '(') redirect = true; // >( and <( are process substitutions: their body is the command
+    } else if (ch === '<' && source[index + 1] === '<' && source[index + 2] !== '<') {
       endWord();
       let position = index + 2, strip = false, delim = '', quoted = false;
       if (source[position] === '-') { strip = true; position++; }
@@ -259,7 +267,7 @@ function findings(text) {
     if (moved) {
       // After a directory change the hook's own repository is not the merge's: a direct merge must name its repository (-R, a URL, an API path).
       for (let at = before; at < out.length; at++) {
-        if (/^merge gh \S+ - /.test(out[at])) out[at] = 'refuse a merge after cd, pushd or git -C must name its repository with -R (the hook cannot tell which repository it targets)';
+        if (/^merge (?:gh|api) \S+ (?:-|\S*\{\S*) /.test(out[at])) out[at] = 'refuse a merge after cd, pushd or git -C must name its repository with -R (the hook cannot tell which repository it targets)';
       }
     }
     if (movesDirectory(c)) moved = true;

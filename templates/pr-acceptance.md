@@ -151,6 +151,10 @@ at the second occurrence of such an edit.
   Limit written: a fake `scripts/lead-merge.sh` (another file with that name) is taken for the script path; the hook does not check which file runs.
   Limit written: the branch prefix that links a pull request is read from the working directory's config, so a command run from another directory can read another prefix.
   Limit written: tools other than Bash (a file write, an MCP call) are not seen by the hook; follow-up #774.
+  Limit written: `sudo` and `nohup` are wrappers like `env` and `xargs`: `sudo gh pr merge 5` and `nohup gh pr merge 5` are not parsed.
+  Limit written: `-X=PUT` (an equals sign after the short flag) is not a method flag of `gh`; the hook reads it as no method, so it passes as a read.
+  Limit written: a query string on the merge path (`pulls/5/merge?x=y`) is not read as the merge path; the hook sees no merge there.
+  Limit written: the hook has a timeout (30 s, `hooks/plugin-hooks.json`); a hook that runs past it is not a refusal, so a merge whose reads take longer than that is outside the guarantee.
   The verdict line: `Ready to merge` counts only as the start of the first line (`Not ready to merge` reads as unknown).
 
 ## Autonomy in unsupervised sessions (hard rule)
