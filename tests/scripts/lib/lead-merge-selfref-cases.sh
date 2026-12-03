@@ -21,7 +21,9 @@ D="$(setup selfref-lib)"; selfref_commit "$D" scripts/lib/merge-gates.sh '# othe
   && ok "self-reference: a PR changing a file of scripts/lib/ is refused, the output names the file, nothing pushed or merged" || bad "self-reference lib refusal (rc=$rc): $(tail -3 "$D/out")"
 
 D="$(setup selfref-branch-copy)"
-( cd "$D/work" && mkdir -p scripts && cp "$ROOT/scripts/lead-merge.sh" scripts/lead-merge.sh && cp -R "$ROOT/scripts/lib" scripts/lib \
+# the branch copy also carries what list-check.cjs (#755) loads next to scripts/: the list reader and the engine
+( cd "$D/work" && mkdir -p scripts templates && cp "$ROOT/scripts/lead-merge.sh" scripts/lead-merge.sh && cp -R "$ROOT/scripts/lib" scripts/lib \
+  && cp "$ROOT/templates/frozen-list.cjs" templates/frozen-list.cjs && cp "$ROOT/workflows/deliver-pipeline.js" workflows/deliver-pipeline.js \
   && echo '# branch change' >> scripts/lead-merge.sh && git add -A && git commit -qm "feat: change the merge script" && git push -q origin feat/x ) >/dev/null 2>&1
 SCRIPT_SAVED="$SCRIPT"; SCRIPT="$D/work/scripts/lead-merge.sh"; run "$D" "$BASE/good.md"; rc=$?; SCRIPT="$SCRIPT_SAVED"
 [ "$rc" -eq 0 ] && [ "$(wc -l < "$D/pushes" | tr -d ' ')" -eq 1 ] && grep -q 'pr merge' "$D/log" && ! grep -qF 'FAIL: self-reference' "$D/out" \

@@ -10,14 +10,19 @@ HOOK="$ROOT/hooks/block-merge-unchecked.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq missing"; exit 0; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/bmu-test.XXXXXX")"
 mkdir -p "$T/bin"
-# fake gh: the PR head (--json headRefOid) from $FAKE_HEAD, the PR number (--json number), the REST comments from $FAKE_COMMENTS, else the body
+# fake gh, REST only (#755): the hook never calls `pr view` or GraphQL (both fail here). `api repos/*/pulls/5` serves the pull request json
+# (body from $FAKE_BODY, head.ref from $FAKE_REF, head.sha from $FAKE_HEAD), `pulls?state=open...` the number 5, `*/comments*` $FAKE_COMMENTS.
 cat > "$T/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 case "$*" in
-  *headRefOid*) cat "$FAKE_HEAD" ;;
-  *"--json number"*) echo 5 ;;
-  */comments*) cat "$FAKE_COMMENTS" ;;
-  *) cat "$FAKE_BODY" ;;
+  "pr view"*|"api graphql"*) echo "fake gh: $* must not be called" >&2; exit 97 ;;
+  "api repos/"*"/pulls?state=open"*) echo 5 ;;
+  "api repos/"*"/issues/"*"/comments"*) cat "$FAKE_COMMENTS" ;;
+  "api repos/"*"/pulls/5") python3 -c '
+import json, sys
+body = open(sys.argv[1], encoding="utf-8", errors="surrogateescape").read()
+print(json.dumps({"body": body, "head": {"ref": sys.argv[2], "sha": open(sys.argv[3]).read().strip()}}))' "$FAKE_BODY" "${FAKE_REF:-feat/x}" "$FAKE_HEAD" ;;
+  *) echo "fake gh: unexpected: $*" >&2; exit 99 ;;
 esac
 FAKE
 chmod +x "$T/bin/gh"
@@ -74,9 +79,11 @@ mkb amb-f3-prose.md    "$AS and $AE delimit it" "$AS" '- [x] a' "$AE"
 mkb amb-f3-dash.md     "- the gate reads \`acceptance:start\` $EMD as the engine" "$AS" '- [x] <!-- ac:1 --> `grep -c "acceptance:" f` '"$ARW"' 3' "$AE"
 mkb amb-f3-accent-fence.md "$AS" '- [x] a' "$AE" $'```swift \xc3\xa9' "$AS" '- [ ] example' "$AE" '```'
 PASS=0; FAIL=0
+# The hook runs in its own repo on a named branch: a bare `gh pr merge` resolves the current branch, and a CI checkout is detached.
+git init -q -b work "$T/repo" && git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 t() { # name expected-rc body cmd [comments-file (default: a review on the head)] [head-file] [expected-output-substring...]
   local out rc name="$1" want="$2" body="$3" cmd="$4" comments="${5:-c-fresh.json}" headf="${6:-head}" sub
-  out="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}' | PATH="$T/bin:$PATH" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$comments" FAKE_HEAD="$T/$headf" bash "$HOOK" 2>&1)"; rc=$?
+  out="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}' | (cd "$T/repo" && PATH="$T/bin:$PATH" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$comments" FAKE_HEAD="$T/$headf" bash "$HOOK") 2>&1)"; rc=$?
   for sub in "${@:7}"; do case "$out" in *"$sub"*) ;; *) rc="missing '$sub'" ;; esac; done
   if [ "$rc" = "$want" ]; then echo "PASS: $name"; PASS=$((PASS+1)); else echo "FAIL: $name (rc=$rc want $want): $out"; FAIL=$((FAIL+1)); fi
 }
@@ -85,9 +92,10 @@ t "gh pr merge, all checked -> allow"     0 ok.md    "gh pr merge 5 --merge"
 t "lead-merge.sh, open box -> block"      2 open.md  "bash scripts/lead-merge.sh 5"
 t "lead-merge.sh -R, open box -> block"   2 open.md  "scripts/lead-merge.sh 5 -R o/r"
 t "lead-merge.sh, all checked -> allow"   0 ok.md    "bash scripts/lead-merge.sh 5"
-t "lead-merge.sh --tick-from-review, open box -> allow (script re-checks)" 0 open.md "bash scripts/lead-merge.sh 5 -R o/r --tick-from-review"
+t "lead-merge.sh --tick-from-review, open box -> block (no tick exemption, #755)" 2 open.md "bash scripts/lead-merge.sh 5 -R o/r --tick-from-review"
 t "tick flag on another command does not unblock gh pr merge" 2 open.md "bash scripts/lead-merge.sh 5 --tick-from-review; gh pr merge 5"
-t "lead-merge.sh --tick-ids 1, open box -> allow (script re-checks)" 0 open.md "bash scripts/lead-merge.sh 5 -R o/r --tick-ids 1"
+t "lead-merge.sh --tick-ids 1, open box -> block (no tick exemption, #755)" 2 open.md "bash scripts/lead-merge.sh 5 -R o/r --tick-ids 1"
+t "lead-merge.sh --tick-ids 1, all checked -> allow" 0 ok.md "bash scripts/lead-merge.sh 5 -R o/r --tick-ids 1"
 t "tick-ids flag on another command does not unblock gh pr merge" 2 open.md "bash scripts/lead-merge.sh 5 --tick-ids 1; gh pr merge 5"
 t "id-format: an open id box blocks gh pr merge" 2 open-id.md "gh pr merge 5 --merge"
 t "id-format: all id boxes checked allows gh pr merge" 0 ok-id.md "gh pr merge 5 --merge"
@@ -103,7 +111,7 @@ t "review-stale: gh pr merge, review on an older sha -> block, names both shas" 
 t "review-stale: gh pr merge, no review marker -> block"            2 ok.md "gh pr merge 5 --merge" c-none.json head "no review marker"
 t "review-stale: gh pr merge, bare marker without a sha -> block"   2 ok.md "gh pr merge 5 --merge" c-bare.json head "no review marker"
 t "review-stale: gh pr merge without a number resolves the PR -> block" 2 ok.md "gh pr merge --merge" c-old.json head "$H0" "$H1"
-t "review-stale: head unreadable -> fail-open (like the body)"      0 ok.md "gh pr merge 5 --merge" c-old.json nohead
+t "review-stale: head unreadable -> block (fail-closed, #755)"       2 ok.md "gh pr merge 5 --merge" c-old.json nohead "BLOCKED by merge-read gate"
 t "review-stale: lead-merge.sh is left to the script's own check -> allow" 0 ok.md "bash scripts/lead-merge.sh 5" c-old.json
 # fenced examples (#202): the hook and lead-merge.sh read the same block as the engine
 t "fenced-example: example before a ticked real block -> allow"       0 fx-before-ok.md    "gh pr merge 5 --merge"

@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.48', cutFrom: 'd00946f' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.49', cutFrom: 'f78c8b0' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1429,7 +1429,8 @@ function reviewAttestNote(nonce, items, worktree) {
 // #753: the acceptance list as a frozen, versioned, published artifact. The plan stage publishes one issue comment per version
 // (marker line, one sentence, a fenced json block); only a new plan changes the list, and a new plan that removes or modifies a
 // box owes a written reason for that box (`listChangeReasons`), refused by script otherwise. A previous box is unchanged when a
-// box of the new list has the same trimmed text, humanGate, command, expectedExit and type (each new box used once, any position);
+// box of the new list has the same id, trimmed text, humanGate, command, expectedExit and type (six fields, #755: a gate tick is carried
+// by id and text, so a box that moved is a changed box; each new box used once);
 // every other previous box is removed-or-modified (indistinguishable by a script) and is keyed by its id in the PREVIOUS published
 // list. String operations only, no regex, no module-level value.
 const FROZEN_LIST_SEE = 'see docs/consumer-reference.md (plan-not-conforming)'
@@ -1450,7 +1451,7 @@ function frozenListItem(item) {
 }
 function frozenListTuple(item) {
   const one = frozenListItem(item)
-  return JSON.stringify([one.text, one.humanGate, one.command ?? null, one.expectedExit ?? null, one.type ?? null])
+  return JSON.stringify([one.id, one.text, one.humanGate, one.command ?? null, one.expectedExit ?? null, one.type ?? null])
 }
 // The reasons of a plan, normalised: [{ id, reason, to? }] with a trimmed reason; a malformed entry is reported in `problems`.
 function frozenListReasonsOf(reasons) {
@@ -1503,10 +1504,11 @@ function frozenListIssues(previous, items, reasons) {
   return issues
 }
 // The published comment body of one version: marker line, one sentence, the fenced json block (one item per line).
-function renderFrozenList({ issue: issueNumber, version, items, reasons, diff }) {
+function renderFrozenList({ issue: issueNumber, version, items, reasons, diff, expectedBranchName: recordedBranch }) {
   const stored = frozenListReasonsOf(reasons).reasons.filter((entry) => diff.changed.some((c) => c.from === entry.id))
   const json = '{\n' + [
     `"version":${Number(version)}`,
+    ...(typeof recordedBranch === 'string' && recordedBranch !== '' ? [`"expectedBranchName":${JSON.stringify(recordedBranch)}`] : []),
     `"items":[\n${items.map((item) => JSON.stringify(frozenListItem(item))).join(',\n')}\n]`,
     `"reasons":${JSON.stringify(stored)}`,
     `"diff":${JSON.stringify(diff)}`,
@@ -1526,7 +1528,9 @@ function latestFrozenList(lines) {
     if (parsed && Number.isInteger(parsed.version) && parsed.version >= 1 && (best === null || parsed.version > best.version)) best = parsed
   }
   const valid = best !== null && Array.isArray(best.items) && best.items.length > 0 && best.items.every((item, index) => item && item.id === index + 1 && typeof item.text === 'string' && item.text.trim() !== '' && typeof item.humanGate === 'boolean')
-  return valid ? { list: { version: best.version, items: best.items.map(frozenListItem) }, unread: false } : { list: null, unread: true }
+  const list = valid ? { version: best.version, items: best.items.map(frozenListItem) } : null
+  if (list && typeof best.expectedBranchName === 'string' && best.expectedBranchName !== '') list.expectedBranchName = best.expectedBranchName
+  return list ? { list, unread: false } : { list: null, unread: true }
 }
 // The block Sam's plan-stage prompt carries when a list is already published ('' otherwise).
 function frozenListPromptBlock(previous) {
@@ -4187,10 +4191,11 @@ if (after('plan', entryStage)) {
   // latest one. Only this plan-stage exit writes it (never an amendment, a resume or the dev stage). Fail-open on a write failure.
   if (samAcceptanceItems && !simulate && !dryRun && !probeOnly) {
     const version = frozenPrevious ? frozenPrevious.version + 1 : 1
-    const unchanged = frozenPrevious && JSON.stringify(frozenPrevious.items.map(frozenListItem)) === JSON.stringify(samAcceptanceItems.map(frozenListItem))
+    // #755: the list also records the branch a forced-branch PR is linked by; a list published without it is republished with it
+    const unchanged = frozenPrevious && frozenPrevious.expectedBranchName === expectedBranchName && JSON.stringify(frozenPrevious.items.map(frozenListItem)) === JSON.stringify(samAcceptanceItems.map(frozenListItem))
     if (!unchanged) {
       const diff = diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons)
-      const body = renderFrozenList({ issue, version, items: samAcceptanceItems, reasons: sam.listChangeReasons, diff })
+      const body = renderFrozenList({ issue, version, items: samAcceptanceItems, reasons: sam.listChangeReasons, diff, expectedBranchName })
       const written = await prWrite('issue-comment', `frozen-list-v${version}`, 0, ['--number', issue, '--marker', frozenListMarker(issue, version), '--body-b64', base64Utf8(body)])
       if (!written || written.result === 'failed') {
         trace.push('frozen-list-unpublished')
@@ -5813,7 +5818,7 @@ if (after('review', entryStage)) {
       `4. git reset --soft "$MB", then create 2-3 Conventional-Commits commits (per the project specifics, if any) splitting the work LOGICALLY — never one commit per review round.\n` +
       `5. Tree-identity proof (mandatory): \`git diff "$OLD" HEAD --stat\` must print NOTHING. If it prints anything: \`git reset --hard "$OLD"\`, push nothing, report squashed:false with the diff.\n` +
       `6. git push --force-with-lease origin "${headReferenceName}".\n` +
-      `7. Post ONE comment on PR #${pr}, prefixed with \`${reviewVerdictMarker}\` as its own first line, replacing \`<HEAD_SHA>\` with the NEW head (\`git rev-parse HEAD\` after the push, full 40-hex): it re-attests the review onto the squashed head. State the old and new head SHAs and that \`git diff <old> <new>\` is empty (the LGTM still holds).\n` +
+      `7. Post ONE comment on PR #${pr}, prefixed with \`${reviewVerdictMarker}\` as its own first line, replacing \`<HEAD_SHA>\` with the NEW head (\`git rev-parse HEAD\` after the push, full 40-hex): it re-attests the review onto the squashed head. State the old and new head SHAs and that \`git diff <old> <new>\` is empty (the LGTM still holds). Start the comment body, right after the marker line, with the line \`✅ **Ready to merge** (re-attested on the squashed head)\` (the merge gate reads the verdict from that line).\n` +
       `Never use bare --force. Never push to ${baseBranch}/main. Never merge this PR yourself — merging is an external gesture handled outside the pipeline. Never throw — the handoff must complete either way.`,
       { agentType: 'Nick', label: `nick-squash-${issue}-${pr}`, model: 'sonnet' },
       round,

@@ -103,10 +103,59 @@ at the second occurrence of such an edit.
 
 ### Enforcement
 - **Morgan is the primary gate** (above) — no LGTM with an open or unproven box.
-- A `PreToolUse` hook (`.claude/hooks/block-merge-unchecked.sh`) refuses `gh pr merge` as long as
-  the body's acceptance block contains a `- [ ]`. **Known limitation** (like the `pre-push` hook) :
-  it only intercepts `gh` merges inside a hooked session — a merge via the GitHub UI is not
-  caught, so Morgan's gate remains the real control.
+- A `PreToolUse` hook (`hooks/block-merge-unchecked.sh`) refuses `gh pr merge`, a `gh api` PUT on
+  `pulls/<N>/merge` and `scripts/lead-merge.sh <N>` as long as the body's acceptance block contains a
+  `- [ ]` (an unlinked pull request) and sends a linked pull request through `scripts/lead-merge.sh`
+  only (see Merge preconditions). No tick-flag exemption: `--tick-from-review` and `--tick-ids` go
+  through the same checks as any merge. It reads over REST only and is fail-closed: a body, a comments
+  list or a pull request it cannot read refuses the merge. **Known limitation** : see the limit of the
+  merge hook below; Morgan's gate remains the real control.
+
+### Merge preconditions
+> Enforced by `scripts/lead-merge.sh` (`scripts/lib/list-gates.sh`, `scripts/lib/list-check.cjs`) and
+> by the merge hook; the refusals are listed in `docs/consumer-reference.md` (merge list refusals).
+
+- **Verdict, not ticks (P-10).** Every merge needs the latest sha-bearing review marker to read LGTM
+  on the head, read by script from the first non-blank line after the marker (`LGTM`, or the squash
+  note's `Ready to merge`). A later `REQUIRED_CHANGES` or `REGRESSION_DETECTED` refuses, whatever the
+  ticks of the body say. The review-freshness check of the head (P-11: the script's own base merge and
+  bump commits do not count as a head change) stays as delivered.
+- **The latest list wins (P-12).** A pull request linked to an issue needs that issue's frozen
+  acceptance list: published, the highest version unique, never edited after its publication
+  (`updated_at` equal to `created_at`), not newer than the last LGTM, and conforming to the plan check
+  (the engine's own refusals, run by script: command, expected exit, type, no hidden exit code, no
+  placeholder; the engine's fixture box, last and command-less, is exempt by its text). A human-gate
+  box counts as ticked only when the body shows it checked with the same id and text as the list.
+  Limit written: an agent diverted by an injected comment is outside the guarantee (the published list
+  comment is not authenticated).
+- **Link rule (P-20).** A pull request is linked to issue N when its head branch is exactly
+  `<branchPrefix>issue-N`, or when the latest frozen list of an issue it names (`Closes #M`, header of
+  the body) records that head branch (`expectedBranchName`, for a forced branch). A body block alone
+  never links; `issue-75` is never issue 755. A list published before this field existed records no
+  branch: a forced branch is then unlinked. An unlinked pull request merges as before.
+- **Exception lines (P-26).** An `exception:` line dispenses nothing in the list check: a linked pull
+  request still needs its list.
+- **The merge hook (P-27).** In a session with the plugin loaded, a linked pull request is merged by
+  `scripts/lead-merge.sh` only: a direct `gh pr merge` or `gh api` PUT on `pulls/<N>/merge` is
+  refused, and a hook that cannot read whether the pull request is linked refuses. Limit written: a
+  repository without the plugin, a merge from the web or a command typed by a person keeps working;
+  the hook sees a session that has the plugin loaded only.
+  The hook reads the command as shell words and checks every merge it finds (chained, `-R` anywhere, the number after a flag).
+  A PR number, repository or method that is not a literal word, and a GraphQL merge, are refused.
+  A direct merge after `cd`, `pushd` or `git -C` with no `-R` is refused (the hook cannot tell which repository it targets).
+  Limit written: the script path after a `cd` is not checked against the directory it moved to; a deliberate bypass is a written limit (anti-cheat epic), not a #755 fix.
+  Limit written: wrappers are not parsed (`bash -c`, `eval`, `env`, `xargs`, a script that calls `gh`).
+  A merge hidden in a wrapper is outside the guarantee, like a repository without the plugin or a command typed by a person.
+  Limit written: a `GH_REPO=o/r` prefix, `command gh` or `exec gh`, and a shell alias or variable standing for `gh` (`$G`) are not resolved to a repository or a merge.
+  Limit written: a `gh api` URL names its repository, but the hook reads the repository from the working directory; the two can differ.
+  Limit written: a fake `scripts/lead-merge.sh` (another file with that name) is taken for the script path; the hook does not check which file runs.
+  Limit written: the branch prefix that links a pull request is read from the working directory's config, so a command run from another directory can read another prefix.
+  Limit written: tools other than Bash (a file write, an MCP call) are not seen by the hook; follow-up #774.
+  Limit written: `sudo` and `nohup` are wrappers like `env` and `xargs`: `sudo gh pr merge 5` and `nohup gh pr merge 5` are not parsed.
+  Limit written: `-X=PUT` (an equals sign after the short flag) is not a method flag of `gh`; the hook reads it as no method, so it passes as a read.
+  Limit written: a query string on the merge path (`pulls/5/merge?x=y`) is not read as the merge path; the hook sees no merge there.
+  Limit written: the hook has a timeout (30 s, `hooks/plugin-hooks.json`); a hook that runs past it is not a refusal, so a merge whose reads take longer than that is outside the guarantee.
+  The verdict line: `Ready to merge` counts only as the start of the first line (`Not ready to merge` reads as unknown).
 
 ## Autonomy in unsupervised sessions (hard rule)
 
