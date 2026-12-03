@@ -5,19 +5,21 @@
 #                                      and die(), acceptance_extract_block and review_verdict_state from the libs.
 #     1. verdict (every PR): the latest sha-bearing review marker must read LGTM (scripts/lib/review-check.sh review_verdict_state);
 #        the tick state of the body never enters.
-#     2. link (P-20, scripts/lib/list-check.cjs link): the head branch is `<branchPrefix>issue-<N>`, or a candidate `Closes #M` issue
-#        whose latest frozen list records this head branch. Unlinked: nothing more, the PR merges as before.
+#     2. link (P-20, scripts/lib/list-check.cjs link): the head branch is `<branchPrefix>issue-<N>`, or a candidate issue M (a closing,
+#        `Refs #M` or `see #M` reference of the body header) whose latest frozen list records this head branch. A candidate number that
+#        does not exist (HTTP 404) is skipped; any other read error refuses. Unlinked: nothing more, the PR merges as before.
 #     3. linked: the list of the issue must be published, the highest version unique, unedited, not newer than the last LGTM,
 #        conforming (the engine's plan-check refusals, run by list-check.cjs), and every human-gate box ticked in the body with the
 #        id and text of the list. An `exception:` line changes none of this (P-26). Any read error refuses (fail-closed).
+# It sets the global LM_ISSUE (the linked issue, '' when unlinked). The configuration is read from origin/$LM_DEFAULT (#756).
 # All reads are REST (`gh api`), never `gh pr view`/GraphQL. Each refusal prints one `FAIL: list-check:` line.
 
 lm_list_fail() { echo "lead-merge: FAIL: list-check: $1; see docs/consumer-reference.md (merge-list refusals)" >&2; }
 lm_list_refuse() { lm_list_fail "$1"; die "PR #$PR refused by the list check; nothing bumped, nothing merged"; }
 
-# lm_config_value <python expression over the dict cfg, printing a value>: the origin/main copy of the config (never the PR's own copy)
+# lm_config_value <python expression over the dict cfg, printing a value>: the default branch's copy of the config (never the PR's own copy)
 lm_config_value() {
-  git show origin/main:.claude/pipeline.config.json 2>/dev/null | python3 -c '
+  git show "origin/$LM_DEFAULT:.claude/pipeline.config.json" 2>/dev/null | python3 -c '
 import json, sys
 try:
     cfg = json.load(sys.stdin)
@@ -30,6 +32,7 @@ if not isinstance(cfg, dict):
 
 lm_gate_list() {
   local tmp="$1" body="$2" lc="$SCRIPT_DIR/lib/list-check.cjs" state verdict lgtm_at prefix head_ref cands m out rc issue refusals r2
+  export LM_ISSUE=""
   command -v node >/dev/null 2>&1 || lm_list_refuse "node is missing, so the list check cannot run"
   [ -f "$lc" ] || lm_list_refuse "$lc is missing"
   state="$(review_verdict_state "$PR" < "$tmp/comments.json")" || lm_list_refuse "the comments of PR #$PR cannot be parsed"
@@ -42,16 +45,21 @@ lm_gate_list() {
   [ -n "$head_ref" ] || lm_list_refuse "the head branch of PR #$PR is empty"
   out="$(node "$lc" link "$head_ref" "$prefix")" || lm_list_refuse "the link of PR #$PR to an issue cannot be decided (list-check failed)"
   if [ "$out" = unlinked ]; then
-    cands="$(printf '%s\n' "$body" | node "$lc" refs)" || lm_list_refuse "the closing references of PR #$PR cannot be read"
+    cands="$(printf '%s\n' "$body" | node "$lc" refs)" || lm_list_refuse "the issue references of PR #$PR cannot be read"
     set -- "$head_ref" "$prefix"
     for m in $cands; do
-      gh api "repos/$REPO/issues/$m/comments" --paginate > "$tmp/issue-$m.json" || lm_list_refuse "the comments of candidate issue #$m cannot be read, so the link of PR #$PR cannot be decided"
-      set -- "$@" "$m:$tmp/issue-$m.json"
+      if gh api "repos/$REPO/issues/$m/comments" --paginate > "$tmp/issue-$m.json" 2> "$tmp/issue-$m.err"; then
+        set -- "$@" "$m:$tmp/issue-$m.json"
+      elif ! grep -qF '(HTTP 404)' "$tmp/issue-$m.err"; then
+        cat "$tmp/issue-$m.err" >&2
+        lm_list_refuse "the comments of candidate issue #$m cannot be read, so the link of PR #$PR cannot be decided"
+      fi
     done
     out="$(node "$lc" link "$@")" || lm_list_refuse "the link of PR #$PR to an issue cannot be decided (list-check failed)"
   fi
   [ "$out" != unlinked ] || return 0
   issue="${out#linked }"
+  LM_ISSUE="$issue"
   if [ ! -f "$tmp/issue-$issue.json" ]; then
     gh api "repos/$REPO/issues/$issue/comments" --paginate > "$tmp/issue-$issue.json" || lm_list_refuse "the comments of issue #$issue cannot be read (a linked PR needs its frozen list)"
   fi

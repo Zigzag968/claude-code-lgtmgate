@@ -251,10 +251,6 @@
       "line": "PROBE name=pr-state exit=0 sha=65a6205c350910cdc5c170464e364a4bba11df45951a1f03b9c92d7f8935d012 cmd=56af450697f7f5e1c1f52db23e7cc417683c33d6e1e5b17398a8ccc2167385f8 json={\"now\":\"2026-11-20T17:06:40Z\",\"headRefName\":\"feat/issue-624\",\"headRefOid\":\"348bd43fd3dd5a8d637ba77048002a9e89425687\",\"bodyDigest\":\"ed6039ae3ac1\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-11-20T16:56:59Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{\"Analyze (actions)\":\"green\",\"Analyze (javascript-typescript)\":\"green\",\"Analyze (python)\":\"green\",\"CodeQL\":\"green\",\"guards\":\"green\",\"smoke-install\":\"green\"},\"reviewCommentIds\":[\"IC_kwDOUzMNuc8AAAABo_QR8w\"],\"openIssues\":null,\"openIssuesTruncated\":false,\"files\":[\"README.md\",\"templates/test-deliver-pipeline.js\",\"workflows/deliver-pipeline.js\"],\"acceptanceOpen\":5,\"reviewKeys\":[\"08e7069911b706e7\",\"1fd266e03c10ed80\",\"22b04cb50ea916be\",\"6bf03726e7cffc9e\",\"d8f57dc4fd316032\"]}",
       "verify": "VERIFY ok linesha=997e608ab662442231cb59946f9b7dd341926290d60b23f2503c70774a7a8112"
     },
-    "probe-624-pr-write-acceptance-tick-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a0b04e5d0d1076286e39f0e26acdf3881b38ca7416d035f3add24ef59190ebe2 cmd=4870a390d034691cc8f4e7e6da76d07d47260d564c0b0bd7933b17b294a7b865 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
-      "verify": "VERIFY ok linesha=d6ce8da2bc133cbd0ebd4613c97fbe5089265ae126218f6d4480e4b315250376"
-    },
     "probe-624-lines-plugin-version-r0": {
       "line": "PROBE name=lines exit=0 sha=4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
@@ -307,8 +303,6 @@
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "probe:pr-write:haiku",
-      "acceptance-ticked:round=0,n=5",
-      "probe:pr-write:haiku",
       "probe:pr-state:haiku",
       "probe:pr-write:haiku"
     ],
@@ -338,7 +332,6 @@
       "probe-624-pr-state-window-start-r0",
       "morgan-pr-624-693-r0",
       "probe-624-pr-state-window-end-r0",
-      "probe-624-pr-write-acceptance-tick-r0",
       "probe-624-pr-write-decision-log-r0",
       "probe-624-pr-state-merge-r0",
       "probe-624-pr-write-run-state-ready-r0"

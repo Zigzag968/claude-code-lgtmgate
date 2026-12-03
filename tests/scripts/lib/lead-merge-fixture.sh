@@ -27,6 +27,10 @@ case "$1 $2" in
     esac ;;
   "pr update-branch") echo "fake gh: update-branch must not be called" >&2; exit 98 ;;
   "pr checks")
+    if [ -f "$FAKE_LOG.append" ]; then # a line a person adds to the block while CI runs (#756), once
+      awk -v line="$(cat "$FAKE_LOG.append")" '$0 == "<!-- acceptance:end -->" { print line } { print }' "$FAKE_BODY" > "$FAKE_BODY.tmp" \
+        && mv "$FAKE_BODY.tmp" "$FAKE_BODY" && rm -f "$FAKE_LOG.append"
+    fi
     case "$*" in
       *--json*) # no-required-checks mode (#156): the head's checks as JSON; FAKE_PENDING polls report a pending check first
         pend="$(cat "$FAKE_LOG.pending" 2>/dev/null || echo "${FAKE_PENDING:-0}")"
@@ -66,9 +70,10 @@ case "$1 $2" in
       *) echo '[]' ;;
     esac ;;
   "api repos/"*"/pulls?state=all"*) echo "${FAKE_PR_STATE:-MERGED}" ;; # post-merge cleanup lookup (#168): the PR state word of the branch
-  "api repos/o/r/commits/"*) echo "${FAKE_HEAD_DATE:-2025-12-31T00:00:00Z}" ;; # --tick-from-review head date (#9)
+  "api repos/o/r") echo "${FAKE_DEFAULT:-main}" ;; # the default branch of the repository (#756)
   "api repos/o/r/pulls/7")
     case "$*" in
+      *base.ref*) echo "${FAKE_BASE:-main}" ;; # the base branch of the pull request (#756)
       *head.ref*) echo "${FAKE_BRANCH:-feat/x}" ;; # the head branch (#755 list gate)
       *head.sha*) echo "${FAKE_HEAD_SHA:-$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")}" ;; # the real remote head; FAKE_HEAD_SHA = a lagging REST read (#157)
       *merged_at*) [ "${FAKE_MERGED:-true}" = true ] && echo "2026-10-01T00:00:00Z" || echo null ;;
@@ -78,15 +83,23 @@ case "$1 $2" in
     inum="$(printf '%s' "${2##*/}" | sed -E 's/^0+([0-9])/\1/')" # the real API serves issue 30 for /issues/030
     [ -e "$FAKE_ISSUES/$inum.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; } # <n>.fail: the REST read of issue <n> errors (#174)
     case "$*" in
-      *comments*) # --tick-from-review (#9); #755: an issue with its own file $FAKE_ISSUES/<n>.comments (its frozen list), else the same comments
+      *comments*) # the review verdicts (#157); #755: an issue with its own file $FAKE_ISSUES/<n>.comments (its frozen list), else the same comments
         cnum="$(printf '%s' "$2" | sed -E 's#^repos/o/r/issues/0*([0-9]+)/.*#\1#')"
+        if [ -e "$FAKE_ISSUES/$cnum.404" ]; then # <n>.404: no issue <n> (the observed answer: body on stdout, status on stderr)
+          echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/issues/comments#list-issue-comments","status":"404"}'
+          echo "gh: Not Found (HTTP 404)" >&2; exit 1
+        fi
+        [ -e "$FAKE_ISSUES/$cnum.comments.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; } # <n>.comments.fail: the comments read of <n> errors
         if [ -f "$FAKE_ISSUES/$cnum.comments" ]; then cat "$FAKE_ISSUES/$cnum.comments"; else cat "$FAKE_COMMENTS" 2>/dev/null || echo '[]'; fi ;;
       *labels*) n="$inum"; cat "$FAKE_ISSUES/$n.labels" 2>/dev/null || echo "closed" ;; # declared-exception lookup (#122)
       *) n="$inum"; cat "$FAKE_ISSUES/$n" 2>/dev/null || echo open ;;
     esac ;;
   "api -X") case "$*" in
-      *"PATCH repos/o/r/pulls/7"*) # --tick-from-review (#9): record the PATCH, update the served body
+      *"PATCH repos/o/r/pulls/7"*) # the proof replay (#756): record the PATCH, update the served body
         all="$*"; f="${all##*body=@}"; cp "$f" "$FAKE_BODY" && cp "$f" "$FAKE_LOG.patch" ;;
+      *"POST repos/o/r/issues/7/comments"*) # the replay comment (#756): every posted body is kept
+        all="$*"; f="${all##*body=@}"; cat "$f" >> "$FAKE_LOG.comment"
+        [ -z "${FAKE_BASE_MOVES:-}" ] || git --git-dir="$FAKE_REMOTE" update-ref refs/heads/main "$FAKE_BASE_MOVES" ;; # a merge lands on the base during the replay
       *"issues/"*) ;; *) echo "fake gh: unexpected: $*" >&2; exit 99 ;; esac ;;
   *) echo "fake gh: unexpected: $*" >&2; exit 99 ;;
 esac
@@ -129,11 +142,13 @@ head_of() { git --git-dir="$1/origin.git" rev-parse "${LM_BRANCH:-feat/x}"; }
 run() { # <dir> <body-file> [checks-rc]; serves a review on the CURRENT head unless $d/comments.keep pins the fixture (#157)
   local d="$1"
   [ -e "$d/comments.keep" ] || review_at "$d" "$(head_of "$d")"
-  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.noreq" "$d/log.pending"; mkdir -p "$d/issues"
+  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.comment" "$d/log.noreq" "$d/log.pending"; mkdir -p "$d/issues"
+  cp "$2" "$d/body.md" # the served body is a copy: a PATCH rewrites it, never the case's own file
   [ -n "${FAKE_STALE:-}" ] && echo "$FAKE_STALE" > "$d/log.stale"
   printf '#!/bin/sh\necho "$1" >> "%s/pushes"\n' "$d" > "$d/origin.git/hooks/update"; chmod +x "$d/origin.git/hooks/update"
-  ( cd "${RUN_CWD:-$d/work}" && PATH="$BASE/bin:$PATH" FAKE_LOG="$d/log" FAKE_BODY="$2" FAKE_BRANCH="${LM_BRANCH:-feat/x}" \
-      FAKE_REMOTE="$d/origin.git" FAKE_CHECKS_RC="${3:-0}" FAKE_ISSUES="$d/issues" FAKE_COMMENTS="$d/comments.json" LEAD_MERGE_POLL_SLEEP=0 bash "$SCRIPT" 7 -R o/r $RUN_FLAGS ) > "$d/out" 2>&1
+  # env -u SANDBOX_RUNTIME (#756): the fixture runs the replay even when the suite itself runs inside a harness sandbox
+  ( cd "${RUN_CWD:-$d/work}" && PATH="$BASE/bin:$PATH" FAKE_LOG="$d/log" FAKE_BODY="$d/body.md" FAKE_BRANCH="${LM_BRANCH:-feat/x}" \
+      FAKE_REMOTE="$d/origin.git" FAKE_CHECKS_RC="${3:-0}" FAKE_ISSUES="$d/issues" FAKE_COMMENTS="$d/comments.json" LEAD_MERGE_POLL_SLEEP=0 env -u SANDBOX_RUNTIME ${RUN_ENV:-} bash "$SCRIPT" 7 -R o/r $RUN_FLAGS ) > "$d/out" 2>&1
 }
 # push a commit to origin/main from a second clone: main_commit <dir> <bump 0|1> <file> <content>
 main_commit() {

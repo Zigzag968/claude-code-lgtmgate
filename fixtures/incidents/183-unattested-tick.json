@@ -1,6 +1,6 @@
 {
   "name": "183-unattested-tick",
-  "note": "Synthetic shape built from issue 183 review (no raw run data). Morgan returns LGTM with its only box proven; the engine ticks by id through the pr-write probe and the probe line comes back without an attestation (VERIFY fail reason=no-attestation), so the write cannot be trusted. The run must park as verified-untickable and say why: the reason is the probe's own failure, not a refused edit. logsInclude is the engine's line naming it.",
+  "note": "Synthetic shape built from issue 183 review (no raw run data). Morgan returns LGTM with its only box proven. The capture holds a tick write whose probe line came back without an attestation; since issue 756 the engine writes no tick (the merge script replays and ticks), so the LGTM is ready and no tick call is made. The probes after the former stop (probe-123-pr-state-merge-r0, probe-123-pr-write-run-state-ready-r0) were added after capture as unusable answers (fail-open).",
   "args": {
     "pluginRoot": "/plugin",
     "issue": 123,
@@ -102,10 +102,6 @@
       "line": "PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=f376e3fdb86b7d91e48693d506c2c881a7bb80543454bc86e5ab42208bf8a06a json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=f376e3fdb86b7d91e48693d506c2c881a7bb80543454bc86e5ab42208bf8a06a json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}"
     },
-    "probe-123-pr-write-acceptance-tick-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=d272e034505a9eea2bb36b11779eeb1fd77847a079c71cd583a11197d3a3eb42 cmd=97230b0d0f458e25369bf5369caea08e803b395801d77cee9d5c803658f97237 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":\"\",\"bytes\":null}",
-      "verify": "VERIFY fail reason=no-attestation"
-    },
     "probe-123-pr-write-run-state-plan-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=47e49955d459148192ecd05674f27b0dc7c23df7524eb4dfa7cef45b3af397e3 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=47e49955d459148192ecd05674f27b0dc7c23df7524eb4dfa7cef45b3af397e3 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
@@ -118,10 +114,6 @@
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=0ad444dc5d0c00633a0c25fc04d76e0d66799d2c6f8c22699f407e3db24c4f3a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=0ad444dc5d0c00633a0c25fc04d76e0d66799d2c6f8c22699f407e3db24c4f3a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
-    "probe-123-pr-write-run-state-verified-untickable-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=d1e8865e7ac03c7260b802d36da17909bbd54a16e3ccaa8aa0941a6c05776d4d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=d1e8865e7ac03c7260b802d36da17909bbd54a16e3ccaa8aa0941a6c05776d4d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
-    },
     "probe-123-lines-frozen-list-r0": {
       "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[]}",
       "verify": "VERIFY ok linesha=e11f5e18672e4e11877a34ffab9c726e6471ca9cd9875c85983ba5b4225f282d"
@@ -129,13 +121,20 @@
     "probe-123-pr-write-frozen-list-v1-r0": {
       "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=24391a977765d06bcbba1379df639b94aeb217ab9c8cf1dce13f949bb5e8c014 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
       "verify": "VERIFY ok linesha=cfc29e82bbe3c1dc2116a1e711f9992eaa411d0310c21f6cb1704ebdc025a8d3"
+    },
+    "probe-123-pr-state-merge-r0": {
+      "line": "_",
+      "verify": "_"
+    },
+    "probe-123-pr-write-run-state-ready-r0": {
+      "line": "_",
+      "verify": "_"
     }
   },
   "expect": {
-    "status": "verified-untickable",
-    "logsInclude": [
-      "pr-write body-splice (acceptance-tick, round 0): probe failed (no-attestation)",
-      "was refused (no-attestation)"
+    "status": "ready",
+    "callLabelsAbsent": [
+      "probe-123-pr-write-acceptance-tick"
     ]
   }
 }

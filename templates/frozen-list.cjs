@@ -34,7 +34,7 @@ function fencedJson(body) {
 
 
 // The latest published list among full comment objects ({ body, id?, created_at?, updated_at? }) of the issue: { version, items,
-// expectedBranchName?, id, created_at, updated_at, duplicate } or null; `duplicate` is true when two comments carry the highest version.
+// expectedBranchName?, reasons?, diff?, id, created_at, updated_at, duplicate } or null; `duplicate` is true when two comments carry the highest version.
 function pickLatest(comments, issue) {
   const prefix = `<!-- pipeline-frozen-list:issue-${issue} v=`
   let best = null
@@ -49,6 +49,8 @@ function pickLatest(comments, issue) {
     if (best === null || version > best.version) {
       best = { version, items: parsed.items, id: comment.id ?? null, 'created_at': comment.created_at ?? null, 'updated_at': comment.updated_at ?? null, duplicate: false }
       if (typeof parsed.expectedBranchName === 'string') best.expectedBranchName = parsed.expectedBranchName
+      if (parsed.reasons !== undefined) best.reasons = parsed.reasons
+      if (parsed.diff !== undefined) best.diff = parsed.diff
     }
   }
   return best

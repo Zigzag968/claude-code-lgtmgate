@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cases 14 to 24: exceptions, tick, freshness, prerelease, R2 waivers and visibility sections (sourced by tests/scripts/test-lead-merge.sh, never executed).
+# cases 14 to 24: exceptions, fenced readers, freshness, prerelease, R2 waivers and visibility sections (sourced by tests/scripts/test-lead-merge.sh, never executed).
 # 14. declared exceptions (#122): exception: <what> — <why> — #N
 exc_body() { printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n%s\n<!-- acceptance:end -->\n' "$1" > "$2"; }
 exc_run() { # <name> <exception-line> <issue-file-content|""> <debt-marker|""> -> sets D, rc
@@ -27,107 +27,7 @@ exc_run exc-nolabel "$EXC" "open bug,other" 9; exc_refused "issue without tech-d
 exc_run exc-nomarker "$EXC" "open tech-debt" ""; exc_refused "no DEBT(#N) in the diff" "DEBT(#9)"
 exc_run exc-wrongn "$EXC" "open tech-debt" 5; exc_refused "DEBT marker with another N" "DEBT(#9)"
 
-# 15. --tick-from-review (#9)
-MK='<!-- pipeline-review-round pr=7 sha=@HEAD@ -->' # @HEAD@ = the head sha at fixture time (mkc)
-mkc() { # <dir> <review-file> [push-note] -> $D/comments.json (review, then optional Nick push-note); pinned: run() keeps it
-  : > "$1/comments.keep"
-  python3 - "$1/comments.json" "$2" "${3:-}" "$(head_of "$1")" <<'PY'
-import json, sys
-c = [{"id": 1, "created_at": "2026-01-01T00:00:00Z", "body": open(sys.argv[2]).read().replace("@HEAD@", sys.argv[4])}]
-if sys.argv[3]:
-    c.append({"id": 2, "created_at": "2026-01-02T00:00:00Z", "body": "<!-- pipeline-review-round pr=7 -->\n" + sys.argv[3]})
-with open(sys.argv[1], "w") as f:  # concatenated pages, like gh --paginate
-    json.dump(c[:1], f)
-    if c[1:]:
-        json.dump(c[1:], f)
-PY
-}
-tick_body() { printf 'Closes #1\n## Acceptance checklist\n<!-- acceptance:start -->\n%s\n<!-- acceptance:end -->\n' "$1" > "$2"; }
-# tick_run: per-run copy of the body, the fake PATCH rewrites it
-tick_run() { cp "$2" "$1/body.md"; RUN_FLAGS="${RUN_FLAGS_OVERRIDE---tick-from-review}" run "$1" "$1/body.md"; }
-B1='- [ ] `bash t.sh` exits 0'; B2='- [ ] grep -c foo f.txt prints 1'
-printf '%s\n%s\n%s\n' "$MK" 'LGTM' \
-  '- [ ] **`bash t.sh` exits 0** — verified, tick pending (permissions): `bash t.sh` -> exit 0, `PASS 5/5`' > "$BASE/rv1.md"
-
-# 15a. proven box ticked, then the normal merge sequence
-D="$(setup tk-ok)"; tick_body "$B1" "$BASE/tk1.md"; mkc "$D" "$BASE/rv1.md"; tick_run "$D" "$BASE/tk1.md"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && ok "tick-from-review: proven box ticked, merge proceeds" || bad "tick ok (rc=$rc): $(tail -3 "$D/out")"
-grep -qF -- '- [x] `bash t.sh` exits 0 — ticked by lead-merge from Morgan'"'"'s review' "$D/log.patch" 2>/dev/null \
-  && [ "$(grep -c 'pulls/7 -F body' "$D/log")" = 1 ] && ok "tick: REST PATCH pulls/7, line ticked with suffix" || bad "tick patch: $(cat "$D/log.patch" 2>/dev/null)"
-[ "$(grep -n 'PATCH repos/o/r/pulls/7' "$D/log" | cut -d: -f1)" -lt "$(grep -n 'pr merge' "$D/log" | cut -d: -f1)" ] && ok "tick happens before the merge" || bad "tick order"
-
-# 15a2. Morgan's template proof without backticks (`<command> -> <output>`) is accepted
-printf '%s\n%s\n%s\n' "$MK" 'LGTM' \
-  '- [ ] **`bash t.sh` exits 0** — verified, tick pending (permissions): bash t.sh -> exit 0, PASS 5/5' > "$BASE/rv1b.md"
-D="$(setup tk-arrow)"; tick_body "$B1" "$BASE/tk1b.md"; mkc "$D" "$BASE/rv1b.md"; tick_run "$D" "$BASE/tk1b.md"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && ok "tick-from-review: arrow-form proof accepted" || bad "tick arrow (rc=$rc): $(tail -3 "$D/out")"
-
-# 15b. box without proof stays open, merge refused; proven one is ticked
-tick_body "$B1
-$B2" "$BASE/tk2.md"; D="$(setup tk-noproof)"; mkc "$D" "$BASE/rv1.md"; tick_run "$D" "$BASE/tk2.md"; rc=$?
-[ "$rc" -ne 0 ] && ! grep -qE 'pr merge|pr checks' "$D/log" && [ ! -s "$D/pushes" ] && grep -qF -- '- [ ] grep -c foo f.txt prints 1' "$D/log.patch" \
-  && grep -qF -- '- [x] `bash t.sh` exits 0' "$D/log.patch" && ok "box without proof stays open: refused, no push/merge" || bad "noproof (rc=$rc): $(tail -3 "$D/out")"
-
-# 15c. [human-gate] is never ticked even if Morgan lists it as proven
-HG='- [ ] [human-gate] Alex confirms the UI'
-tick_body "$HG" "$BASE/tk3.md"; printf '%s\n%s\n%s\n' "$MK" 'LGTM' '- [ ] **[human-gate] Alex confirms the UI** — verified, tick pending (permissions): `look` -> ok' > "$BASE/rv3.md"
-D="$(setup tk-hg)"; mkc "$D" "$BASE/rv3.md"; tick_run "$D" "$BASE/tk3.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -q 'pr merge' "$D/log" && ok "human-gate box never ticked: no PATCH, refused" || bad "human-gate (rc=$rc)"
-
-# 15d. no review comment -> refused (also when only a one-line push-note exists)
-D="$(setup tk-none)"; echo '[]' > "$D/comments.json"; : > "$D/comments.keep"; tick_run "$D" "$BASE/tk1.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -qE 'pr merge|pr checks' "$D/log" && grep -q 'FAIL: review-stale' "$D/out" && ok "no review comment: refused" || bad "no review (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup tk-note)"; printf '%s\n%s\n' "$MK" 'LGTM' > "$BASE/note.md"; mkc "$D" "$BASE/note.md"; tick_run "$D" "$BASE/tk1.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ok "one-line marker comment is not a verdict: refused" || bad "push-note only (rc=$rc)"
-
-# 15e. without the flag nothing is ticked
-D="$(setup tk-noflag)"; mkc "$D" "$BASE/rv1.md"; RUN_FLAGS_OVERRIDE="" tick_run "$D" "$BASE/tk1.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -q 'comments' "$D/log" && ! grep -qE 'pr merge|pr checks' "$D/log" && ok "no flag: nothing ticked, refused as before" || bad "noflag (rc=$rc)"
-
-# 15f. stale proofs (#9): a marker comment after the verdict, or a head commit newer than the verdict
-D="$(setup tk-stale-note)"; mkc "$D" "$BASE/rv1.md" "push-note: nothing new"; tick_run "$D" "$BASE/tk1.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -qE 'pr merge|pr checks' "$D/log" \
-  && grep -qF "FAIL: tick-from-review: a push followed Morgan's verdict; re-review first" "$D/out" && ok "push-note after the verdict: refused, nothing ticked" || bad "stale note (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup tk-stale-date)"; mkc "$D" "$BASE/rv1.md"; FAKE_HEAD_DATE="2026-01-03T00:00:00Z" tick_run "$D" "$BASE/tk1.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -qE 'pr merge|pr checks' "$D/log" \
-  && grep -qF "FAIL: tick-from-review: a push followed Morgan's verdict; re-review first" "$D/out" && ok "head commit newer than the verdict: refused, nothing ticked" || bad "stale date (rc=$rc): $(tail -3 "$D/out")"
-
-# 15g. prose path on an id-format body (the review quotes the box with its id comment, as agents/morgan.md says)
-I1='- [ ] <!-- ac:1 --> `bash t.sh` exits 0'; I2='- [ ] <!-- ac:2 --> grep -c foo f.txt prints 1'; IG='- [ ] <!-- ac:3 --> [human-gate] Alex confirms the UI'
-printf '%s\n%s\n%s\n' "$MK" 'LGTM' \
-  '- [ ] **<!-- ac:1 --> `bash t.sh` exits 0** — verified, tick pending (permissions): `bash t.sh` -> exit 0, `PASS 5/5`' > "$BASE/rvi.md"
-tick_body "$I1" "$BASE/tki1.md"; D="$(setup tk-idprose)"; mkc "$D" "$BASE/rvi.md"; tick_run "$D" "$BASE/tki1.md"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF -- '- [x] <!-- ac:1 -->' "$D/log.patch" 2>/dev/null \
-  && ok "tick-from-review: id-format box ticked from the prose line" || bad "id prose (rc=$rc): $(tail -3 "$D/out")"
-
-# 15h. --tick-ids: both boxes ticked by id, one PATCH, before the merge, no suffix
-tick_body "$I1
-$I2" "$BASE/tki2.md"; D="$(setup tk-ids)"; mkc "$D" "$BASE/rv1.md"; RUN_FLAGS_OVERRIDE="--tick-ids 1,2" tick_run "$D" "$BASE/tki2.md"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF -- '- [x] <!-- ac:1 --> `bash t.sh` exits 0' "$D/log.patch" \
-  && grep -qF -- '- [x] <!-- ac:2 --> grep -c foo f.txt prints 1' "$D/log.patch" && ! grep -q 'ticked by lead-merge' "$D/log.patch" \
-  && [ "$(grep -c 'pulls/7 -F body' "$D/log")" = 1 ] && ok "tick-ids: both boxes ticked by id, one PATCH, no suffix" || bad "tick-ids (rc=$rc): $(tail -3 "$D/out")"
-[ "$(grep -n 'PATCH repos/o/r/pulls/7' "$D/log" | cut -d: -f1)" -lt "$(grep -n 'pr merge' "$D/log" | cut -d: -f1)" ] && ok "tick-ids happens before the merge" || bad "tick-ids order"
-
-# 15i. --tick-ids 2 leaves box 1 open: the gate still refuses, no merge
-D="$(setup tk-ids-left)"; mkc "$D" "$BASE/rv1.md"; RUN_FLAGS_OVERRIDE="--tick-ids 2" tick_run "$D" "$BASE/tki2.md"; rc=$?
-[ "$rc" -ne 0 ] && ! grep -qE 'pr merge|pr checks' "$D/log" && grep -qF -- '- [ ] <!-- ac:1 -->' "$D/log.patch" \
-  && ok "tick-ids 2: box 1 stays open, merge refused" || bad "ids left (rc=$rc): $(tail -3 "$D/out")"
-
-# 15j. unknown id: refused, no PATCH
-D="$(setup tk-ids-unknown)"; mkc "$D" "$BASE/rv1.md"; RUN_FLAGS_OVERRIDE="--tick-ids 9" tick_run "$D" "$BASE/tki2.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -qE 'pr merge|pr checks' "$D/log" && grep -q 'an id has no box' "$D/out" \
-  && ok "tick-ids 9: unknown id refused, no PATCH" || bad "ids unknown (rc=$rc): $(tail -3 "$D/out")"
-
-# 15k. [human-gate] id: refused, no PATCH
-tick_body "$IG" "$BASE/tki3.md"; D="$(setup tk-ids-hg)"; mkc "$D" "$BASE/rv1.md"; RUN_FLAGS_OVERRIDE="--tick-ids 3" tick_run "$D" "$BASE/tki3.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && ! grep -qE 'pr merge|pr checks' "$D/log" && grep -q 'human-gate' "$D/out" \
-  && ok "tick-ids on a human-gate box: refused, no PATCH" || bad "ids hg (rc=$rc): $(tail -3 "$D/out")"
-
-# 15l. both flags together: refused
-D="$(setup tk-both)"; mkc "$D" "$BASE/rv1.md"; RUN_FLAGS_OVERRIDE="--tick-ids 1 --tick-from-review" tick_run "$D" "$BASE/tki2.md"; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$D/log.patch" ] && grep -q 'exclusive' "$D/out" && ok "both tick flags: refused" || bad "both flags (rc=$rc): $(tail -3 "$D/out")"
-
-# 15m. fenced-reader (#203): the exception and tick readers take the block from acceptance_extract_block, so a fenced example
+# 15. fenced-reader (#203): the exception reader takes the block from acceptance_extract_block, so a fenced example
 # (markers, box or `exception:` line inside a ``` fence) is never read as the real thing
 FEX='```\n<!-- acceptance:start -->\n- [x] exception: x -- y -- #9\n<!-- acceptance:end -->\n```\n'
 D="$(setup fenced-reader-before)"; mkdir -p "$D/issues"
@@ -136,11 +36,6 @@ printf "Closes #1\n$FEX<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -
 D="$(setup fenced-reader-after)"; mkdir -p "$D/issues"
 printf "Closes #1\n<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -->\n$FEX" > "$BASE/fr-after.md"; run "$D" "$BASE/fr-after.md"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'pr merge' "$D/log" && ok "fenced-reader: exception example in a fence AFTER the real block is not read" || bad "fenced-reader after (rc=$rc): $(tail -3 "$D/out")"
-FBX='```\n<!-- acceptance:start -->\n'"$B1"'\n<!-- acceptance:end -->\n```\n'
-printf "Closes #1\n$FBX<!-- acceptance:start -->\n%s\n<!-- acceptance:end -->\n$FBX" "$B1" > "$BASE/fr-tick.md"
-D="$(setup fenced-reader-tick)"; mkc "$D" "$BASE/rv1.md"; tick_run "$D" "$BASE/fr-tick.md"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && [ "$(grep -c -- '^- \[x\]' "$D/log.patch")" = 1 ] && [ "$(grep -c -- '^- \[ \]' "$D/log.patch")" = 2 ] \
-  && ok "fenced-reader: tick-from-review ticks only the real box, the two fenced copies stay open" || bad "fenced-reader tick (rc=$rc): $(tail -3 "$D/out"); $(cat "$D/log.patch" 2>/dev/null)"
 
 # 16. consumer repo (#145): no plugin manifest in the merged tree -> bump skipped, the rest of the gesture runs
 rm_files() { # <dir> <clone> <branch> <files...>: remove tracked files in a clone and push the branch
@@ -201,8 +96,6 @@ D="$(setup rs-forged)"; R="$(head_of "$D")"; pin_review "$D" "$R"; late_commit "
 stale_refused "$R" "$H" && ok "review-stale: a bump-looking commit touching another file: refused" || bad "review-stale: forged bump (rc=$rc): $(tail -3 "$D/out")"
 D="$(setup rs-moved)"; R="$(head_of "$D")"; late_commit "$D"; H="$(head_of "$D")"; pin_review "$D" "$R"; FAKE_HEAD_SHA="$R" run "$D" "$BASE/good.md"; rc=$?
 stale_refused "$R" "$H" && grep -qF 'head moved' "$D/out" && ok "review-stale: head moved after the check read it: refused" || bad "review-stale: head moved (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup rs-tick)"; tick_body "$B1" "$BASE/tk1.md"; R="$(head_of "$D")"; mkc "$D" "$BASE/rv1.md"; late_commit "$D"; H="$(head_of "$D")"; tick_run "$D" "$BASE/tk1.md"; rc=$?
-stale_refused "$R" "$H" && [ ! -e "$D/log.patch" ] && ok "review-stale: --tick-from-review on a stale review: refused before anything is ticked" || bad "review-stale: tick on stale (rc=$rc): $(tail -3 "$D/out")"
 
 # 18. prerelease versions (the 1.0.0-beta.N channel): the bump follows semver 2.0.0 precedence, never a broken string or a patch
 set_version() { # <dir> <clone> <branch> <ver> [subject]: set the version in plugin.json + BUILD of a clone, commit and push <branch>
@@ -234,11 +127,14 @@ D="$(setup pre-junk)"; set_version "$D" other main banana; run "$D" "$BASE/good.
 
 # 19. R2 waivers must be declared (#174): in an engine repo (engineRepo on origin/main), a PR that closes/refs a type:bug issue
 # and changes workflows/ must add fixtures/incidents/<N>-*.json, or carry a valid declared exception (step 1b validates it)
-r2_main_cfg() { # <dir> <json>: commit .claude/pipeline.config.json on origin/main (second clone, like main_commit)
+# the stand-in offline runner of main: a workflow carrying " fix" is green, any other is red (the real runner: the replay cases below)
+R2_FAKE_RUNNER="const fs = require('fs'); process.exit(fs.readFileSync(process.argv[process.argv.indexOf('--fp') + 1], 'utf8').includes(' fix') ? 0 : 1)"
+r2_main_cfg() { # <dir> <json>: commit .claude/pipeline.config.json (and the stand-in runner) on origin/main (second clone, like main_commit)
   local d="$1"
   [ -d "$d/other" ] || git clone -q "$d/origin.git" "$d/other" 2>/dev/null
   ( cd "$d/other" && git config user.email t@t && git config user.name t && git checkout -q main \
-    && mkdir -p .claude && printf '%s\n' "$2" > .claude/pipeline.config.json && git add -A && git commit -qm "main: config" && git push -q origin main ) >/dev/null 2>&1
+    && mkdir -p .claude scripts && printf '%s\n' "$2" > .claude/pipeline.config.json && printf '%s\n' "$R2_FAKE_RUNNER" > scripts/run-offline.cjs \
+    && git add -A && git commit -qm "main: config" && git push -q origin main ) >/dev/null 2>&1
 }
 r2_branch() { # <dir> [fixture-file] [debt-n]: feat/x touches workflows/, optionally adds a fixture and a DEBT marker
   local d="$1"
@@ -264,11 +160,14 @@ r2_merges() { # <label>
     && ok "r2-waiver: $1" || bad "r2-waiver: $1 (rc=$rc): $(tail -3 "$D/out")"
 }
 R2_ENGINE='{"engineRepo": true, "r2Scope": {"issueType": "bug", "paths": ["workflows/"], "fixtureDir": "fixtures/incidents"}}'
-R2_EXC="$(printf -- '- [x] exception: R2 fixture waived \xe2\x80\x94 replay needs a recorded run \xe2\x80\x94 #9')"
+R2_EXC="$(printf -- '- [x] exception: R2 fixture fixtures/incidents/30- waived \xe2\x80\x94 replay needs a recorded run \xe2\x80\x94 #9')"
+R2_EXC_UNNAMED="$(printf -- '- [x] exception: R2 fixture waived \xe2\x80\x94 replay needs a recorded run \xe2\x80\x94 #9')"
 r2_prep r2-nofix 'Refs #30' '' 'open type:bug'; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D"; r2_go
 r2_refused "no fixture, no exception: refused"
 r2_prep r2-exc 'Refs #30' "$R2_EXC" 'open type:bug'; printf 'open tech-debt\n' > "$D/issues/9.labels"; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D" "" 9; r2_go
 r2_merges "no fixture, valid exception line and open tech-debt follow-up: merges"
+r2_prep r2-exc-unnamed 'Refs #30' "$R2_EXC_UNNAMED" 'open type:bug'; printf 'open tech-debt\n' > "$D/issues/9.labels"; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D" "" 9; r2_go
+r2_refused "an exception line that does not name the fixture waives nothing (#756): refused"
 r2_prep r2-fix 'Refs #30' '' 'open type:bug'; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D" 30-replay.json; r2_go
 r2_merges "fixture fixtures/incidents/30-*.json in the diff: merges"
 r2_prep r2-otherfix 'Refs #30' '' 'open type:bug'; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D" 31-x.json; r2_go

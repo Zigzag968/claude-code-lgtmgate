@@ -145,6 +145,10 @@ jobs:
         run: bash tests/scripts/test-lead-merge.sh
       - name: lead-merge verdict, link and frozen list test
         run: bash tests/scripts/test-lead-merge-list.sh
+      - name: lead-merge proof replay test
+        run: bash tests/scripts/test-proof-replay.sh
+      - name: review record informative test
+        run: bash tests/scripts/test-review-informative.sh
       - name: marker spelling parity test
         run: bash tests/scripts/test-marker-parity.sh
       - name: deliver worktree step regression test
