@@ -4,7 +4,8 @@
 #   lm_open_boxes_replayable      rc 0 when every open box of the body is an id box of the block (the replay can settle it)
 #   lm_replay_preflight           before any push: sandbox and configuration checks, the frozen list read, the body id boxes against it
 #   lm_replay <pushed> <base-sha> after the push: block rewritten unticked, commands and fixture replayed, comment posted
-#   lm_replay_tick                just before the merge: the proven boxes ticked
+#   lm_replay_tick                just before the merge: the proven boxes ticked, only when the ticked body holds no open box
+#                                 (lm_replay_final_gate: the merge gate again, the waived fixture line apart)
 #   lm_replay_base_moved          just before the merge: the base tip must still be the one merged into the head
 # They read the globals PR, REPO, SCRIPT_DIR, WORKFLOW, LM_ISSUE, LM_BASE, LM_DEFAULT, lm_tmp, exc_lines and use die(),
 # lm_config_value (list-gates.sh), r2_scope_read, r2_fixtures_of, r2_replay_tip (merge-gates.sh), acceptance_* (acceptance-check.sh).
@@ -15,6 +16,7 @@ LM_REPLAY_SHA=""
 LM_BASE_SHA=""
 LM_FIXTURE=""
 LM_TICK_IDS=""
+LM_WAIVED_ID="" # the id of a fixture box waived by an exception line: it stays open on a green merge
 lm_tmp="${lm_tmp:-}" # set by the caller before the first function runs
 
 lm_replay_remedy() {
@@ -72,7 +74,18 @@ lm_replay_preflight() {
   lm_replay_stray "$body" # the PR body read by the caller (step 1)
 }
 
-# lm_replay_body <csv of ids to tick>: the acceptance block rewritten from the list; a human gate keeps what the body shows
+# the merge gate on the ticked body: no box may stay open, the one rendered line of a waived fixture box apart
+lm_replay_final_gate() {
+  local waived=""
+  if [ -n "$LM_WAIVED_ID" ]; then
+    waived="$(grep -m 1 -F "<!-- ac:$LM_WAIVED_ID -->" "$lm_tmp/rendered.txt")" || die "cannot read the waived fixture line; nothing merged"
+  fi
+  LM_WAIVED_LINE="$waived" awk '{ line = $0; sub(/\r$/, "", line) } !skipped && line == ENVIRON["LM_WAIVED_LINE"] && line != "" { skipped = 1; next } { print }' \
+    "$lm_tmp/newbody.txt" | acceptance_check_body \
+    || lm_replay_refuse replay-body "the body still holds an open box (listed above); a person ticks an open human gate, any other line goes with a newly published list" 1
+}
+
+# lm_replay_body <csv of ids to tick> [final]: the acceptance block rewritten from the list; a human gate keeps what the body shows
 lm_replay_body() {
   local keep body="" # acceptance_read_pr_body sets it
   acceptance_read_pr_body "$PR" "$REPO" || lm_replay_refuse replay-write "the PR body cannot be read" 3
@@ -81,6 +94,7 @@ lm_replay_body() {
   keep="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" gates)" || die "cannot read the gates of the list"
   node "$SCRIPT_DIR/runtime/pr-body-splice.cjs" tick "$lm_tmp/body.txt" "$lm_tmp/rendered.txt" "$lm_tmp/newbody.txt" "$1" "$keep" \
     || lm_replay_refuse replay-write "the acceptance block cannot be rewritten (markers missing)" 3
+  [ "${2:-}" != final ] || lm_replay_final_gate
   if cmp -s "$lm_tmp/body.txt" "$lm_tmp/newbody.txt"; then return 0; fi
   bash "$SCRIPT_DIR/runtime/pii-guard.sh" check < "$lm_tmp/newbody.txt" > "$lm_tmp/pii.txt" 2>/dev/null \
     || lm_replay_refuse replay-write "pii-guard refused the PR body ($(sed 's/^pii-refused://' "$lm_tmp/pii.txt"))" 3
@@ -109,7 +123,7 @@ lm_replay_fixture() {
   scope="$(r2_scope_read "$lm_tmp/default-config.json")" || lm_replay_refuse replay-config "r2Scope is missing or invalid on origin/$LM_DEFAULT" 3
   r2_dir="$(printf '%s\n' "$scope" | sed -n 2p)"
   while IFS= read -r line; do
-    case "$line" in *"$r2_dir/$LM_ISSUE-"*) LM_FIXTURE="ac:$id waived by an exception line, left unticked"; return 0 ;; esac
+    case "$line" in *"$r2_dir/$LM_ISSUE-"*) LM_FIXTURE="ac:$id waived by an exception line, left unticked"; LM_WAIVED_ID="$id"; return 0 ;; esac
   done <<EOF
 ${exc_lines-}
 EOF
@@ -141,7 +155,7 @@ lm_replay() { # <pushed-sha> <sha of the base merged into it>
   echo "lead-merge: proof replay green on $LM_REPLAY_SHA (list of issue #$LM_ISSUE)"
 }
 
-lm_replay_tick() { lm_replay_body "$LM_TICK_IDS"; }
+lm_replay_tick() { lm_replay_body "$LM_TICK_IDS" final; }
 
 lm_replay_base_moved() {
   local now

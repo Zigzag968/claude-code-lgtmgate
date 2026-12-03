@@ -12,7 +12,7 @@
 //        -> `linked <N>` | `unlinked` (rc 0). Rule (P-20): the head branch is exactly `<prefix>issue-<N>` (N: digits, no leading zero);
 //        else a candidate issue M (a `<M>:<file>` argument, its comments as `gh api .../comments --paginate` printed them) links when
 //        the latest frozen list of M records `expectedBranchName` equal to the head branch; else unlinked.
-//   node list-check.cjs refs < body     -> the candidate issue numbers of the body header (`Closes|Fixes|Resolves #N`, one per line)
+//   node list-check.cjs refs < body     -> the candidate issue numbers of the body header (`Closes|Fixes|Resolves|Refs|see #N`), one per line
 //   node list-check.cjs gates < block   -> the ids of the unticked human-gate boxes of an acceptance block, one per line; rc 1 when any
 //   node list-check.cjs verify <issue> <comments-file> <lgtm-created-at> <block-file> <r2scope-json>
 //        -> rc 0: the list of the issue is published, unedited, not newer than the LGTM, conforming, and its human gates are ticked in
@@ -90,9 +90,10 @@ function leadingDigits(text) {
   return text.slice(0, end)
 }
 
-// The candidate issues of a PR body: `Closes|Fixes|Resolves #N` (and the other tenses) in the lines before the first `## `, outside fences.
+// The candidate issues of a PR body: `Closes|Fixes|Resolves #N` (and the other tenses), `Refs #N` and `see #N`, in the lines before the
+// first `## `, outside fences and inline code. The keyword may open a parenthesis or end with `:`; a comma list after it is followed.
 function headerReferences(body) {
-  const keywords = ['close', 'closes', 'closed', 'fix', 'fixes', 'fixed', 'resolve', 'resolves', 'resolved']
+  const keywords = ['close', 'closes', 'closed', 'fix', 'fixes', 'fixed', 'resolve', 'resolves', 'resolved', 'refs', 'see']
   const seen = []
   let fenced = false
   for (const raw of body.split('\n')) {
@@ -103,11 +104,15 @@ function headerReferences(body) {
     if (fenced) continue
     const words = line.split('`').filter((_, index) => index % 2 === 0).join(' ').split(' ').filter((w) => w !== '')
     words.forEach((word, index) => {
-      const key = word.endsWith(':') ? word.slice(0, -1) : word
+      let key = word.startsWith('(') ? word.slice(1) : word
+      if (key.endsWith(':')) key = key.slice(0, -1)
       if (!keywords.includes(key.toLowerCase())) return
-      const reference = words[index + 1] ?? ''
-      const digits = reference.startsWith('#') ? leadingDigits(reference.slice(1)) : ''
-      if (digits !== '' && !seen.includes(digits)) seen.push(digits)
+      for (let at = index + 1; at < words.length; at += 1) {
+        const digits = words[at].startsWith('#') ? leadingDigits(words[at].slice(1)) : ''
+        if (digits === '') break
+        if (!seen.includes(digits)) seen.push(digits)
+        if (!words[at].endsWith(',')) break
+      }
     })
   }
   return seen

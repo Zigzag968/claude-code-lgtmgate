@@ -5,8 +5,9 @@
 #                                      and die(), acceptance_extract_block and review_verdict_state from the libs.
 #     1. verdict (every PR): the latest sha-bearing review marker must read LGTM (scripts/lib/review-check.sh review_verdict_state);
 #        the tick state of the body never enters.
-#     2. link (P-20, scripts/lib/list-check.cjs link): the head branch is `<branchPrefix>issue-<N>`, or a candidate `Closes #M` issue
-#        whose latest frozen list records this head branch. Unlinked: nothing more, the PR merges as before.
+#     2. link (P-20, scripts/lib/list-check.cjs link): the head branch is `<branchPrefix>issue-<N>`, or a candidate issue M (a closing,
+#        `Refs #M` or `see #M` reference of the body header) whose latest frozen list records this head branch. A candidate number that
+#        does not exist (HTTP 404) is skipped; any other read error refuses. Unlinked: nothing more, the PR merges as before.
 #     3. linked: the list of the issue must be published, the highest version unique, unedited, not newer than the last LGTM,
 #        conforming (the engine's plan-check refusals, run by list-check.cjs), and every human-gate box ticked in the body with the
 #        id and text of the list. An `exception:` line changes none of this (P-26). Any read error refuses (fail-closed).
@@ -44,11 +45,15 @@ lm_gate_list() {
   [ -n "$head_ref" ] || lm_list_refuse "the head branch of PR #$PR is empty"
   out="$(node "$lc" link "$head_ref" "$prefix")" || lm_list_refuse "the link of PR #$PR to an issue cannot be decided (list-check failed)"
   if [ "$out" = unlinked ]; then
-    cands="$(printf '%s\n' "$body" | node "$lc" refs)" || lm_list_refuse "the closing references of PR #$PR cannot be read"
+    cands="$(printf '%s\n' "$body" | node "$lc" refs)" || lm_list_refuse "the issue references of PR #$PR cannot be read"
     set -- "$head_ref" "$prefix"
     for m in $cands; do
-      gh api "repos/$REPO/issues/$m/comments" --paginate > "$tmp/issue-$m.json" || lm_list_refuse "the comments of candidate issue #$m cannot be read, so the link of PR #$PR cannot be decided"
-      set -- "$@" "$m:$tmp/issue-$m.json"
+      if gh api "repos/$REPO/issues/$m/comments" --paginate > "$tmp/issue-$m.json" 2> "$tmp/issue-$m.err"; then
+        set -- "$@" "$m:$tmp/issue-$m.json"
+      elif ! grep -qF '(HTTP 404)' "$tmp/issue-$m.err"; then
+        cat "$tmp/issue-$m.err" >&2
+        lm_list_refuse "the comments of candidate issue #$m cannot be read, so the link of PR #$PR cannot be decided"
+      fi
     done
     out="$(node "$lc" link "$@")" || lm_list_refuse "the link of PR #$PR to an issue cannot be decided (list-check failed)"
   fi
