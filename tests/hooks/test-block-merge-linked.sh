@@ -3,6 +3,7 @@
 # REST-only gh with a call log. Usage: bash tests/hooks/test-block-merge-linked.sh [section]
 #   sections: refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate non-literal-method
 #   chained repo-flag-position number-after-flag graphql non-literal-number obfuscated-merge directory-change
+#   redirection
 # With a section name only that section runs, and the run FAILS when the name matches no section. Offline, bash 3.2 compatible.
 # Trailer: [test-block-merge-linked] passed=<n> failed=<n>
 set -uo pipefail
@@ -240,6 +241,27 @@ if sect directory-change; then
   t "directory change: the Lead gesture (cd then lead-merge.sh) still passes" 0 linked-ok.md "cd /worktree && bash scripts/lead-merge.sh 5"
   t "directory change: a merge BEFORE the cd is judged as before" 2 linked-ok.md "gh pr merge 5 && cd /elsewhere" "$MP"
   t "directory change: a cd and no merge passes" 0 linked-ok.md "cd /elsewhere && gh pr view 5"
+  t "directory change: cd then a PUT on the {owner}/{repo} placeholder path is refused" 2 linked-ok.md "cd /elsewhere && gh api -X PUT repos/{owner}/{repo}/pulls/5/merge" "$MR" "must name its repository"
+  t "directory change: cd then a PUT on a path with no repos/ part is refused" 2 linked-ok.md "cd /elsewhere && gh api -X PUT pulls/5/merge" "$MR" "must name its repository"
+  t "directory change: cd then -R {owner}/{repo} is refused" 2 linked-ok.md "cd /elsewhere && gh pr merge 5 -R {owner}/{repo}" "$MR" "must name its repository"
+  t "directory change: without a cd the placeholder path is judged on the working directory" 2 linked-ok.md "gh api -X PUT repos/{owner}/{repo}/pulls/5/merge" "$MP"
+fi
+
+if sect redirection; then
+  MP="BLOCKED by merge-path gate"
+  git init -q -b features/issue-9 "$T/gitcwd" >/dev/null 2>&1
+  WD="$T/gitcwd" t "redirection: a bare merge with 2>&1 resolves the current branch" 2 linked-ok.md "gh pr merge --merge 2>&1" "$MP"
+  expect_eq "redirection: bare merge, 2>&1 was not the head selector" "$(grep -c '[<>]' "$T/calls" || true)" 0
+  WD="$T/gitcwd" t "redirection: >file after a bare merge" 2 linked-ok.md "gh pr merge --merge >out.log" "$MP"
+  expect_eq "redirection: bare merge, >out.log was not the head selector" "$(grep -c '[<>]' "$T/calls" || true)" 0
+  WD="$T/gitcwd" t "redirection: > file with a space" 2 linked-ok.md "gh pr merge --merge > out.log" "$MP"
+  expect_eq "redirection: bare merge, the file after > was not the head selector" "$(grep -c '[<>]' "$T/calls" || true)" 0
+  WD="$T/gitcwd" t "redirection: a pipe ends the merge command" 2 linked-ok.md "gh pr merge --merge | cat" "$MP"
+  expect_eq "redirection: bare merge, cat was not the head selector" "$(grep -c 'cat' "$T/calls" || true)" 0
+  WD="$T/gitcwd" t "redirection: 2>/dev/null and <in" 2 linked-ok.md "gh pr merge --merge 2>/dev/null <in.txt" "$MP"
+  t "redirection: a redirection before the number" 2 linked-ok.md "gh pr merge >out.log 5" "$MP" "#5"
+  t "redirection: a redirection target that is a variable is not a number" 2 linked-ok.md 'gh pr merge 5 >"$F"' "$MP" "#5"
+  t "redirection: a quoted > is a word, not a redirection" 2 linked-ok.md "gh pr merge '>' 5" "BLOCKED by merge-read gate" "is not a literal word"
 fi
 
 if sect number-after-flag; then
