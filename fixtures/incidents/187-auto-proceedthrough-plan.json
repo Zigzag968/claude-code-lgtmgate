@@ -74,6 +74,14 @@
     "probe-187-lines-plan-digest-r0": {
       "line": "PROBE name=lines exit=0 sha=4404d1779f84640da8cc12956741b1f3dc822de119714dc10643cb25f55649a5 cmd=4d712d588fff415ad049ec081d4607d765d87e6bd18b751b487df1af1eff30e4 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4404d1779f84640da8cc12956741b1f3dc822de119714dc10643cb25f55649a5 cmd=4d712d588fff415ad049ec081d4607d765d87e6bd18b751b487df1af1eff30e4 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "probe-187-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=f8ad76151d51f7d1297bf2bc9cc17ff74d16fdf6d17b9b68deb893a082e1689c json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=08f18cd942e54421c05f69763b564fc7dcc8109ad63b9c38a68531dbedb0c493"
+    },
+    "probe-187-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=25419d68232b7718dac9fd532d9e1629e416c624ca4327e7d219366e2eb8e96f json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=6fa975d134d8aeea048397618df74c9d3c03e855908e962ee5f913359c95afa2"
     }
   },
   "expect": {
@@ -93,8 +101,10 @@
       "probe-187-provision-freshness-provision-freshness-r0",
       "probe-187-pr-write-run-state-plan-r0",
       "diagnose-issue-187",
+      "probe-187-lines-frozen-list-r0",
       "scout-issue-187-1",
       "plan-check-187-1",
+      "probe-187-pr-write-frozen-list-v1-r0",
       "probe-187-lines-plan-digest-r0",
       "probe-187-pr-write-run-state-plan-ready-r0"
     ]

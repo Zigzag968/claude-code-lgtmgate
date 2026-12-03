@@ -236,7 +236,10 @@
             {
               "id": 1,
               "text": "`npm test` passes",
-              "humanGate": false
+              "humanGate": false,
+              "command": "bash check.sh",
+              "expectedExit": 0,
+              "type": "change"
             }
           ]
         },
@@ -255,6 +258,14 @@
         "probe-123-lines-plan-digest-r0": {
           "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
           "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+        },
+        "probe-123-lines-frozen-list-r0": {
+          "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[]}",
+          "verify": "VERIFY ok linesha=e11f5e18672e4e11877a34ffab9c726e6471ca9cd9875c85983ba5b4225f282d"
+        },
+        "probe-123-pr-write-frozen-list-v1-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=9b536b3cf0d319a1e4a5e2fa21b1c80fe912189c2a67aa6233ab990c5f197af1 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+          "verify": "VERIFY ok linesha=1a618f7ae206f8db098d828dd3aecb6beeebd0fed2e7b5d4fc26c0e88f38bd89"
         }
       },
       "expect": {
@@ -272,7 +283,9 @@
           "probe:provision-freshness:haiku",
           "probe:pr-write:haiku",
           "lanes:ios",
+          "probe:lines:haiku",
           "lanes:theo=ios,paths=-",
+          "probe:pr-write:haiku",
           "probe:lines:haiku",
           "probe:pr-write:haiku"
         ],
@@ -521,6 +534,10 @@
         "probe-123-lines-plan-digest-r0": {
           "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
           "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+        },
+        "probe-123-lines-frozen-list-resume-r0": {
+          "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[]}",
+          "verify": "VERIFY ok linesha=e11f5e18672e4e11877a34ffab9c726e6471ca9cd9875c85983ba5b4225f282d"
         }
       },
       "expect": {
@@ -559,6 +576,7 @@
           "probe:lines:haiku",
           "probe:lines:haiku",
           "probe:provision:haiku",
+          "probe:lines:haiku",
           "lanes:ios",
           "probe:preflight:haiku",
           "probe:pr-write:haiku",

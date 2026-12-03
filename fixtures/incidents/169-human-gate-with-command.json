@@ -43,7 +43,10 @@
       "acceptanceItems": [
         {
           "text": "`node scripts/guards.cjs; echo $?` prints `0` as its last line",
-          "humanGate": false
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "Visual check: the PR body pastes verbatim the output of the fr-FR locale render and the human confirms both",
@@ -64,7 +67,10 @@
       "acceptanceItems": [
         {
           "text": "`node scripts/guards.cjs; echo $?` prints `0` as its last line",
-          "humanGate": false
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "the maintainer confirms the rendered label reads well to a third party",
@@ -91,6 +97,14 @@
     "probe-169-lines-plan-digest-r0": {
       "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=eb70876b4e972ab00730f4b81103cb6b2285273f8e8c04cda4fcec7b88dfa164 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=eb70876b4e972ab00730f4b81103cb6b2285273f8e8c04cda4fcec7b88dfa164 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "probe-169-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=16491e8d6b9b265017b43d2e98a071057bd60d22b26326f931041dbc8b6eac50 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=8ac041c3c785070c978023e7f600393b7928fb76e6966352bcc08c52e3250b4b"
+    },
+    "probe-169-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=6f071181c67c6b9d01bce5fa5d28e94feea4f192e62a5b5910022a582e782c27 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=6a6497931c864315fcecb9cb909f0370bd8c52d592f209724d4838ee088b7ec4"
     }
   },
   "expect": {
@@ -101,10 +115,22 @@
       "probe:provision:haiku",
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
+      "probe:lines:haiku",
       "acceptance-items-refused:1",
+      "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:pr-write:haiku"
     ],
+    "callLabelsAbsent": [
+      "plan-check-169-1"
+    ],
+    "promptIncludes": {
+      "label": "scout-issue-169-2",
+      "includes": [
+        "item 2: flagged humanGate but carries the command",
+        "if only a person can judge it; see docs/consumer-reference.md (plan-not-conforming)"
+      ]
+    },
     "logsInclude": [
       "acceptance item problem(s) found by the script",
       "looping back to Sam"

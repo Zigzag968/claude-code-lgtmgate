@@ -130,10 +130,10 @@ function checkInstalls(report, context) {
       recognised++
       const fix = /Fix: (.*)$/.exec(line)
       report.finding('stop', 'marketplace-conflict', line.replace(/\.\s*Fix:.*$/, ''), `${fix ? fix[1] : 'give the marketplace one source in the files named'}, then restart the session`)
-    } else if (line.startsWith('LOADED-CACHE:')) {
+    } else if (line.startsWith('LOADED-CACHE:') || line.startsWith('LOADED-ROOT:')) {
       recognised++
-      const uninstall = /remove the loaded one: (.*)$/.exec(line)
-      report.finding('stop', 'loaded-cache', line.replace(/;\s*remove the loaded one:.*$/, ''), `${uninstall ? uninstall[1] : 'claude plugin uninstall <plugin>@<channel> --scope <scope>'}, then restart the session`)
+      const [detail, remedy] = line.split('; remedy: ')
+      report.finding('stop', line.startsWith('LOADED-CACHE:') ? 'loaded-cache' : 'version-mismatch', detail, remedy)
     } else if (installLine && installLine[6].includes(' MISMATCH:')) {
       recognised++
       const [, scope, project, channel, , version] = installLine

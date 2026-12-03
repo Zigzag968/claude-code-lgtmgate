@@ -1,0 +1,156 @@
+{
+  "name": "752-hidden-exit-code",
+  "note": "P-01, hole T12 (issue 752). Synthetic: five boxes whose command ends in a branch that replaces its exit code (`; exit 0`, `|| exit 0`, `; true`, `; :`, `; echo done`). The engine refuses each by script, naming the box, with no plan-check call, and loops back to Sam, whose second answer is conforming.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 752,
+    "brief": "every plan box is fully specified",
+    "worktreePath": "/wt/root/issue-752",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-752-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-752-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=20713c9e6ef58bbbaf94dc0beb609687b59cb3eb5c6a67ee27441fd0d8887f2d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=20713c9e6ef58bbbaf94dc0beb609687b59cb3eb5c6a67ee27441fd0d8887f2d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-752-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-752-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=758840bf6fee0393e2c0f81141af944a5e9f984f37ed30c54e319a6f5b2f7d7e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=758840bf6fee0393e2c0f81141af944a5e9f984f37ed30c54e319a6f5b2f7d7e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-752-pr-write-run-state-plan-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=4e287b4b007cc54d50314602f0507d14ea8cf5fadd56f3beed8f2ebd691d7be4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=4e287b4b007cc54d50314602f0507d14ea8cf5fadd56f3beed8f2ebd691d7be4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-752-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "diagnose-issue-752": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-752-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the guard run is clean\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale\n- [ ] <!-- ac:3 --> the default locale is unchanged\n- [ ] <!-- ac:4 --> the suite is green\n- [ ] <!-- ac:5 --> the format check is clean\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the guard run is clean",
+          "humanGate": false,
+          "command": "node scripts/guards.cjs; exit 0",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the renderer rejects an unknown locale",
+          "humanGate": false,
+          "command": "node check.cjs || exit 0",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the default locale is unchanged",
+          "humanGate": false,
+          "command": "node check.cjs; true",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the suite is green",
+          "humanGate": false,
+          "command": "node check.cjs; :",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the format check is clean",
+          "humanGate": false,
+          "command": "node format.cjs; echo done",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ]
+    },
+    "scout-issue-752-2": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the label is formatted per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ]
+    },
+    "plan-check-752-2": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-752-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=a07b550ada86dad925ecca369ac73530f61091fc3c8f09726f2782172c361668 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=56c79b08c2148d983c45f8d9c29b0417ed166b52aba222f215ded187d3df1dbf"
+    },
+    "probe-752-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=4374bf356906a06d3d7e7f570cda6134480be41b784b097561038f678f10e4fd json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=ec152dfd655be3a4257bde74774ee2cc41324c8566b276ed0c451bbbacb24665"
+    }
+  },
+  "expect": {
+    "status": "plan-ready",
+    "trace": [
+      "branch-prefix-fallback-default",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "acceptance-items-refused:1",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "callLabelsAbsent": [
+      "plan-check-752-1"
+    ],
+    "promptIncludes": {
+      "label": "scout-issue-752-2",
+      "includes": [
+        "item 1: the command hides its exit code",
+        "item 2: the command hides its exit code",
+        "item 3: the command hides its exit code",
+        "item 4: the command hides its exit code",
+        "item 5: the command hides its exit code",
+        "`exit 0`"
+      ]
+    },
+    "logsInclude": [
+      "acceptance item problem(s) found by the script",
+      "looping back to Sam"
+    ]
+  }
+}

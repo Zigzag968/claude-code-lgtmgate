@@ -1,0 +1,142 @@
+{
+  "name": "752-box-form-controller",
+  "note": "P-29, hole T13 (issue 752). Synthetic: a box that passes the script checks but whose result is read in the output (`wc -l` prints 25). Every non-gate box reaches the plan-check controller with the box form rule (output read, change box that succeeds without the work, non-regression box naming an added path); its refusal loops back to Sam, whose second answer is conforming. The judgement of the controller itself is a model and is not replayed offline.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 752,
+    "brief": "every plan box is fully specified",
+    "worktreePath": "/wt/root/issue-752",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-752-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-752-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=20713c9e6ef58bbbaf94dc0beb609687b59cb3eb5c6a67ee27441fd0d8887f2d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=20713c9e6ef58bbbaf94dc0beb609687b59cb3eb5c6a67ee27441fd0d8887f2d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-752-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-752-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=758840bf6fee0393e2c0f81141af944a5e9f984f37ed30c54e319a6f5b2f7d7e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=758840bf6fee0393e2c0f81141af944a5e9f984f37ed30c54e319a6f5b2f7d7e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-752-pr-write-run-state-plan-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=4e287b4b007cc54d50314602f0507d14ea8cf5fadd56f3beed8f2ebd691d7be4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=4e287b4b007cc54d50314602f0507d14ea8cf5fadd56f3beed8f2ebd691d7be4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-752-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "diagnose-issue-752": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-752-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines: `wc -l < README.md` prints 25\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the file has 25 lines: `wc -l < README.md` prints 25",
+          "humanGate": false,
+          "command": "wc -l < README.md",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ]
+    },
+    "scout-issue-752-2": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the file has 25 lines",
+          "humanGate": false,
+          "command": "test \"$(wc -l < README.md)\" -eq 25",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ]
+    },
+    "plan-check-752-1": {
+      "verdict": "NOT_CONFORMING",
+      "issues": [
+        "item 1: its result is read in the output of the command (`wc -l` prints 25), not in its exit code; make the exit code decide the box"
+      ]
+    },
+    "plan-check-752-2": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-752-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=a07b550ada86dad925ecca369ac73530f61091fc3c8f09726f2782172c361668 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=56c79b08c2148d983c45f8d9c29b0417ed166b52aba222f215ded187d3df1dbf"
+    },
+    "probe-752-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=5661c66ca8834931341e6f3145e9fefc81337e7d2d1f36ee73df6a02dc912ba6 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=95ffc1243a7a81f0296e7630d9626cbe88fb34ba59ef9b62c3019c180541b147"
+    }
+  },
+  "expect": {
+    "status": "plan-ready",
+    "trace": [
+      "branch-prefix-fallback-default",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "promptIncludes": [
+      {
+        "label": "plan-check-752-1",
+        "includes": [
+          "BOX FORM (P-29)",
+          "read in the output of its command instead of its exit code",
+          "would succeed without the work of the pull request",
+          "NAMES a path that the pull request adds",
+          "the file has 25 lines: `wc -l < README.md` prints 25",
+          "BOXES (the type, the expected exit code and the command of each non-gate box",
+          "- box ac:1: type=change expectedExit=0 command=\"wc -l < README.md\""
+        ]
+      },
+      {
+        "label": "plan-check-752-2",
+        "includes": [
+          "BOX FORM (P-29)"
+        ]
+      },
+      {
+        "label": "scout-issue-752-2",
+        "includes": [
+          "item 1: its result is read in the output of the command"
+        ]
+      }
+    ],
+    "logsInclude": [
+      "looping back to Sam"
+    ]
+  }
+}

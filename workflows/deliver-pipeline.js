@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.44', cutFrom: 'c7dc8a5' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.47', cutFrom: '805667f' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -888,10 +888,11 @@ function numberItems(entries) {
   return entries.map((entry, index) => ({ id: index + 1, text: entry.text.trim(), humanGate: entry.humanGate === true }))
 }
 // #661 — the R2 fixture item joins the engine's items (the data the body, the boxes and the tick follow). Unchanged when items is
-// null (legacy run) or when an item already carries this text (Sam wrote it herself). Never mutates `items`, never adds `command`.
+// null (legacy run) or when an item already carries this text (Sam wrote it herself). Never mutates `items`, never adds `command`:
+// the item is a change proven by the red/green replay of its fixture (#752, P-02).
 function withR2Item(items, text) {
   if (!items || items.some((item) => item.text === text)) return items
-  return [...items, { id: items.length + 1, text, humanGate: false }]
+  return [...items, { id: items.length + 1, text, humanGate: false, expectedExit: 0, type: 'change' }]
 }
 // #727 — the R2 item text for a scope, an issue type, an issue number and the plan targets; null when R2 does not apply.
 function r2ItemTextFor(scope, kind, issueNumber, targets) {
@@ -1141,10 +1142,93 @@ function validateAcceptanceItems(entries) {
     if (entry.command !== undefined && typeof entry.command !== 'string') { issues.push(`item ${n}: command must be a string`); return }
     const command = typeof entry.command === 'string' ? entry.command.trim() : ''
     if (entry.humanGate === true && command) {
-      issues.push(`item ${n}: flagged humanGate but carries the command \`${command}\`; a command can decide it, so it is not a human gate. Drop humanGate and prove the item with that command, or drop the command if only a person can judge it`)
+      issues.push(`item ${n}: flagged humanGate but carries the command \`${command}\`; a command can decide it, so it is not a human gate. Drop humanGate and prove the item with that command, or drop the command if only a person can judge it; see docs/consumer-reference.md (plan-not-conforming)`)
     }
   })
   return issues
+}
+// --- plan contract (#752, P-01) ---
+// What a structurally valid, non-gate box must also say. A human gate gets none of these checks (its `command` field is
+// refused by validateAcceptanceItems). String operations only: no regex, no program name.
+const CONTRACT_REF = '; see docs/consumer-reference.md (plan-not-conforming)'
+const isLetter = (c) => c.toLowerCase() !== c.toUpperCase()
+// `command` with every quoted or backslash-escaped character (and the quotes) replaced by `"`, same length.
+function unquotedShape(command) {
+  let shape = ''
+  let quote = ''
+  let escaped = false
+  for (let index = 0; index < command.length; index++) {
+    const c = command[index]
+    if (escaped) { escaped = false; shape += '"'; continue }
+    if (c === '\\' && quote !== '\'') { escaped = true; shape += '"'; continue }
+    if (quote !== '') { if (c === quote) quote = ''; shape += '"'; continue }
+    if (c === '\'' || c === '"') { quote = c; shape += '"'; continue }
+    shape += c
+  }
+  return shape
+}
+// True when the last `;`, newline or `||` branch of the command ends in `true`, `:`, an `echo` word or `exit 0`, which
+// replaces its exit code. Whitespace runs (spaces, tabs) are one space; a `&&` chain hides it only when every link does.
+function hidesExitCode(command) {
+  let shape = unquotedShape(command).trimEnd()
+  while (shape.endsWith(';')) shape = shape.slice(0, -1).trimEnd()
+  let cut = -1
+  let width = 1
+  for (let index = 0; index < shape.length; index++) {
+    if (shape[index] === ';' || shape[index] === '\n') { cut = index; width = 1 }
+    else if (shape[index] === '|' && shape[index + 1] === '|') { cut = index; width = 2; index++ }
+  }
+  if (cut < 0) return false
+  const tail = command.slice(cut + width, shape.length)
+  const tailShape = shape.slice(cut + width)
+  const links = []
+  let from = 0
+  for (let at = tailShape.indexOf('&&'); at >= 0; at = tailShape.indexOf('&&', from)) { links.push(tail.slice(from, at)); from = at + 2 }
+  links.push(tail.slice(from))
+  // A chain keeps the exit code of a failing link: it is hidden only when every link is a hiding form.
+  return links.every((link) => {
+    const words = link.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+    const joined = words.join(' ')
+    return joined === 'true' || joined === ':' || joined === 'exit 0' || words[0] === 'echo'
+  })
+}
+// The first unquoted `<placeholder>` of a command (`<changed files>`), else null. `<in >out` and `<in>out` are two redirections.
+function placeholderIn(command) {
+  const shape = unquotedShape(command)
+  const inName = (c) => isLetter(c) || (c >= '0' && c <= '9') || c === ' ' || c === '_' || c === '-'
+  for (let open = shape.indexOf('<'); open >= 0; open = shape.indexOf('<', open + 1)) {
+    const close = shape.indexOf('>', open + 1)
+    if (close < 0) return null
+    const inner = shape.slice(open + 1, close)
+    const glued = close + 1 < shape.length && (isLetter(shape[close + 1]) || (shape[close + 1] >= '0' && shape[close + 1] <= '9') || '_-./'.includes(shape[close + 1]))
+    if (!glued && inner !== '' && isLetter(inner[0]) && !inner.endsWith(' ') && [...inner].every(inName)) return command.slice(open, close + 1)
+  }
+  return null
+}
+// One sentence per contract defect of the entries validateAcceptanceItems accepted, each naming its item.
+function planContractIssues(entries) {
+  const issues = []
+  entries.forEach((entry, index) => {
+    if (entry.humanGate === true) return
+    const add = (defect) => issues.push(`item ${index + 1}: ${defect}${CONTRACT_REF}`)
+    const command = typeof entry.command === 'string' ? entry.command.trim() : ''
+    if (command === '') add('lacks a command: write the command that decides the box, or flag a human gate if no command can')
+    if (!(Number.isInteger(entry.expectedExit) && entry.expectedExit >= 0 && entry.expectedExit <= 255)) add('lacks a written expected exit code: set expectedExit to the integer (0 to 255) the command must give on the final tree')
+    if (entry.type !== 'change' && entry.type !== 'non-regression') add('lacks a type: set type to change (the command must fail on the base) or non-regression')
+    if (command !== '' && hidesExitCode(command)) add('the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box')
+    const placeholder = placeholderIn(command)
+    if (placeholder !== null) add(`the command is not literal (\`${placeholder}\`): write the command exactly as it runs`)
+  })
+  return issues
+}
+// The script refusals of one Sam return: the structural ones, else the contract ones.
+function itemEntryIssues(entries) {
+  const structural = validateAcceptanceItems(entries)
+  return structural.length > 0 ? structural : planContractIssues(entries)
+}
+// The non-gate items keep the contract fields of their entry. Key order: id, text, humanGate, expectedExit, type.
+function withContract(items, entries) {
+  return items.map((item, index) => (item.humanGate ? item : { ...item, expectedExit: entries[index].expectedExit, type: entries[index].type }))
 }
 // The rendered lines of `items` that the plan text holds neither with their id comment nor without it (the plan gate
 // of #153, now per item). Empty items -> [].
@@ -1341,6 +1425,118 @@ function reviewAttestNote(nonce, items, worktree) {
 }
 // --- acceptanceItems:end ---
 
+// --- frozenList:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// #753: the acceptance list as a frozen, versioned, published artifact. The plan stage publishes one issue comment per version
+// (marker line, one sentence, a fenced json block); only a new plan changes the list, and a new plan that removes or modifies a
+// box owes a written reason for that box (`listChangeReasons`), refused by script otherwise. A previous box is unchanged when a
+// box of the new list has the same trimmed text, humanGate, command, expectedExit and type (each new box used once, any position);
+// every other previous box is removed-or-modified (indistinguishable by a script) and is keyed by its id in the PREVIOUS published
+// list. String operations only, no regex, no module-level value.
+const FROZEN_LIST_SEE = 'see docs/consumer-reference.md (plan-not-conforming)'
+function frozenListMarker(issueNumber, version) {
+  return `<!-- pipeline-frozen-list:issue-${Number(issueNumber)} v=${Number(version)} -->`
+}
+// The read of the latest published version: the shipped script, run by path (a read probe, like planDigestCommand).
+function frozenListReadCommand(issueNumber) {
+  return `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)}`
+}
+// One item as the published data: the six fields, an absent one left out. Key order: id, text, humanGate, expectedExit, type, command.
+function frozenListItem(item) {
+  const out = { id: item.id, text: String(item.text).trim(), humanGate: item.humanGate === true }
+  if (Number.isInteger(item.expectedExit)) out.expectedExit = item.expectedExit
+  if (typeof item.type === 'string' && item.type !== '') out.type = item.type
+  if (typeof item.command === 'string' && item.command !== '') out.command = item.command
+  return out
+}
+function frozenListTuple(item) {
+  const one = frozenListItem(item)
+  return JSON.stringify([one.text, one.humanGate, one.command ?? null, one.expectedExit ?? null, one.type ?? null])
+}
+// The reasons of a plan, normalised: [{ id, reason, to? }] with a trimmed reason; a malformed entry is reported in `problems`.
+function frozenListReasonsOf(reasons) {
+  const out = []
+  const problems = []
+  if (reasons === undefined || reasons === null) return { reasons: out, problems }
+  if (!Array.isArray(reasons)) return { reasons: out, problems: ['listChangeReasons must be an array of { id, reason, to? }'] }
+  reasons.forEach((entry, index) => {
+    const reason = entry && typeof entry.reason === 'string' ? entry.reason.trim() : ''
+    if (!entry || !Number.isInteger(entry.id) || reason === '') { problems.push(`listChangeReasons entry ${index + 1} needs an integer id and a non-empty reason`); return }
+    out.push(Number.isInteger(entry.to) ? { id: entry.id, reason, to: entry.to } : { id: entry.id, reason })
+  })
+  return { reasons: out, problems }
+}
+// The comparison of the previous published list ({ version, items } or null) with the new items: { kept: [{ from, to }],
+// changed: [{ from, reason?, to? }] (a previous box no new box matches, with the written reason when there is one), added: [to] }.
+function diffFrozenList(previous, items, reasons) {
+  const previousItems = previous && Array.isArray(previous.items) ? previous.items : []
+  const used = new Set()
+  const kept = []
+  const changed = []
+  const written = frozenListReasonsOf(reasons).reasons
+  for (const old of previousItems) {
+    const tuple = frozenListTuple(old)
+    const match = items.find((item) => !used.has(item.id) && frozenListTuple(item) === tuple)
+    if (match) { used.add(match.id); kept.push({ from: old.id, to: match.id }); continue }
+    const given = written.find((entry) => entry.id === old.id)
+    changed.push(given ? { from: old.id, reason: given.reason, ...(given.to !== undefined ? { to: given.to } : {}) } : { from: old.id })
+  }
+  return { kept, changed, added: items.filter((item) => !used.has(item.id)).map((item) => item.id) }
+}
+// The script refusals of a new list against the previous one: [] when nothing is owed. One message per removed-or-modified box
+// without a reason (naming its `ac:N` in the previous list), one per reason for an id the previous list lacks, one per `to` that is
+// not an id of the new list, one per malformed entry. Each ends with the pointer to its consumer-reference entry.
+function frozenListIssues(previous, items, reasons) {
+  if (!previous || !Array.isArray(previous.items) || previous.items.length === 0) return []
+  const parsed = frozenListReasonsOf(reasons)
+  const issues = parsed.problems.map((problem) => `${problem}; ${FROZEN_LIST_SEE}`)
+  const previousIds = previous.items.map((item) => item.id)
+  const newIds = items.map((item) => item.id)
+  for (const entry of parsed.reasons) {
+    if (!previousIds.includes(entry.id)) issues.push(`listChangeReasons names ac:${entry.id}, which is not a box of the published list (version ${previous.version}, ids ${previousIds.join(', ')}); ${FROZEN_LIST_SEE}`)
+    if (entry.to !== undefined && !newIds.includes(entry.to)) issues.push(`listChangeReasons ac:${entry.id} has to=${entry.to}, which is not a box of your new list (ids ${newIds.join(', ')}); ${FROZEN_LIST_SEE}`)
+  }
+  for (const entry of diffFrozenList(previous, items, reasons).changed) {
+    if (entry.reason !== undefined) continue
+    const old = previous.items.find((item) => item.id === entry.from)
+    issues.push(`ac:${entry.from} of the published list (version ${previous.version}) is removed or modified in your new list and has no written reason: "${String(old.text).trim().slice(0, 100)}"; add { id: ${entry.from}, reason } to listChangeReasons, one entry per such box, keyed by its id in the published list; ${FROZEN_LIST_SEE}`)
+  }
+  return issues
+}
+// The published comment body of one version: marker line, one sentence, the fenced json block (one item per line).
+function renderFrozenList({ issue: issueNumber, version, items, reasons, diff }) {
+  const stored = frozenListReasonsOf(reasons).reasons.filter((entry) => diff.changed.some((c) => c.from === entry.id))
+  const json = '{\n' + [
+    `"version":${Number(version)}`,
+    `"items":[\n${items.map((item) => JSON.stringify(frozenListItem(item))).join(',\n')}\n]`,
+    `"reasons":${JSON.stringify(stored)}`,
+    `"diff":${JSON.stringify(diff)}`,
+  ].join(',\n') + '\n}'
+  return `${frozenListMarker(issueNumber, version)}\nAgent note (not decided by the owner): version ${Number(version)} of the frozen acceptance list of issue #${Number(issueNumber)}, published by the engine at plan approval; it changes only through a new plan.\n\n\`\`\`json\n${json}\n\`\`\`\n`
+}
+// The lines the read script printed -> { list: { version, items } | null, unread }. unread = the script reported an error, or the
+// highest version does not have the published shape; no line at all is { list: null, unread: false }.
+function latestFrozenList(lines) {
+  const rows = (Array.isArray(lines) ? lines : []).map((l) => String(l ?? '').trim()).filter((l) => l !== '')
+  if (rows.length === 0) return { list: null, unread: false }
+  if (rows.some((row) => row === 'FROZEN-LIST-ERROR')) return { list: null, unread: true }
+  let best = null
+  for (const row of rows) {
+    let parsed = null
+    try { parsed = JSON.parse(row) } catch (error) { parsed = null }
+    if (parsed && Number.isInteger(parsed.version) && parsed.version >= 1 && (best === null || parsed.version > best.version)) best = parsed
+  }
+  const valid = best !== null && Array.isArray(best.items) && best.items.length > 0 && best.items.every((item, index) => item && item.id === index + 1 && typeof item.text === 'string' && item.text.trim() !== '' && typeof item.humanGate === 'boolean')
+  return valid ? { list: { version: best.version, items: best.items.map(frozenListItem) }, unread: false } : { list: null, unread: true }
+}
+// The block Sam's plan-stage prompt carries when a list is already published ('' otherwise).
+function frozenListPromptBlock(previous) {
+  if (!previous || !Array.isArray(previous.items) || previous.items.length === 0) return ''
+  const rows = previous.items.map((item) => `- ac:${item.id}${item.humanGate ? ' [human-gate]' : ''} ${String(item.text).trim()}${item.command ? ` | command: ${item.command} | exit: ${item.expectedExit} | type: ${item.type}` : ''}`)
+  return `\n\nPUBLISHED ACCEPTANCE LIST (version ${previous.version}, frozen; it changes only through a plan):\n${rows.join('\n')}\n` +
+    'A box of this list that your new list removes or modifies (any change of its text, gate tag, command, expected exit code or type) needs one entry { id, reason } in `listChangeReasons`, keyed by its id in THIS list, with a non-empty reason; add `to` (the id of its replacement in your new list) when there is one. Adding a box needs no entry.'
+}
+// --- frozenList:end ---
+
 // ---------------------------------------------------------------------------
 // GH Project config (IDs supplied by the project — see config.ghProject)
 // ---------------------------------------------------------------------------
@@ -1354,7 +1550,7 @@ const PROJECT_STATUS_OPTIONS = ghProject.statusOptions || {}
 
 const SAM = {
   type: 'object',
-  required: ['decision', 'plan'],
+  required: ['decision', 'plan', 'acceptanceItems'],
   properties: {
     decision: { enum: ['GO', 'NO-GO'] },
     plan: { type: 'string', description: 'Full plan text — the hand-off payload Nick & Morgan consume verbatim' },
@@ -1373,6 +1569,19 @@ const SAM = {
         '— never a partial/residual issue (that one stays open, with a forward-reference comment ' +
         'instead of a Closes #). Empty/omitted when this plan is not a bundled/epic dispatch.',
     },
+    listChangeReasons: {
+      type: 'array',
+      description: 'Issue #753: only when the prompt shows a PUBLISHED ACCEPTANCE LIST. One entry per box of that list that your new list removes or modifies, keyed by its id in the published list; adding a box needs none.',
+      items: {
+        type: 'object',
+        required: ['id', 'reason'],
+        properties: {
+          id: { type: 'integer', description: 'The id of the box in the published list.' },
+          reason: { type: 'string', description: 'Why the box is removed or modified; non-empty.' },
+          to: { type: 'integer', description: 'Optional: the id of the box that replaces it in your new list.' },
+        },
+      },
+    },
     acceptanceChecklist: {
       type: 'string',
       description: 'Legacy form (issue #97 amendment rounds, personas older than #182): verbatim ' +
@@ -1381,14 +1590,16 @@ const SAM = {
     acceptanceItems: {
       type: 'array',
       description: 'Issue #182: the acceptance checklist as data, one entry per item in checklist order ' +
-        '(the FULL list again on a plan-amendment round). The workflow validates, numbers and renders them.',
+        '(the FULL list again on a plan-amendment round; a NO-GO returns []). The workflow validates, numbers and renders them.',
       items: {
         type: 'object',
         required: ['text'],
         properties: {
           text: { type: 'string', description: 'ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them).' },
           humanGate: { type: 'boolean', description: 'true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; never together with a command.' },
-          command: { type: 'string', description: 'The command that proves the item, when there is one.' },
+          command: { type: 'string', description: 'The command that proves the item; required on a non-gate item.' },
+          expectedExit: { type: 'integer', description: 'Required on a non-gate item: the exit code the command must give on the final tree.' },
+          type: { enum: ['change', 'non-regression'], description: 'Required on a non-gate item: change (the command must fail on the base) or non-regression.' },
         },
       },
     },
@@ -2420,7 +2631,8 @@ function agentDeathRouting(role, attempt, maxAttempts = 2) {
 // ---------------------------------------------------------------------------
 
 // #182: an OBJECT value of simulate.probes.sam is a per-attempt map of partial Sam returns, keyed like planCheck's: the
-// plan-verification attempt, or the review round of a plan amendment. GO / NO-GO / DIE keep their meaning; no new key.
+// plan-verification attempt, or the review round of a plan amendment (a retry of the amendment after a script refusal is
+// keyed `<round>.<attempt>`, e.g. `2.2`). GO / NO-GO / DIE keep their meaning; no new key.
 const samAttemptFixture = (round) => { const fx = simulate.probes?.sam; return (fx !== null && typeof fx === 'object' && fx[round]) || {} }
 
 function simFixture(role, round = 0, pullRequestNumber = null) {
@@ -3133,6 +3345,16 @@ async function readPlanArtifact() {
   const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines.map((l) => String(l ?? '').trim()) : []
   return lines.length >= 2 && isHex64(lines[0]) && isHex64(lines[1]) ? { digest: lines[0], linesDigest: lines[1] } : null
 }
+// #753: the latest published version of the frozen list -> { list, unread }; { list: null, unread: false } under simulate,
+// dryRun and probeOnly (no filesystem or GitHub there). A failed read is fail-open (unread: true, trace frozen-list-unread).
+async function readFrozenList(label) {
+  if (simulate || dryRun || probeOnly) return { list: null, unread: false }
+  const r = await probe('lines', frozenListReadCommand(issue), { label, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+  const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+  const read = lines === null ? { list: null, unread: true } : latestFrozenList(lines)
+  if (read.unread) trace.push('frozen-list-unread')
+  return read
+}
 // Plan gate of the contract (#631): clears the pins, then -> the issues (a plan with no proof-command line has none).
 async function checkProofLines(items, returnedPlan) {
   planDigestPinned = null
@@ -3634,12 +3856,23 @@ const ABSENCE_CLAIMS_RULE = 'ABSENCE CLAIMS: any claim that something outside th
 // #169: appended to the plan-check and plan-audit proof checks. The script refuses a human-gate item that carries a
 // `command` field (validateAcceptanceItems, structure only); this sentence leaves the text to the model: a command written
 // in a gate item's text, and a gate that restates another item.
-const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading.'
+const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. BOX FORM (P-29), for every item that is not a human gate: it is NOT conforming when its result is read in the output of its command instead of its exit code (the command prints a number or a list for the reader to compare); when its type is `change` and its command would succeed without the work of the pull request (it passes on the base, or checks nothing the work adds); or when its type is `non-regression` and its command NAMES a path that the pull request adds (a suite that merely includes the new path is conforming).'
 // --- planCheckPrompt:start --- (pure & self-contained — keep extractable by the flow suite)
 // The plan-check judge's input (#727): the plan text, then the criteria. The verdict is the judge's (haiku); a test pins what reaches it.
-function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote) {
+// One line per non-gate box: its id, type, expected exit code and command, which the plan text does not carry (P-29).
+function boxFormLines(entries) {
+  const lines = []
+  ;(Array.isArray(entries) ? entries : []).forEach((entry, index) => {
+    if (!entry || entry.humanGate === true) return
+    lines.push(`- box ac:${index + 1}: type=${entry.type} expectedExit=${entry.expectedExit} command=${JSON.stringify(entry.command)}`)
+  })
+  return lines
+}
+function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries) {
+  const boxes = boxFormLines(entries)
   return `You are a cheap, binary conformance gate on Sam's plan for issue #${issueNumber} — verify it against the plan text below (authoritative; do NOT re-read the issue from GitHub).\n\n` +
     `PLAN:\n${plan}\n\n` +
+    (boxes.length > 0 ? `BOXES (the type, the expected exit code and the command of each non-gate box; judge BOX FORM on these):\n${boxes.join('\n')}\n\n` : '') +
     `Verify: (1) a corpus/asset spec is cited when one exists, for human-facing/asset lanes; (2) any external interface is cited from a REAL observed payload, never reconstructed; (3) human-facing/asset lanes have a written output example + named content contracts. Lanes with no human-facing/asset deliverable (pure backend/mechanical) auto-pass item (3) as N/A.\n` +
     `(4) CONFORMANCE COMPLETENESS: the plan MUST contain an acceptance-checklist section. A criterion is an ORPHAN only when it names a concrete deliverable or behavior that no plan step addresses => NOT_CONFORMING (list each orphan in issues). Standard boilerplate verification criteria — full regression/test suite green, lint clean, format-check clean, scope-guard/diff-stat checks — are gate-level (satisfied by the project's own build/test/format commands, never authored as a dedicated plan step) and are EXEMPT from this check; never flag them as orphans. No acceptance-checklist section at all => NOT_CONFORMING.\n` +
     `(5) ACCEPTANCE PROOF CHECK: NOT_CONFORMING (list each offending item in issues) when an acceptance item has no executed command with its verbatim quoted output in the plan (Proof log), or is phrased as an external-world state or a "no known X" / "absence of Y" claim about anything outside the diff. EXEMPTION: a read-only confirmation of an action that was already authorized and executed (a run-status query, a policy read, a log read) is conforming although it reads the outside world, when its Proof-log entry is its command (with the verbatim output when the action happened before planning and the command can run in the worktree, otherwise the command alone with the words "not runnable at planning") and the item text cites the earlier human decision inline; every other external-world state and every "no known X" claim stays NOT_CONFORMING. When you refuse a read-only confirmation item for a missing inline citation or command, put the REWRITTEN item (text with the inline citation, plus the command) in \`issues\`, so Sam can paste it in the amendment round. ${readOnlyRule} ${humanGateNote}\n` +
@@ -3648,7 +3881,7 @@ function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote) {
 }
 // --- planCheckPrompt:end ---
 // #182: Sam's instruction for the checklist as data; ends the scout prompt (see validateAcceptanceItems for the refusals).
-const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. `command` is the command that proves the item, when there is one. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Do not return `acceptanceChecklist`.'
+const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command?, expectedExit?, type? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. Every item that is not a human gate carries `command` (the command that proves it), `expectedExit` (the exit code it must give on the final tree) and `type` (`change`: it must fail on the base; `non-regression`). The script refuses a missing one, a command that hides its exit code (a last `;` or `||` branch that is `true`, `:`, `echo` or `exit 0`) and a command holding a `<placeholder>`. The plan check also refuses a box whose result is read in the output of its command instead of its exit code, a `change` box whose command would succeed without the work, and a `non-regression` box whose command NAMES a path that the pull request adds. REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; test and build commands are replayable. A proof command only reads outside the clone, and a confirmation an authenticated GitHub read can decide is a command box, not a human gate. Anything else (a lasting write outside the clone, an action a person performs after the review, a judgement) is a human gate. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Do not return `acceptanceChecklist`.'
 // #153: checklist lines (`- [ ]`) Sam returned in acceptanceChecklist that are absent from the
 // returned plan text. Pure string ops, no regex. Empty checklist => [] (nothing to compare).
 const planMissingChecklistLines = (plan, checklist) => {
@@ -3656,7 +3889,7 @@ const planMissingChecklistLines = (plan, checklist) => {
   return String(checklist || '').split('\n').map((l) => l.trim())
     .filter((l) => l.startsWith('- [ ]') && !text.includes(l))
 }
-const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = '' } = {}) => {
+const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = '', frozenBlock = '' } = {}) => {
   // B4: whenever the design-step trigger fired for this issue, the plan MUST
   // explicitly answer the split question. Recomputed here (not a captured outer const) so this
   // function is self-contained and callable from either call site.
@@ -3694,7 +3927,7 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
     `Then return GO/NO-GO, the COMPLETE text of the artifact in the \`plan\` field (NEVER a summary or pointer to the artifact; the plan gate judges only this field and refuses a plan lacking an acceptance item's line, see the ACCEPTANCE ITEMS RULE below), and the artifact path in \`planPath\` (use "${planPath}"), and \`targetFiles\`: the worktree-RELATIVE paths your steps modify, delete or create (repo-relative, no absolute path, no \`..\`; at most 25 paths, more is refused; when your plan touches no file, return an empty list AND write the line \`targetFiles: none\` in the plan). ${ACCEPTANCE_ITEMS_RULE}\n\n` +
     `OUTPUT-SPEC GATE: if this is a human-facing deliverable (asset/render/copy/UI-visible), the plan MUST start from a concrete OUTPUT EXAMPLE with named content contracts, and MUST cite any existing corpus/asset spec (precedent: a similar prior deliverable, if one exists). If no spec exists, propose the contract for human validation — do not skip it.\n` +
     `OBSERVED-INTERFACES RULE: any step consuming an external interface MUST cite a REAL observed payload. REUSE a provided field (e.g. \`qr_url\`) over reconstructing it — reconstruction is a plan defect.\n` +
-    `VERSION RULE: do NOT bump .claude-plugin/plugin.json or the BUILD line; the Lead's scripts/lead-merge.sh bumps at merge time.${designStepBlock}${fixBlock}${auditFixBlock}${reviewFixBlock}`
+    `VERSION RULE: do NOT bump .claude-plugin/plugin.json or the BUILD line; the Lead's scripts/lead-merge.sh bumps at merge time.${designStepBlock}${frozenBlock}${fixBlock}${auditFixBlock}${reviewFixBlock}`
 }
 
 // ---------------------------------------------------------------------------
@@ -3731,6 +3964,8 @@ if (after('plan', entryStage)) {
   // byte-identical to the state before this mechanism existed — `planPass` is monotonic across outer iterations and equals
   // `planAttempt` whenever the stage never amends, so labels/fixture indices (1, 2, …) are
   // unchanged off-path.
+  // #753: the list a previous plan published (null: none, or unreadable: fail-open, #755 closes it at merge).
+  const frozenPrevious = (await readFrozenList('frozen-list')).list
   let sam = null
   let planPass = 0
   let auditRound = 0
@@ -3752,7 +3987,7 @@ if (after('plan', entryStage)) {
 
       sam = await callAgentSafe(
         'sam',
-        samScoutPrompt({ fixBlock, auditFixBlock }),
+        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenPrevious) }),
         { agentType: 'Sam', phase: planPhase, schema: SAM, label: `scout-issue-${issue}-${planPass}`, model: scoutModel },
         planPass,
       )
@@ -3775,15 +4010,21 @@ if (after('plan', entryStage)) {
       // refusal (a human-gate item that carries a command, a malformed item) goes through this same NOT_CONFORMING loop.
       // Valid items are numbered and rendered (ids = positions) for Nick and Morgan below.
       const itemEntries = Array.isArray(sam.acceptanceItems) ? sam.acceptanceItems : null
-      const itemIssues = itemEntries ? validateAcceptanceItems(itemEntries) : []
+      const itemIssues = itemEntries ? itemEntryIssues(itemEntries) : []
       const targetIssues = planTargetIssues(sam.plan, sam.targetFiles)
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
-      samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(numberItems(itemEntries), itemEntries, sam.plan) : null
+      samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
       if (itemEntries && contractAbsent(itemEntries, sam.plan)) {
         log('Plan gate: the items carry commands but the plan carries no `proof-command` line, so no box is bound and the run proves its boxes as today (DEBT(#638))')
       }
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
-      const scriptIssues = itemIssues.concat(targetIssues, proofIssues)
+      // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
+      const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenPrevious, samAcceptanceItems, sam.listChangeReasons) : []
+      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues)
+      if (listIssues.length > 0) {
+        trace.push(`frozen-list-reasons-refused:${planPass}`)
+        log(`Plan-verification gate: ${listIssues.length} frozen-list problem(s) found by the script — refusing without a plan-check call`)
+      }
       acceptanceBlock = samAcceptanceItems ? renderChecklist(samAcceptanceItems) : ''
       if (proofIssues.length > 0) {
         trace.push(`plan-proof-commands-refused:${planPass}`)
@@ -3818,7 +4059,7 @@ if (after('plan', entryStage)) {
           }
         : await callAgentSafe(
         'planCheck',
-        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE),
+        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries),
         { schema: PLAN_CHECK, label: `plan-check-${issue}-${planPass}`, model: 'haiku' },
         planPass,
       )
@@ -3826,7 +4067,9 @@ if (after('plan', entryStage)) {
         return finish(STATUS['plan-check-died'], { issue, planPath, trace })
       }
 
-      if (planCheck.verdict === 'CONFORMING') break
+      if (planCheck.verdict === 'CONFORMING') {
+        break
+      }
 
       if (planAttempt >= maxPlanAttempts) {
         log(`Plan-verification gate: NOT_CONFORMING after ${planAttempt} attempt(s) — escalating`)
@@ -3940,6 +4183,22 @@ if (after('plan', entryStage)) {
     })
   }
 
+  // #753: the plan is approved here (every gate above passed): publish the list as the next version when it differs from the
+  // latest one. Only this plan-stage exit writes it (never an amendment, a resume or the dev stage). Fail-open on a write failure.
+  if (samAcceptanceItems && !simulate && !dryRun && !probeOnly) {
+    const version = frozenPrevious ? frozenPrevious.version + 1 : 1
+    const unchanged = frozenPrevious && JSON.stringify(frozenPrevious.items.map(frozenListItem)) === JSON.stringify(samAcceptanceItems.map(frozenListItem))
+    if (!unchanged) {
+      const diff = diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons)
+      const body = renderFrozenList({ issue, version, items: samAcceptanceItems, reasons: sam.listChangeReasons, diff })
+      const written = await prWrite('issue-comment', `frozen-list-v${version}`, 0, ['--number', issue, '--marker', frozenListMarker(issue, version), '--body-b64', base64Utf8(body)])
+      if (!written || written.result === 'failed') {
+        trace.push('frozen-list-unpublished')
+        log(`Frozen list: version ${version} could not be published (${written ? written.reason : prWriteFailure}) — fail-open`)
+      }
+    }
+  }
+
   if (gate('plan')) {
     planTargetsInHand = sam.targetFiles
     const planReference = await planReferenceFor(sam.plan)
@@ -3980,8 +4239,17 @@ if (samPlan === null && (after('dev', entryStage) || after('review', entryStage)
 // and Morgan is still asked for `boxes` by id. A plan without ids keeps today's legacy path (items null, block '').
 if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'review')) {
   samAcceptanceItems = itemsFromPlan(planText)
+  // #753: the latest published version of the list wins over whatever planText carries (a relaunch never changes the list).
+  // Nothing published (a run that predates the list) or unreadable: planText decides, as before.
+  const publishedList = (await readFrozenList('frozen-list-resume')).list
+  if (publishedList) {
+    if (JSON.stringify(samAcceptanceItems) !== JSON.stringify(publishedList.items.map(({ id, text, humanGate }) => ({ id, text, humanGate })))) {
+      log(`Resume at entryStage='${entryStage}': the published list (version ${publishedList.version}) wins over the boxes of planText.`)
+    }
+    samAcceptanceItems = publishedList.items
+  }
   // #631: the proof commands of planText bind only when they hash to planRef.commandsDigest (no digest binds nothing).
-  if (samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
+  if (!publishedList && samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
     const held = withCommands(samAcceptanceItems, commandsFromPlan(planText))
     if (commandsDigest(held, sha256Hex) !== planReferenceArgument.commandsDigest) {
       throw new Error('plan-ref-mismatch: the proof-command lines of planText do not hash to planRef.commandsDigest; nothing ran. Relaunch from the planRef of the latest result, or in full form with planText; see docs/consumer-reference.md (plan-ref-mismatch).')
@@ -5335,19 +5603,39 @@ if (after('review', entryStage)) {
       planAmendRounds++
       trace.push(`plan-amend-round:${round}`)
       log(`Round ${round}: routing ${planRoutes.length} plan-defect item(s) to Sam for a plan amendment (amend round ${planAmendRounds}/${maxPlanAmendRounds})`)
-      const samAmend = await callAgentSafe(
-        'sam',
-        samScoutPrompt({ reviewFixBlock: composeReviewFixBlock(planRoutes) }),
-        { agentType: 'Sam', phase: roundPhase, schema: SAM, label: `scout-amend-${issue}-r${round}`, model: scoutModel },
-        round,
-      )
-      if (isAgentDeath(samAmend)) {
-        return finish(STATUS['plan-died'], { issue, planPath, trace })
-      }
-      if (samAmend.decision === 'NO-GO') {
-        log(`Sam (plan amendment): NO-GO — ${samAmend.rationale || 'see report'}`)
-        await updateStatus('Blocked')
-        return finish(STATUS['no-go'], { reason: samAmend.rationale, plan: samAmend.plan, trace })
+      // #752: an amended checklist the script refuses (the plan contract, a human gate carrying a command, a bad proof line) goes
+      // back to Sam with the refusals, up to maxPlanAttempts attempts; only then does the run escalate. The amendment feeds the
+      // checks and the sync below, never anything else.
+      let samAmend = null
+      let amendEntries = null
+      let amendIssues = []
+      let amendBound = null
+      let amendFix = ''
+      const amendOptions = { agentType: 'Sam', phase: roundPhase, schema: SAM, label: `scout-amend-${issue}-r${round}`, model: scoutModel }
+      for (let amendAttempt = 1; amendAttempt <= maxPlanAttempts; amendAttempt++) {
+        samAmend = await callAgentSafe(
+          'sam',
+          samScoutPrompt({ reviewFixBlock: composeReviewFixBlock(planRoutes), fixBlock: amendFix }),
+          amendAttempt === 1 ? amendOptions : { ...amendOptions, label: `scout-amend-${issue}-r${round}-${amendAttempt}` },
+          amendAttempt === 1 ? round : `${round}.${amendAttempt}`,
+        )
+        if (isAgentDeath(samAmend)) {
+          return finish(STATUS['plan-died'], { issue, planPath, trace })
+        }
+        if (samAmend.decision === 'NO-GO') {
+          log(`Sam (plan amendment): NO-GO — ${samAmend.rationale || 'see report'}`)
+          await updateStatus('Blocked')
+          return finish(STATUS['no-go'], { reason: samAmend.rationale, plan: samAmend.plan, trace })
+        }
+        // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
+        amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
+        amendIssues = amendEntries ? itemEntryIssues(amendEntries) : []
+        amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(withContract(numberItems(amendEntries), amendEntries), amendEntries, samAmend.plan) : null
+        if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
+        if (amendIssues.length === 0 || amendAttempt >= maxPlanAttempts) break
+        trace.push(`plan-amend-refused:${round}:${amendAttempt}`)
+        log(`Round ${round}: the amended acceptance items are refused by the script (attempt ${amendAttempt}) — looping back to Sam`)
+        amendFix = `\n\nTHE SCRIPT REFUSED YOUR AMENDED ACCEPTANCE ITEMS (attempt ${amendAttempt}) — fix ALL of these before resubmitting:\n${amendIssues.map((issueText) => `- ${issueText}`).join('\n')}`
       }
       samPlan = appendLanesLine(samAmend.plan, lanesDevelopment)
       resetPlanReference()
@@ -5355,17 +5643,18 @@ if (after('review', entryStage)) {
       // The amendment renumbers the boxes (an id is a position): the blockers of the rounds before it are not the same
       // boxes as the ones after it, so the history that reviewProgress compares is dropped.
       previousRoundItems = null
-      // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
-      const amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
-      const amendIssues = amendEntries ? validateAcceptanceItems(amendEntries) : []
-      const amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(numberItems(amendEntries), amendEntries, samAmend.plan) : null
-      if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
-      if (amendBound && amendIssues.length === 0) {
+      // #753: the list changes only through a new plan. With a list in hand (published, or rebuilt from the plan) the amended items
+      // are ignored: the amendment is for the plan text and the code. A run with no list at all keeps the legacy behaviour.
+      const listKept = samAcceptanceItems !== null
+      if (amendBound && amendIssues.length === 0 && listKept) {
+        trace.push(`plan-amend-list-kept:${round}`)
+        log(`Round ${round}: the amendment's acceptance items are ignored: the list changes only through a new plan`)
+      } else if (amendBound && amendIssues.length === 0) {
         samAcceptanceItems = r2ItemText === null ? amendBound : withR2Item(amendBound, r2ItemText)
         acceptanceBlock = renderChecklist(samAcceptanceItems)
       }
       if (amendIssues.length > 0) log(`Round ${round}: the amended acceptance items are refused by the script (${amendIssues.join(' | ')}) — not synced`)
-      const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(amendEntries ? acceptanceBlock : samAmend.acceptanceChecklist, round)
+      const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(amendEntries || listKept ? acceptanceBlock : samAmend.acceptanceChecklist, round)
       if (!acceptanceSynced) {
         await updateStatus('Blocked')
         return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round, trace })

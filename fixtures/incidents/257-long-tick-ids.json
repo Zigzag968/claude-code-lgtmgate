@@ -1,5 +1,6 @@
 {
   "name": "257-long-tick-ids",
+  "note": "Edited after capture (issue 752, P-01): the acceptance items of the replayed plans gained the command, expectedExit and type fields that the plan contract requires, and a command that ended in a hiding branch was rewritten, so the plans pass the contract; the rest is the capture.",
   "args": {
     "issue": 257,
     "brief": "_",
@@ -92,22 +93,30 @@
         {
           "text": "`node scripts/check-1.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-1.cjs; echo $?"
+          "command": "node scripts/check-1.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-2.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-2.cjs; echo $?"
+          "command": "node scripts/check-2.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-3.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-3.cjs; echo $?"
+          "command": "node scripts/check-3.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-4.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-4.cjs; echo $?"
+          "command": "node scripts/check-4.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "the maintainer approves the one-way door 5",
@@ -116,22 +125,30 @@
         {
           "text": "`node scripts/check-6.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-6.cjs; echo $?"
+          "command": "node scripts/check-6.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-7.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-7.cjs; echo $?"
+          "command": "node scripts/check-7.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-8.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-8.cjs; echo $?"
+          "command": "node scripts/check-8.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-9.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-9.cjs; echo $?"
+          "command": "node scripts/check-9.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "the maintainer approves the one-way door 10",
@@ -140,25 +157,33 @@
         {
           "text": "`node scripts/check-11.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-11.cjs; echo $?"
+          "command": "node scripts/check-11.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-12.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-12.cjs; echo $?"
+          "command": "node scripts/check-12.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-13.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-13.cjs; echo $?"
+          "command": "node scripts/check-13.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "`node scripts/check-14.cjs; echo $?` prints `0`",
           "humanGate": false,
-          "command": "node scripts/check-14.cjs; echo $?"
+          "command": "node scripts/check-14.cjs",
+          "expectedExit": 0,
+          "type": "change"
         }
       ],
-      "plan": "Plan of the long checklist.\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `node scripts/check-1.cjs; echo $?` prints `0`\n- [ ] <!-- ac:2 --> `node scripts/check-2.cjs; echo $?` prints `0`\n- [ ] <!-- ac:3 --> `node scripts/check-3.cjs; echo $?` prints `0`\n- [ ] <!-- ac:4 --> `node scripts/check-4.cjs; echo $?` prints `0`\n- [ ] <!-- ac:5 --> [human-gate] the maintainer approves the one-way door 5\n- [ ] <!-- ac:6 --> `node scripts/check-6.cjs; echo $?` prints `0`\n- [ ] <!-- ac:7 --> `node scripts/check-7.cjs; echo $?` prints `0`\n- [ ] <!-- ac:8 --> `node scripts/check-8.cjs; echo $?` prints `0`\n- [ ] <!-- ac:9 --> `node scripts/check-9.cjs; echo $?` prints `0`\n- [ ] <!-- ac:10 --> [human-gate] the maintainer approves the one-way door 10\n- [ ] <!-- ac:11 --> `node scripts/check-11.cjs; echo $?` prints `0`\n- [ ] <!-- ac:12 --> `node scripts/check-12.cjs; echo $?` prints `0`\n- [ ] <!-- ac:13 --> `node scripts/check-13.cjs; echo $?` prints `0`\n- [ ] <!-- ac:14 --> `node scripts/check-14.cjs; echo $?` prints `0`\n\nproof-command ac:1: node scripts/check-1.cjs; echo $?\nproof-command ac:2: node scripts/check-2.cjs; echo $?\nproof-command ac:3: node scripts/check-3.cjs; echo $?\nproof-command ac:4: node scripts/check-4.cjs; echo $?\nproof-command ac:6: node scripts/check-6.cjs; echo $?\nproof-command ac:7: node scripts/check-7.cjs; echo $?\nproof-command ac:8: node scripts/check-8.cjs; echo $?\nproof-command ac:9: node scripts/check-9.cjs; echo $?\nproof-command ac:11: node scripts/check-11.cjs; echo $?\nproof-command ac:12: node scripts/check-12.cjs; echo $?\nproof-command ac:13: node scripts/check-13.cjs; echo $?\nproof-command ac:14: node scripts/check-14.cjs; echo $?\n"
+      "plan": "Plan of the long checklist.\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `node scripts/check-1.cjs; echo $?` prints `0`\n- [ ] <!-- ac:2 --> `node scripts/check-2.cjs; echo $?` prints `0`\n- [ ] <!-- ac:3 --> `node scripts/check-3.cjs; echo $?` prints `0`\n- [ ] <!-- ac:4 --> `node scripts/check-4.cjs; echo $?` prints `0`\n- [ ] <!-- ac:5 --> [human-gate] the maintainer approves the one-way door 5\n- [ ] <!-- ac:6 --> `node scripts/check-6.cjs; echo $?` prints `0`\n- [ ] <!-- ac:7 --> `node scripts/check-7.cjs; echo $?` prints `0`\n- [ ] <!-- ac:8 --> `node scripts/check-8.cjs; echo $?` prints `0`\n- [ ] <!-- ac:9 --> `node scripts/check-9.cjs; echo $?` prints `0`\n- [ ] <!-- ac:10 --> [human-gate] the maintainer approves the one-way door 10\n- [ ] <!-- ac:11 --> `node scripts/check-11.cjs; echo $?` prints `0`\n- [ ] <!-- ac:12 --> `node scripts/check-12.cjs; echo $?` prints `0`\n- [ ] <!-- ac:13 --> `node scripts/check-13.cjs; echo $?` prints `0`\n- [ ] <!-- ac:14 --> `node scripts/check-14.cjs; echo $?` prints `0`\n\nproof-command ac:1: node scripts/check-1.cjs\nproof-command ac:2: node scripts/check-2.cjs\nproof-command ac:3: node scripts/check-3.cjs\nproof-command ac:4: node scripts/check-4.cjs\nproof-command ac:6: node scripts/check-6.cjs\nproof-command ac:7: node scripts/check-7.cjs\nproof-command ac:8: node scripts/check-8.cjs\nproof-command ac:9: node scripts/check-9.cjs\nproof-command ac:11: node scripts/check-11.cjs\nproof-command ac:12: node scripts/check-12.cjs\nproof-command ac:13: node scripts/check-13.cjs\nproof-command ac:14: node scripts/check-14.cjs\n"
     },
     "probe-257-lines-plan-artifact-r0": [
       {
@@ -279,8 +304,8 @@
       ]
     },
     "probe-257-pr-state-window-end-r0": {
-      "line": "PROBE name=pr-state exit=0 sha=ef588e8a052fe426c596adf12f33c625c9966b19848adb1c9578281ac7573f02 cmd=ee4e27b29728e7f86cac291ee6ef1c4a069daa535b05b0d6a3424a8db0fcdb0a json={\"now\":\"2026-10-03T17:42:40Z\",\"headRefName\":\"feat/issue-257\",\"headRefOid\":\"a996535df7d4c4b7b66f0ffa37c7a503c78b5990\",\"bodyDigest\":\"5a0fdef5ceaa\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-03T17:29:04Z\",\"commitCount\":2,\"reviewCommentIds\":[\"IC_kwDOUzMNuc8AAAABY_IDVQ\"],\"openIssues\":[],\"openIssuesTruncated\":false,\"reviewKeys\":[\"097fdd4514b74e18\",\"0f41ad2bc646d963\",\"1d8b9eca9daa2869\",\"27be574833df557e\",\"4355ef2b9628b00c\",\"5b2fa4d4f72c3c09\",\"5ea25c68c1737280\",\"844b7e159f44f49c\",\"a9280b6108c7f0ed\",\"a9f18235a8c7331e\",\"b181605e1dbc6bf4\",\"eb3795bd50c7426d\"]}",
-      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=ef588e8a052fe426c596adf12f33c625c9966b19848adb1c9578281ac7573f02 cmd=ee4e27b29728e7f86cac291ee6ef1c4a069daa535b05b0d6a3424a8db0fcdb0a json={\"now\":\"2026-10-03T17:42:40Z\",\"headRefName\":\"feat/issue-257\",\"headRefOid\":\"a996535df7d4c4b7b66f0ffa37c7a503c78b5990\",\"bodyDigest\":\"5a0fdef5ceaa\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-03T17:29:04Z\",\"commitCount\":2,\"reviewCommentIds\":[\"IC_kwDOUzMNuc8AAAABY_IDVQ\"],\"openIssues\":[],\"openIssuesTruncated\":false,\"reviewKeys\":[\"097fdd4514b74e18\",\"0f41ad2bc646d963\",\"1d8b9eca9daa2869\",\"27be574833df557e\",\"4355ef2b9628b00c\",\"5b2fa4d4f72c3c09\",\"5ea25c68c1737280\",\"844b7e159f44f49c\",\"a9280b6108c7f0ed\",\"a9f18235a8c7331e\",\"b181605e1dbc6bf4\",\"eb3795bd50c7426d\"]}"
+      "line": "PROBE name=pr-state exit=0 sha=ef588e8a052fe426c596adf12f33c625c9966b19848adb1c9578281ac7573f02 cmd=ee4e27b29728e7f86cac291ee6ef1c4a069daa535b05b0d6a3424a8db0fcdb0a json={\"now\":\"2026-10-03T17:42:40Z\",\"headRefName\":\"feat/issue-257\",\"headRefOid\":\"a996535df7d4c4b7b66f0ffa37c7a503c78b5990\",\"bodyDigest\":\"5a0fdef5ceaa\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-03T17:29:04Z\",\"commitCount\":2,\"reviewCommentIds\":[\"IC_kwDOUzMNuc8AAAABY_IDVQ\"],\"openIssues\":[],\"openIssuesTruncated\":false,\"reviewKeys\":[\"d590747a84fcb5bd\",\"4877b8803b3d94c6\",\"630c72f51c8ef0a7\",\"b8c61be476c17530\",\"e4b8500633363d64\",\"765fbb93b0522a7e\",\"862348bfeb556206\",\"6d4bcbb93fa37e5a\",\"a2f9c5454781f350\",\"fc981c7df02c4151\",\"eee97d7b711dc099\",\"555a2d239b8c3698\"]}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=ef588e8a052fe426c596adf12f33c625c9966b19848adb1c9578281ac7573f02 cmd=ee4e27b29728e7f86cac291ee6ef1c4a069daa535b05b0d6a3424a8db0fcdb0a json={\"now\":\"2026-10-03T17:42:40Z\",\"headRefName\":\"feat/issue-257\",\"headRefOid\":\"a996535df7d4c4b7b66f0ffa37c7a503c78b5990\",\"bodyDigest\":\"5a0fdef5ceaa\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-03T17:29:04Z\",\"commitCount\":2,\"reviewCommentIds\":[\"IC_kwDOUzMNuc8AAAABY_IDVQ\"],\"openIssues\":[],\"openIssuesTruncated\":false,\"reviewKeys\":[\"d590747a84fcb5bd\",\"4877b8803b3d94c6\",\"630c72f51c8ef0a7\",\"b8c61be476c17530\",\"e4b8500633363d64\",\"765fbb93b0522a7e\",\"862348bfeb556206\",\"6d4bcbb93fa37e5a\",\"a2f9c5454781f350\",\"fc981c7df02c4151\",\"eee97d7b711dc099\",\"555a2d239b8c3698\"]}"
     },
     "probe-257-pr-write-acceptance-tick-r0": {
       "line": "PROBE name=pr-write exit=0 sha=db2f30184e8065f3d07db54de61195197fdc381c47b9ebb2b27e38b0c62b0499 cmd=2802f2e66e6820d276fa8b9e471b189c60a0a00507f49549c93069a2ce354d60 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":3728}",
@@ -313,6 +338,14 @@
     "probe-257-pr-write-run-state-ready-pending-human-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=42d0c4d84051b6ebc2709fb9e162dd4ad6c17d589471b05a9ba8c118e5fef505 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=42d0c4d84051b6ebc2709fb9e162dd4ad6c17d589471b05a9ba8c118e5fef505 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-257-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=8a3a4aea4cc0ccfa630066d4a775f261c18c29b25530ebc543b9ac24180629f8 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=09260e65339e80d825aef90ab2ceebb1e3d997dce46a623545618f286c197c31"
+    },
+    "probe-257-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=c9ac358771b4c43ba53571eae9db29e5170d5fbbe3e0443d3697d27db46e7d5e json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=a77723fc35be8c97a7be32b77130734327c04b6689e54094cfd73015dba0dbab"
     }
   },
   "expect": {
@@ -324,7 +357,9 @@
       "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:lines:haiku",
+      "probe:lines:haiku",
       "plan-artifact-unreadable",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku",
       "probe:preflight:haiku",
       "probe:preflight:haiku",
@@ -348,10 +383,12 @@
       "probe-257-provision-freshness-provision-freshness-r0",
       "probe-257-pr-write-run-state-plan-r0",
       "diagnose-issue-257",
+      "probe-257-lines-frozen-list-r0",
       "scout-issue-257-1",
       "probe-257-lines-plan-artifact-r0",
       "probe-257-lines-plan-artifact-r0",
       "plan-check-257-1",
+      "probe-257-pr-write-frozen-list-v1-r0",
       "probe-257-pr-write-run-state-dev-r0",
       "probe-257-preflight-dev-r0",
       "nick-issue-257",

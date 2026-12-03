@@ -3,12 +3,12 @@
   "private": true,
   "description": "Dev tooling of this repository only; not shipped to consumers",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.13"
   },
   "devDependencies": {
     "@ls-lint/ls-lint": "2.3.2",
-    "eslint": "10.15.0",
-    "eslint-plugin-unicorn": "79.0.0",
+    "eslint": "10.16.0",
+    "eslint-plugin-unicorn": "80.0.0",
     "shellcheck": "4.1.0"
   },
   "scripts": {

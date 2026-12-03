@@ -110,27 +110,37 @@
         {
           "text": "`grep -n \"MINIMALITY\" workflows/deliver-pipeline.js` shows the criterion in the plan-check prompt (written as `command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js`).",
           "humanGate": false,
-          "command": "command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js"
+          "command": "command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "A prompt-preview test T624a in `templates/test-deliver-pipeline.js` asserts the MINIMALITY text and the NOT_CONFORMING consequence are in the plan-check prompt source.",
           "humanGate": false,
-          "command": "command grep -nF \"T624a\" templates/test-deliver-pipeline.js"
+          "command": "command grep -nF \"T624a\" templates/test-deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "A fixture test T624b replays an unneeded-mechanism verdict and the gate returns NOT_CONFORMING (escalate plan-not-conforming) naming the mechanism.",
           "humanGate": false,
-          "command": "command grep -nF \"T624b\" templates/test-deliver-pipeline.js"
+          "command": "command grep -nF \"T624b\" templates/test-deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "The model-call ratchet check still passes (no new model call added).",
           "humanGate": false,
-          "command": "env GUARDS_ONLY=r1 node scripts/guards.cjs"
+          "command": "env GUARDS_ONLY=r1 node scripts/guards.cjs",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "The full offline test suite passes on the branch.",
           "humanGate": false,
-          "command": "node scripts/run-flow-suite.cjs"
+          "command": "node scripts/run-flow-suite.cjs",
+          "expectedExit": 0,
+          "type": "change"
         }
       ],
       "plan": "_\n\n_\n\n_\n\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n\n- [ ] <!-- ac:1 --> `grep -n \"MINIMALITY\" workflows/deliver-pipeline.js` shows the criterion in the plan-check prompt (written as `command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js`).\n- [ ] <!-- ac:2 --> A prompt-preview test T624a in `templates/test-deliver-pipeline.js` asserts the MINIMALITY text and the NOT_CONFORMING consequence are in the plan-check prompt source.\n- [ ] <!-- ac:3 --> A fixture test T624b replays an unneeded-mechanism verdict and the gate returns NOT_CONFORMING (escalate plan-not-conforming) naming the mechanism.\n- [ ] <!-- ac:4 --> The model-call ratchet check still passes (no new model call added).\n- [ ] <!-- ac:5 --> The full offline test suite passes on the branch.\n\nproof-command ac:1: command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js\nproof-command ac:2: command grep -nF \"T624a\" templates/test-deliver-pipeline.js\nproof-command ac:3: command grep -nF \"T624b\" templates/test-deliver-pipeline.js\nproof-command ac:4: env GUARDS_ONLY=r1 node scripts/guards.cjs\nproof-command ac:5: node scripts/run-flow-suite.cjs\n\n_\n\n_\n\n_\n_\n_\n\n_\n_\n_\n\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n"
@@ -260,6 +270,14 @@
     "probe-624-pr-write-decision-log-r0": {
       "line": "PROBE name=pr-write exit=0 sha=78ed42353e70f3894fcf770eb575470551e302680198d76eb9f14fe97822d7fc cmd=bb9d9d0fc5c2e4d6f1474141cf3dcc03cae32c5c4dfd857115490609715297c5 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":73}",
       "verify": "VERIFY ok linesha=107720177a3ca0a8b60ed83a9ab1e83fc80b3025ca068473a95f49947c9aee1e"
+    },
+    "probe-624-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=2d418d33589a2045e755000c75c544482e4c1ef36199754ae6ee3864fa852460 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=eece63c2c28f015bb55a20f3bc428cda8236cc6cae49b888e1a7138f5c6d1f33"
+    },
+    "probe-624-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=d295f43cc8f1b89acc8e1368a9a8f796512821d750443b354f014bd69a965cc6 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=a983c0f5852dd676f59e5f99af621341e31b903147c6b209184e01690dd13d59"
     }
   },
   "expect": {
@@ -272,7 +290,9 @@
       "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:lines:haiku",
+      "probe:lines:haiku",
       "plan-artifact-unreadable",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku",
       "probe:preflight:haiku",
       "probe:preflight:haiku",
@@ -307,10 +327,12 @@
       "probe-624-provision-freshness-provision-freshness-r0",
       "probe-624-pr-write-run-state-plan-r0",
       "diagnose-issue-624",
+      "probe-624-lines-frozen-list-r0",
       "scout-issue-624-1",
       "probe-624-lines-plan-artifact-r0",
       "probe-624-lines-plan-artifact-r0",
       "plan-check-624-1",
+      "probe-624-pr-write-frozen-list-v1-r0",
       "probe-624-pr-write-run-state-dev-r0",
       "probe-624-preflight-dev-r0",
       "nick-issue-624",
