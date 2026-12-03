@@ -1,0 +1,1360 @@
+{
+  "name": "753-frozen-list-functions",
+  "blocks": [
+    "frozenList"
+  ],
+  "cases": [
+    {
+      "fn": "frozenListMarker",
+      "args": [
+        753,
+        2
+      ],
+      "expect": {
+        "returns": "<!-- pipeline-frozen-list:issue-753 v=2 -->"
+      }
+    },
+    {
+      "fn": "frozenListReadCommand",
+      "args": [
+        753
+      ],
+      "expect": {
+        "returns": "node \"$LGTMGATE_TEMPLATES/frozen-list.cjs\" read 753"
+      }
+    },
+    {
+      "fn": "diffFrozenList",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          },
+          {
+            "id": 3,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": {
+          "kept": [
+            {
+              "from": 1,
+              "to": 1
+            },
+            {
+              "from": 2,
+              "to": 2
+            },
+            {
+              "from": 3,
+              "to": 3
+            }
+          ],
+          "changed": [],
+          "added": []
+        }
+      }
+    },
+    {
+      "fn": "diffFrozenList",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": {
+          "kept": [
+            {
+              "from": 1,
+              "to": 1
+            },
+            {
+              "from": 3,
+              "to": 2
+            }
+          ],
+          "changed": [
+            {
+              "from": 2
+            }
+          ],
+          "added": []
+        }
+      }
+    },
+    {
+      "fn": "diffFrozenList",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          },
+          {
+            "id": 3,
+            "text": "c2",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": {
+          "kept": [
+            {
+              "from": 1,
+              "to": 1
+            },
+            {
+              "from": 2,
+              "to": 2
+            }
+          ],
+          "changed": [
+            {
+              "from": 3
+            }
+          ],
+          "added": [
+            3
+          ]
+        }
+      }
+    },
+    {
+      "fn": "diffFrozenList",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          },
+          {
+            "id": 3,
+            "text": "c2",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        [
+          {
+            "id": 3,
+            "reason": " the net joins the box ",
+            "to": 3
+          }
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "kept": [
+            {
+              "from": 1,
+              "to": 1
+            },
+            {
+              "from": 2,
+              "to": 2
+            }
+          ],
+          "changed": [
+            {
+              "from": 3,
+              "reason": "the net joins the box",
+              "to": 3
+            }
+          ],
+          "added": [
+            3
+          ]
+        }
+      }
+    },
+    {
+      "fn": "diffFrozenList",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          },
+          {
+            "id": 2,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 3,
+            "text": "b",
+            "humanGate": true
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": {
+          "kept": [
+            {
+              "from": 1,
+              "to": 2
+            },
+            {
+              "from": 2,
+              "to": 3
+            },
+            {
+              "from": 3,
+              "to": 1
+            }
+          ],
+          "changed": [],
+          "added": []
+        }
+      }
+    },
+    {
+      "fn": "diffFrozenList",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          },
+          {
+            "id": 3,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          },
+          {
+            "id": 4,
+            "text": "d",
+            "humanGate": true
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": {
+          "kept": [
+            {
+              "from": 1,
+              "to": 1
+            },
+            {
+              "from": 2,
+              "to": 2
+            },
+            {
+              "from": 3,
+              "to": 3
+            }
+          ],
+          "changed": [],
+          "added": [
+            4
+          ]
+        }
+      }
+    },
+    {
+      "fn": "diffFrozenList",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a2"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          },
+          {
+            "id": 3,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": {
+          "kept": [
+            {
+              "from": 2,
+              "to": 2
+            },
+            {
+              "from": 3,
+              "to": 3
+            }
+          ],
+          "changed": [
+            {
+              "from": 1
+            }
+          ],
+          "added": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "fn": "diffFrozenList",
+      "args": [
+        null,
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": {
+          "kept": [],
+          "changed": [],
+          "added": [
+            1,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        null,
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          },
+          {
+            "id": 3,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          },
+          {
+            "id": 3,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          },
+          {
+            "id": 4,
+            "text": "d",
+            "humanGate": true
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": [
+          "ac:2 of the published list (version 1) is removed or modified in your new list and has no written reason: \"b\"; add { id: 2, reason } to listChangeReasons, one entry per such box, keyed by its id in the published list; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        [
+          {
+            "id": 2,
+            "reason": "the gate is dropped"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "b",
+            "humanGate": true
+          },
+          {
+            "id": 3,
+            "text": "c2",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        [
+          {
+            "id": 3,
+            "reason": "   "
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "listChangeReasons entry 1 needs an integer id and a non-empty reason; see docs/consumer-reference.md (plan-not-conforming)",
+          "ac:3 of the published list (version 1) is removed or modified in your new list and has no written reason: \"c\"; add { id: 3, reason } to listChangeReasons, one entry per such box, keyed by its id in the published list; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        [
+          {
+            "id": 2,
+            "reason": "r"
+          },
+          {
+            "id": 9,
+            "reason": "a box that never existed"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "listChangeReasons names ac:9, which is not a box of the published list (version 1, ids 1, 2, 3); see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        [
+          {
+            "id": 2,
+            "reason": "r",
+            "to": 7
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "listChangeReasons ac:2 has to=7, which is not a box of your new list (ids 1, 2); see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "frozenListIssues",
+      "args": [
+        {
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            },
+            {
+              "id": 3,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ]
+        },
+        [
+          {
+            "id": 1,
+            "text": "a",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "change",
+            "command": "cmd a"
+          },
+          {
+            "id": 2,
+            "text": "c",
+            "humanGate": false,
+            "expectedExit": 0,
+            "type": "non-regression",
+            "command": "cmd c"
+          }
+        ],
+        "oops"
+      ],
+      "expect": {
+        "returns": [
+          "listChangeReasons must be an array of { id, reason, to? }; see docs/consumer-reference.md (plan-not-conforming)",
+          "ac:2 of the published list (version 1) is removed or modified in your new list and has no written reason: \"b\"; add { id: 2, reason } to listChangeReasons, one entry per such box, keyed by its id in the published list; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "renderFrozenList",
+      "args": [
+        {
+          "issue": 753,
+          "version": 1,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            }
+          ],
+          "reasons": [],
+          "diff": {
+            "kept": [],
+            "changed": [],
+            "added": [
+              1,
+              2
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "returns": "<!-- pipeline-frozen-list:issue-753 v=1 -->\nAgent note (not decided by the owner): version 1 of the frozen acceptance list of issue #753, published by the engine at plan approval; it changes only through a new plan.\n\n```json\n{\n\"version\":1,\n\"items\":[\n{\"id\":1,\"text\":\"a\",\"humanGate\":false,\"expectedExit\":0,\"type\":\"change\",\"command\":\"cmd a\"},\n{\"id\":2,\"text\":\"b\",\"humanGate\":true}\n],\n\"reasons\":[],\n\"diff\":{\"kept\":[],\"changed\":[],\"added\":[1,2]}\n}\n```\n"
+      }
+    },
+    {
+      "fn": "renderFrozenList",
+      "args": [
+        {
+          "issue": 753,
+          "version": 2,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "c",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "non-regression",
+              "command": "cmd c"
+            }
+          ],
+          "reasons": [
+            {
+              "id": 2,
+              "reason": "the gate is dropped"
+            },
+            {
+              "id": 9,
+              "reason": "not a changed box"
+            }
+          ],
+          "diff": {
+            "kept": [
+              {
+                "from": 1,
+                "to": 1
+              },
+              {
+                "from": 3,
+                "to": 2
+              }
+            ],
+            "changed": [
+              {
+                "from": 2,
+                "reason": "the gate is dropped"
+              }
+            ],
+            "added": []
+          }
+        }
+      ],
+      "expect": {
+        "returns": "<!-- pipeline-frozen-list:issue-753 v=2 -->\nAgent note (not decided by the owner): version 2 of the frozen acceptance list of issue #753, published by the engine at plan approval; it changes only through a new plan.\n\n```json\n{\n\"version\":2,\n\"items\":[\n{\"id\":1,\"text\":\"a\",\"humanGate\":false,\"expectedExit\":0,\"type\":\"change\",\"command\":\"cmd a\"},\n{\"id\":2,\"text\":\"c\",\"humanGate\":false,\"expectedExit\":0,\"type\":\"non-regression\",\"command\":\"cmd c\"}\n],\n\"reasons\":[{\"id\":2,\"reason\":\"the gate is dropped\"}],\n\"diff\":{\"kept\":[{\"from\":1,\"to\":1},{\"from\":3,\"to\":2}],\"changed\":[{\"from\":2,\"reason\":\"the gate is dropped\"}],\"added\":[]}\n}\n```\n"
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        []
+      ],
+      "expect": {
+        "returns": {
+          "list": null,
+          "unread": false
+        }
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "{\"version\":1,\"items\":[{\"id\":1,\"text\":\"a\",\"humanGate\":false,\"expectedExit\":0,\"type\":\"change\",\"command\":\"cmd a\"}]}",
+          "{\"version\":2,\"items\":[{\"id\":1,\"text\":\"a\",\"humanGate\":false,\"expectedExit\":0,\"type\":\"change\",\"command\":\"cmd a\"},{\"id\":2,\"text\":\"b\",\"humanGate\":true}]}",
+          "{\"version\":1,\"items\":[{\"id\":3,\"text\":\"c\",\"humanGate\":false,\"expectedExit\":0,\"type\":\"non-regression\",\"command\":\"cmd c\"}]}"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": {
+            "version": 2,
+            "items": [
+              {
+                "id": 1,
+                "text": "a",
+                "humanGate": false,
+                "expectedExit": 0,
+                "type": "change",
+                "command": "cmd a"
+              },
+              {
+                "id": 2,
+                "text": "b",
+                "humanGate": true
+              }
+            ]
+          },
+          "unread": false
+        }
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "",
+          "{\"version\":1,\"items\":[{\"id\":1,\"text\":\"a\",\"humanGate\":false,\"expectedExit\":0,\"type\":\"change\",\"command\":\"cmd a\"}]}"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": {
+            "version": 1,
+            "items": [
+              {
+                "id": 1,
+                "text": "a",
+                "humanGate": false,
+                "expectedExit": 0,
+                "type": "change",
+                "command": "cmd a"
+              }
+            ]
+          },
+          "unread": false
+        }
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "FROZEN-LIST-ERROR"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": null,
+          "unread": true
+        }
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "{\"version\":1,\"items\":[{\"id\":1,\"text\":\"a\",\"humanGate\":false,\"expectedExit\":0,\"type\":\"change\",\"command\":\"cmd a\"}]}",
+          "{\"version\":2,\"items\":[{\"id\":2,\"text\":\"x\",\"humanGate\":false}]}"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": null,
+          "unread": true
+        }
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "{\"version\":1,\"items\":[{\"id\":1,\"text\":\"x\"}]}"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": null,
+          "unread": true
+        }
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "not json"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": null,
+          "unread": true
+        }
+      }
+    },
+    {
+      "fn": "frozenListPromptBlock",
+      "args": [
+        null
+      ],
+      "expect": {
+        "returns": ""
+      }
+    },
+    {
+      "fn": "frozenListPromptBlock",
+      "args": [
+        {
+          "version": 3,
+          "items": [
+            {
+              "id": 1,
+              "text": "a",
+              "humanGate": false,
+              "expectedExit": 0,
+              "type": "change",
+              "command": "cmd a"
+            },
+            {
+              "id": 2,
+              "text": "b",
+              "humanGate": true
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "returns": "\n\nPUBLISHED ACCEPTANCE LIST (version 3, frozen; it changes only through a plan):\n- ac:1 a | command: cmd a | exit: 0 | type: change\n- ac:2 [human-gate] b\nA box of this list that your new list removes or modifies (any change of its text, gate tag, command, expected exit code or type) needs one entry { id, reason } in `listChangeReasons`, keyed by its id in THIS list, with a non-empty reason; add `to` (the id of its replacement in your new list) when there is one. Adding a box needs no entry."
+      }
+    }
+  ]
+}

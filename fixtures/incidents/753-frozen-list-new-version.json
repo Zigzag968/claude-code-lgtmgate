@@ -1,0 +1,231 @@
+{
+  "name": "753-frozen-list-new-version",
+  "note": "P-04 (issue 753), a new plan. Run 1: version 1 is published, the new plan modifies box 2 with a reason and is published as version 2 (comment marker v=2). Run 2, the next plan of the issue: the read returns the LATEST version (2, never 1), the same list is already published, so nothing is written.",
+  "runs": [
+    {
+      "args": {
+        "pluginRoot": "/plugin",
+        "issue": 753,
+        "brief": "the acceptance list is frozen and versioned",
+        "worktreePath": "/wt/root/issue-753",
+        "config": {},
+        "mode": "semi"
+      },
+      "calls": {
+        "probe-753-lines-plugin-version-r0": {
+          "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+        },
+        "probe-753-provision-provision-r0": {
+          "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+          "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+        },
+        "probe-753-provision-freshness-provision-freshness-r0": {
+          "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+          "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+        },
+        "probe-753-pr-write-run-state-plan-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=feabc20f48aaaabe4c7f9e808bd6e4909bc1ccc07d5a4c3a08e582ad6443bbda json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=feabc20f48aaaabe4c7f9e808bd6e4909bc1ccc07d5a4c3a08e582ad6443bbda json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+        },
+        "probe-753-pr-write-run-state-plan-ready-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f60a3f56b3db812348fbb198bada3897ede5bfdd389bfa4eedbb30ca08b14a1c json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f60a3f56b3db812348fbb198bada3897ede5bfdd389bfa4eedbb30ca08b14a1c json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+        },
+        "probe-753-lines-plan-digest-r0": {
+          "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+        },
+        "diagnose-issue-753": {
+          "confirmed": true,
+          "evidence": "reproduced: the plan gate accepts an under-specified box",
+          "actualCause": "the plan gate checks structure only",
+          "persistentStateSignal": false,
+          "authSecurityBoundarySignal": false,
+          "deployConfigSignal": false,
+          "immatureVendorApiSignal": false
+        },
+        "scout-issue-753-1": {
+          "decision": "GO",
+          "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n",
+          "rationale": "",
+          "targetFiles": [
+            "src/render.js"
+          ],
+          "absorbedIssues": [],
+          "acceptanceItems": [
+            {
+              "text": "the label is formatted per locale",
+              "humanGate": false,
+              "command": "node check.cjs",
+              "expectedExit": 0,
+              "type": "change"
+            },
+            {
+              "text": "the renderer rejects an unknown locale with a named error",
+              "humanGate": false,
+              "command": "node reject.cjs",
+              "expectedExit": 0,
+              "type": "change"
+            },
+            {
+              "text": "a person judges the wording",
+              "humanGate": true
+            }
+          ],
+          "listChangeReasons": [
+            {
+              "id": 2,
+              "reason": "the check is made more precise",
+              "to": 2
+            }
+          ]
+        },
+        "plan-check-753-1": {
+          "verdict": "CONFORMING",
+          "issues": []
+        },
+        "probe-753-lines-frozen-list-r0": {
+          "line": "PROBE name=lines exit=0 sha=06ae76f0f1b66853a9ddcbcee89477fe1738721deb08bb6beff51a4ae851a25f cmd=ce3401cef9c264b2f52807d61f5d60f9d641e86313e42fcb836208d9917e5d55 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
+          "verify": "VERIFY ok linesha=fe8e11e38f3cc2c95a4842d8ee52651861fff18753a63aca93056f30f86ab3bf"
+        },
+        "probe-753-pr-write-frozen-list-v2-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=3e838e116a9e52d6ffd0473f91f582e726b6a6568dc3254200c13fe373cba23f json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+          "verify": "VERIFY ok linesha=20d456079aa3738a0140674c48a824db3a2e3f59c19eda89fc86c5e606759fb0"
+        }
+      },
+      "expect": {
+        "status": "plan-ready",
+        "promptIncludes": {
+          "label": "probe-753-pr-write-frozen-list-v2-r0",
+          "includes": [
+            "<!-- pipeline-frozen-list:issue-753 v=2 -->",
+            "PCEtLSBwaXBlbGluZS1mcm96ZW4tbGlzdDppc3N1ZS03NTMgdj0yIC0tPgpBZ2VudCBub3RlIChub3QgZGVjaWRlZCBieSB0aGUgb3duZXIpOiB2ZXJzaW9uIDIgb2YgdGhlIGZyb3plbiBhY2NlcHRhbmNlIGxpc3Qgb2YgaXNzdWUgIzc1MywgcHVibGlzaGVkIGJ5IHRoZSBlbmdpbmUgYXQgcGxhbiBhcHByb3ZhbDsgaXQgY2hhbmdlcyBvbmx5IHRocm91Z2ggYSBuZXcgcGxhbi4KCmBgYGpzb24KewoidmVyc2lvbiI6MiwKIml0ZW1zIjpbCnsiaWQiOjEsInRleHQiOiJ0aGUgbGFiZWwgaXMgZm9ybWF0dGVkIHBlciBsb2NhbGUiLCJodW1hbkdhdGUiOmZhbHNlLCJleHBlY3RlZEV4aXQiOjAsInR5cGUiOiJjaGFuZ2UifSwKeyJpZCI6MiwidGV4dCI6InRoZSByZW5kZXJlciByZWplY3RzIGFuIHVua25vd24gbG9jYWxlIHdpdGggYSBuYW1lZCBlcnJvciIsImh1bWFuR2F0ZSI6ZmFsc2UsImV4cGVjdGVkRXhpdCI6MCwidHlwZSI6ImNoYW5nZSJ9LAp7ImlkIjozLCJ0ZXh0IjoiYSBwZXJzb24ganVkZ2VzIHRoZSB3b3JkaW5nIiwiaHVtYW5HYXRlIjp0cnVlfQpdLAoicmVhc29ucyI6W3siaWQiOjIsInJlYXNvbiI6InRoZSBjaGVjayBpcyBtYWRlIG1vcmUgcHJlY2lzZSIsInRvIjoyfV0sCiJkaWZmIjp7ImtlcHQiOlt7ImZyb20iOjEsInRvIjoxfSx7ImZyb20iOjMsInRvIjozfV0sImNoYW5nZWQiOlt7ImZyb20iOjIsInJlYXNvbiI6InRoZSBjaGVjayBpcyBtYWRlIG1vcmUgcHJlY2lzZSIsInRvIjoyfV0sImFkZGVkIjpbMl19Cn0KYGBgCg=="
+          ]
+        },
+        "trace": [
+          "branch-prefix-fallback-default",
+          "probe:lines:haiku",
+          "probe:provision:haiku",
+          "probe:provision-freshness:haiku",
+          "probe:pr-write:haiku",
+          "probe:lines:haiku",
+          "probe:pr-write:haiku",
+          "probe:lines:haiku",
+          "probe:pr-write:haiku"
+        ]
+      }
+    },
+    {
+      "args": {
+        "pluginRoot": "/plugin",
+        "issue": 753,
+        "brief": "the acceptance list is frozen and versioned",
+        "worktreePath": "/wt/root/issue-753",
+        "config": {},
+        "mode": "semi"
+      },
+      "calls": {
+        "probe-753-lines-plugin-version-r0": {
+          "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+        },
+        "probe-753-provision-provision-r0": {
+          "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+          "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+        },
+        "probe-753-provision-freshness-provision-freshness-r0": {
+          "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+          "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+        },
+        "probe-753-pr-write-run-state-plan-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=feabc20f48aaaabe4c7f9e808bd6e4909bc1ccc07d5a4c3a08e582ad6443bbda json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=feabc20f48aaaabe4c7f9e808bd6e4909bc1ccc07d5a4c3a08e582ad6443bbda json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+        },
+        "probe-753-pr-write-run-state-plan-ready-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f60a3f56b3db812348fbb198bada3897ede5bfdd389bfa4eedbb30ca08b14a1c json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f60a3f56b3db812348fbb198bada3897ede5bfdd389bfa4eedbb30ca08b14a1c json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+        },
+        "probe-753-lines-plan-digest-r0": {
+          "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+        },
+        "diagnose-issue-753": {
+          "confirmed": true,
+          "evidence": "reproduced: the plan gate accepts an under-specified box",
+          "actualCause": "the plan gate checks structure only",
+          "persistentStateSignal": false,
+          "authSecurityBoundarySignal": false,
+          "deployConfigSignal": false,
+          "immatureVendorApiSignal": false
+        },
+        "scout-issue-753-1": {
+          "decision": "GO",
+          "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n",
+          "rationale": "",
+          "targetFiles": [
+            "src/render.js"
+          ],
+          "absorbedIssues": [],
+          "acceptanceItems": [
+            {
+              "text": "the label is formatted per locale",
+              "humanGate": false,
+              "command": "node check.cjs",
+              "expectedExit": 0,
+              "type": "change"
+            },
+            {
+              "text": "the renderer rejects an unknown locale with a named error",
+              "humanGate": false,
+              "command": "node reject.cjs",
+              "expectedExit": 0,
+              "type": "change"
+            },
+            {
+              "text": "a person judges the wording",
+              "humanGate": true
+            }
+          ]
+        },
+        "plan-check-753-1": {
+          "verdict": "CONFORMING",
+          "issues": []
+        },
+        "probe-753-lines-frozen-list-r0": {
+          "line": "PROBE name=lines exit=0 sha=0501d7e26452a6fe3fd0b50574f3ab456da34640b834200ab55f7456349e2507 cmd=ce3401cef9c264b2f52807d61f5d60f9d641e86313e42fcb836208d9917e5d55 json={\"lines\":[\"{\\\"version\\\":2,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale with a named error\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
+          "verify": "VERIFY ok linesha=d66b7f135fc43ca203dda5a063b03bfb9a18dd55b9b72873f2d78e7585d6c9e9"
+        }
+      },
+      "expect": {
+        "status": "plan-ready",
+        "callLabelsAbsent": [
+          "probe-753-pr-write-frozen-list"
+        ],
+        "promptIncludes": {
+          "label": "scout-issue-753-1",
+          "includes": [
+            "PUBLISHED ACCEPTANCE LIST (version 2, frozen",
+            "- ac:2 the renderer rejects an unknown locale with a named error"
+          ]
+        },
+        "promptExcludes": {
+          "label": "scout-issue-753-1",
+          "excludes": [
+            "PUBLISHED ACCEPTANCE LIST (version 1"
+          ]
+        },
+        "trace": [
+          "branch-prefix-fallback-default",
+          "probe:lines:haiku",
+          "probe:provision:haiku",
+          "probe:provision-freshness:haiku",
+          "probe:pr-write:haiku",
+          "probe:lines:haiku",
+          "probe:lines:haiku",
+          "probe:pr-write:haiku"
+        ]
+      }
+    }
+  ]
+}
