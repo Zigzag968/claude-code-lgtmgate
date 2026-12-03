@@ -5,7 +5,7 @@
 # --merge used, CI failure, idempotent re-run, main moved (own bump + unrelated commit) after the
 # branch was cut, conflicting main, remote head ahead of local, stale/no-checks polling, base without
 # required checks (#156), review freshness (#157: review on the head, commit after the review, no marker, bare marker,
-# own commits on a re-run, head moved between the check and the sync, --tick-from-review on a stale review),
+# own commits on a re-run, head moved between the check and the sync),
 # prerelease versions (1.0.0-beta.N: next merge bumps the counter, a hand bump above main is kept, non-semver refused),
 # audit collision (#526: two sides green alone break a ceiling merged; refused before the push, naming the file and the count).
 # self-reference (#455: a PR changing scripts/lead-merge.sh or scripts/lib/ is refused unless the branch's own copy runs; branch copy and unrelated PR merge).

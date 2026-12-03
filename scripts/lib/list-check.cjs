@@ -17,6 +17,9 @@
 //   node list-check.cjs verify <issue> <comments-file> <lgtm-created-at> <block-file> <r2scope-json>
 //        -> rc 0: the list of the issue is published, unedited, not newer than the LGTM, conforming, and its human gates are ticked in
 //        the block with the same id and text; rc 1: one refusal per stdout line; rc 2: this tool could not run.
+//   node list-check.cjs list <issue> <comments-file> <r2scope-json> <rendered-out>
+//        -> one JSON line { version, items (the engine's fixture box flagged `fixture`), reasons, diff } and the rendered checklist lines
+//        written to <rendered-out>, for the proof replay (#756)
 'use strict'
 const fs = require('fs')
 const path = require('path')
@@ -34,7 +37,7 @@ function loadEngine() {
     if (from < 0 || to < from) throw new Error(`region ${name} not found in workflows/deliver-pipeline.js`)
     return source.slice(from, to)
   }
-  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { planContractIssues, r2ItemTextFor, parseChecklist, diffFrozenList }`)()
+  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { planContractIssues, r2ItemTextFor, parseChecklist, diffFrozenList, renderChecklist }`)()
 }
 
 // `gh api ... --paginate` prints one JSON array per page, concatenated: the comment objects of all pages.
@@ -133,6 +136,23 @@ function unticked(engine, block) {
   return bodyBoxes(engine, block).filter((box) => box.humanGate && !box.ticked).map((box) => box.id)
 }
 
+// The index of the engine's fixture box in the list (the last box, command-less, with the exact R2 text), -1 when there is none.
+function fixtureIndex(engine, items, issue, r2Scope) {
+  let fixtureText = null
+  try { fixtureText = r2Scope && Array.isArray(r2Scope.paths) ? engine.r2ItemTextFor(r2Scope, r2Scope.issueType, issue, r2Scope.paths) : null } catch (error) { fixtureText = null }
+  const last = items.length - 1
+  return fixtureText !== null && last >= 0 && !items[last].command && String(items[last].text).trim() === fixtureText ? last : -1
+}
+
+// The latest list of `issue` as the proof replay reads it, or null when none is published.
+function replayList(engine, issue, comments, r2Scope) {
+  const picked = pickLatest(comments, issue)
+  if (picked === null || !Array.isArray(picked.items)) return null
+  const fixture = fixtureIndex(engine, picked.items, issue, r2Scope)
+  const items = picked.items.map((item, index) => ({ ...item, fixture: index === fixture }))
+  return { version: picked.version, items, reasons: picked.reasons ?? [], diff: picked.diff ?? {} }
+}
+
 // The refusals (strings) of a pull request linked to `issue`; [] when the list holds.
 function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope) {
   const picked = pickLatest(comments, issue)
@@ -142,12 +162,8 @@ function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope) {
   if (!picked.created_at || !picked.updated_at || picked.updated_at !== picked.created_at) refusals.push(`the frozen list (version ${picked.version}) of issue #${issue} was edited after its publication (updated_at differs from created_at)`)
   if (!picked.created_at || !lgtmCreatedAt || picked.created_at > lgtmCreatedAt) refusals.push(`the frozen list (version ${picked.version}) of issue #${issue} is newer than the last LGTM (list ${picked.created_at}, LGTM ${lgtmCreatedAt || 'unknown'})`)
   if (!Array.isArray(picked.items) || picked.items.length === 0) { refusals.push(`the frozen list (version ${picked.version}) of issue #${issue} holds no box`); return refusals }
-  let fixtureText = null
-  try { fixtureText = r2Scope && Array.isArray(r2Scope.paths) ? engine.r2ItemTextFor(r2Scope, r2Scope.issueType, issue, r2Scope.paths) : null } catch (error) { fixtureText = null }
-  const entries = picked.items.map((item, index) => {
-    const isFixture = fixtureText !== null && index === picked.items.length - 1 && !item.command && String(item.text).trim() === fixtureText
-    return isFixture ? { ...item, humanGate: true } : item
-  })
+  const fixture = fixtureIndex(engine, picked.items, issue, r2Scope)
+  const entries = picked.items.map((item, index) => (index === fixture ? { ...item, humanGate: true } : item))
   for (const defect of engine.planContractIssues(entries)) refusals.push(`the frozen list of issue #${issue} is not conforming, ${defect}`)
   const carried = humanGateCarry(picked, bodyBoxes(engine, block))
   for (const id of carried) refusals.push(`human gate ac:${id} is not ticked in the PR body with the id and text of the frozen list`)
@@ -187,11 +203,19 @@ function main(argv) {
     process.stdout.write(refusals.map((r) => `${r}\n`).join(''))
     return refusals.length > 0 ? 1 : 0
   }
-  console.error('usage: list-check.cjs link|refs|gates|verify ...')
+  if (command === 'list') {
+    const [issue, commentsFile, r2, renderedFile] = parameters
+    const list = replayList(engine, Number(issue), readComments(commentsFile), r2 ? JSON.parse(r2) : null)
+    if (list === null) return 2
+    fs.writeFileSync(renderedFile, `${engine.renderChecklist(list.items)}\n`)
+    console.log(JSON.stringify(list))
+    return 0
+  }
+  console.error('usage: list-check.cjs link|refs|gates|verify|list ...')
   return 2
 }
 
-module.exports = { loadEngine, parseConcatenated, link, headerReferences, bodyBoxes, humanGateCarry, verify }
+module.exports = { loadEngine, parseConcatenated, link, headerReferences, bodyBoxes, humanGateCarry, verify, replayList }
 
 if (require.main === module) {
   try {

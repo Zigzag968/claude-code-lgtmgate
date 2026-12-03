@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Lead merge gesture (#74): scripts/lead-merge.sh <pr> [-R owner/repo] [--tick-from-review | --tick-ids <csv>] [--cleanup]
+# Lead merge gesture (#74): scripts/lead-merge.sh <pr> [-R owner/repo] [--cleanup]
 # Run from a checkout of the PR head branch. Steps, each exit code checked:
 #   1. acceptance checklist via scripts/lib/acceptance-check.sh (same lib as the merge hook):
-#      any `- [ ]` between the acceptance markers, or missing markers, refuses.
+#      any `- [ ]` between the acceptance markers, or missing markers, refuses. For a linked PR (1a2) the open id boxes are left
+#      to the proof replay; an open box with no `<!-- ac:N -->` id still refuses (no list entry replays it).
+#      Then the base branch of the PR (`pulls/<N>` .base.ref) and the default branch of the repository are read over REST: every
+#      diff, merge, bump and CI probe uses the base, every configuration read uses the default branch.
 #   1a. review freshness (#157, scripts/lib/review-check.sh, same lib as the merge hook): the latest
 #      `<!-- pipeline-review-round pr=<N> sha=<40hex> -->` comment (Morgan's verdict; the squash note re-attests the
 #      squashed head) must name the PR head as the API reports it before any script commit; refuses `FAIL: review-stale`.
@@ -12,78 +15,61 @@
 #      unedited, not newer than the LGTM, conforming, human gates ticked with the list's id and text. Refuses `FAIL: list-check:`.
 #   1b. declared exceptions (#122): each `exception: <what> — <why> — #N` line between the acceptance markers
 #      (optionally prefixed `- ` or `- [x] `; ` -- ` is accepted as separator too) must parse, name an OPEN issue
-#      #N labelled `tech-debt` or `type:tech-debt` (REST), and the PR diff (`git diff origin/main...<tip>`, added lines only) must hold a
+#      #N labelled `tech-debt` or `type:tech-debt` (REST), and the PR diff (`git diff origin/<base>...<tip>`, added lines only) must hold a
 #      `DEBT(#N)` marker. The gates 1b and 1b2 judge the tip that WILL be merged: the remote head of the PR (fetched, checked
 #      against the head sha step 1a read) and, when the local branch has commits the remote lacks (step 2 pushes them), the local
 #      head: local ahead = the local head, local behind = the remote head, diverged = both, each must pass. Any failure prints one `FAIL: declared-exception: <reason>` line and exits before any
 #      fetch-merge, bump, push, checks or merge.
-#      The `git fetch origin main` of this step is unconditional (the next step needs it too).
-#   1b2. R2 waivers (#174): in an engine repo (`engineRepo: true` in .claude/pipeline.config.json on origin/main, never the
+#      The `git fetch origin <base>` of this step is unconditional (the next step needs it too).
+#   1b2. R2 waivers (#174): in an engine repo (`engineRepo: true` in .claude/pipeline.config.json on the default branch, never the
 #      PR's copy), a PR that names (closing keyword or Refs, `#N`, `<this repo>#N` or its URL, anywhere in the PR body or in a
 #      commit message of the PR) a `type:bug` issue and whose judged tip (1b) changes `workflows/` (renames not detected; the
 #      BUILD line the bump commit writes is not a change) must add or modify `fixtures/incidents/<N>-*.json` holding valid
-#      JSON, unless a valid `exception:` line (1b) declares the waiver. Every issue found is checked; a gh error reading one
+#      JSON, unless a valid `exception:` line (1b) naming `fixtures/incidents/<N>-` declares the waiver. Every issue found is checked; a gh error reading one
 #      refuses. Otherwise one `FAIL: r2-waiver: <reason>` line and exit before any fetch-merge, bump, push, checks or merge.
 #   1b3. self-reference (#455): a PR whose judged tip (1b) changes scripts/lead-merge.sh or a file of scripts/lib/ must be merged
 #      by the PR's own copy of them (content compared with the running $SCRIPT_DIR); otherwise one `FAIL: self-reference` line
 #      naming the command to run from the PR worktree, and exit before any tick, fetch-merge, bump, push, checks or merge.
+#   Linked PR only, before any push (#756, scripts/lib/proof-replay.sh): the replay refuses to run inside the harness sandbox or
+#      with a wrong replay setting.
 #   2. sync: refuse unless on the PR head branch with a clean tree; fetch the head branch and
 #      fast-forward when the remote is ahead (a previous partial run), refuse when diverged.
-#   3. bring the base in LOCALLY: fetch origin/main, `git merge --no-edit origin/main`. On conflict:
+#   3. bring the base in LOCALLY: fetch origin/<base>, `git merge --no-edit origin/<base>`. On conflict:
 #      abort the merge and die. Exception: when only the version files (plugin.json, BUILD line)
-#      conflict (main bumped too), take main's copy; step 4 recomputes them. No `gh pr update-branch`:
+#      conflict (the base bumped too), take the base's copy; step 4 recomputes them. No `gh pr update-branch`:
 #      the local merge already makes the branch current, and bumping before it always conflicted.
 #   3b. project specifics visibility (#265): after the base is merged, the diff of `.claude/lgtmgate/` and the
-#      projectSpecifics / agentContext / baseBranch lines of `.claude/pipeline.config.json` against origin/main are printed under
+#      projectSpecifics / agentContext / baseBranch lines of `.claude/pipeline.config.json` against origin/<base> are printed under
 #      one `lead-merge: Project specifics changed` line when non-empty. Never blocks, no flag; a custom projectSpecifics folder
 #      is visible through the config-key diff only.
-#   3c. guard surface visibility (#308): the diff against origin/main of eslint.config.js, .ls-lint.yml, ruff.toml,
+#   3c. guard surface visibility (#308): the diff against origin/<base> of eslint.config.js, .ls-lint.yml, ruff.toml,
 #      scripts/guards.cjs, scripts/audit.cjs, .github/workflows/guards.yml and tests/templates/test-canonical-guards.sh, and of the
 #      `commands` and `oneWayDoorPaths` keys of `.claude/pipeline.config.json`, is printed under one `lead-merge: Guard surface changed`
 #      line when non-empty. Never blocks, no flag.
 #   3d. audit on the merged tree (#526): `GUARDS_ONLY=audit node scripts/guards.cjs` (the entry CI runs) on the tree just merged from
-#      origin/main; refuses before the bump and the push, naming the file and the count over. Engine repo only (needs scripts/guards.cjs).
-#   4. bump from the merged tree: next version over max(branch, origin/main) (semver 2.0.0 precedence: X.Y.Z -> patch+1,
+#      origin/<base>; refuses before the bump and the push, naming the file and the count over. Engine repo only (needs scripts/guards.cjs).
+#   4. bump from the merged tree: next version over max(branch, origin/<base>) (semver 2.0.0 precedence: X.Y.Z -> patch+1,
 #      X.Y.Z-beta.N -> X.Y.Z-beta.(N+1)) in .claude-plugin/plugin.json
-#      + BUILD line of workflows/deliver-pipeline.js (cutFrom = origin/main short sha), commit
-#      `chore: bump X (lead-merge)`. Idempotent: skipped when the branch is already above origin/main
+#      + BUILD line of workflows/deliver-pipeline.js (cutFrom = origin/<base> short sha), commit
+#      `chore: bump X (lead-merge)`. Idempotent: skipped when the branch is already above origin/<base>
 #      via such a bump commit. Consumer repos (#145): no .claude-plugin/plugin.json in the merged tree ->
 #      log `no plugin manifest, version bump skipped` and continue; BUILD line edited only when present.
 #   5. push once (only when local HEAD differs from the remote head).
+#   5b. proof replay (#756, linked PR only; docs/proof-replay.md): the acceptance block rewritten from the frozen list with every
+#      command box unticked, each command run in a fresh clone of the pushed SHA (`change` boxes also on the old version), the
+#      fixture box replayed red/green, one comment posted, and on green the proven boxes ticked. Only this script ticks them; a
+#      human gate is never ticked. Environment refusal: exit 3; red proof: exit 1; nothing ticked on a refusal.
 #   6. wait until the PR reports the pushed sha with at least one check (bounded poll, cli/cli#7401), then ask whether
-#      main requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
+#      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
 #      refuses). Required (mode: required-checks): bounded wait for them to register, then
 #      gh pr checks --watch --fail-fast --required. None (mode: no-required-checks): poll `gh pr checks --json` until
 #      the head's checks are green, restricted to config.ciChecks when set. A timeout names the mode.
-#   7. gh pr merge --merge --delete-branch (never the auto-merge flag).
+#   7. linked PR: the base tip must still be the one merged in step 3 (`base-moved`); then gh pr merge --merge --delete-branch
+#      --match-head-commit <pushed sha> (never the auto-merge flag).
 #   8. read the PR back over REST (merged == true and merged_at set); only then close, with the comment
 #      `Fixed by #<PR> (merged).`, each still-open issue named by a closing keyword (Closes/Fixes/Resolves #N,
 #      same repo, parsed from the body read BEFORE the merge). `Refs #N` is never closed. A failed merge or a
 #      PR not read back as merged exits non-zero and touches no issue (#109).
-# --tick-ids <csv> (#196): ids from untickableItems[].id, after the Lead re-ran each proof. After the freshness and exception gates
-#   (as for the other flag), the box of each id is ticked via pr-body-splice.cjs tick-ids (scripts/lib/tick-gates.sh) and PATCHed
-#   over REST; a [human-gate] id or an id with no box is refused, nothing ticked; then the step-1 gate decides. Exclusive with the flag below.
-# --tick-from-review (#9): Morgan proved boxes but the auto-mode classifier refused his `gh pr edit` tick, so they stay
-#   `- [ ]` (`verified-untickable`). With the flag, after step 1b and before the base merge, the script reads Morgan's
-#   latest verdict comment, ticks the boxes it lists as proven, then RE-FETCHES the body and re-runs the step-1 gate,
-#   which still refuses any box left open. Without the flag nothing changes (step 1 refuses first).
-#   - Comment pick (REST `issues/<pr>/comments --paginate`): the LAST comment whose first line is exactly
-#     `<!-- pipeline-review-round pr=<N> -->` (with or without ` sha=<40hex>`) AND that has at least 2 non-empty lines
-#     after the marker (Nick's push-note reuses the marker but is one line, so it is skipped). None found: refused.
-#   - Matching rule (exact, structured; Morgan's template line for a box proven but not tickable, which only a run WITHOUT
-#     ids still produces: with ids the workflow parks the run itself, `verified-untickable`, no producer of this line is left — #196):
-#       `- [ ] **<box text verbatim>** — verified, tick pending (permissions): <proof with a `command` and its output>`
-#     A box is ticked iff some line of that comment, after stripping the list prefix (`- `, `- [ ] `), `**` and backticks
-#     and collapsing whitespace, equals the box text normalised the same way followed by an optional separator
-#     (em dash, en dash, `-`, `--`, `:`) and `verified, tick pending (permissions): <proof>`, and the raw proof holds a
-#     backtick-quoted command or the template form `<command> -> <output>`. Only boxes between the acceptance markers are considered; a `[human-gate]` box is never
-#     ticked; an unmatched box stays open. The tick turns that line's `- [ ]` into `- [x]` and appends
-#     ` — ticked by lead-merge from Morgan's review`. PATCH via REST (`pulls/<N>`).
-#   - Limitation: index-style proofs ("Box 2: `cmd` -> out") and one line covering several boxes ("Boxes 1-4 verified")
-#     are NOT matched (too loose to map to a box reliably): those boxes stay open and the merge is refused.
-#   - Stale proofs: refused (`FAIL: tick-from-review: a push followed Morgan's verdict; re-review first`, nothing ticked)
-#     when a marker comment (e.g. a Nick push-note) follows the chosen verdict, or when the PR head commit date
-#     (REST `pulls/<N>` head sha -> `commits/<sha>` committer date) is later than the verdict's `created_at`.
 # --cleanup (#168): once the read-back verified the merge, remove the merged worktree via scripts/cleanup-worktree.sh (scripts/lib/post-merge-cleanup.sh);
 #   without the flag one offer line is printed. A cleanup refusal never changes the exit code. Afterwards prints the manual main-sync step and, in a
 #   plugin repo, updates the local install (#731, scripts/lib/post-merge-install.sh: `claude plugin update <plugin>@<channel> --scope <scope>` for each
@@ -102,8 +88,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/merge-gates.sh"
 # shellcheck source=lib/list-gates.sh
 . "$SCRIPT_DIR/lib/list-gates.sh"
-# shellcheck source=lib/tick-gates.sh
-. "$SCRIPT_DIR/lib/tick-gates.sh"
+# shellcheck source=lib/proof-replay.sh
+. "$SCRIPT_DIR/lib/proof-replay.sh"
 # shellcheck source=lib/post-merge-cleanup.sh
 . "$SCRIPT_DIR/lib/post-merge-cleanup.sh"
 # shellcheck source=lib/post-merge-install.sh
@@ -115,19 +101,16 @@ WORKFLOW="workflows/deliver-pipeline.js"
 die() { echo "lead-merge: $*" >&2; exit 1; }
 
 export LM_ARGS="$*" # original arguments, printed by lm_gate_self_reference
-PR=""; REPO=""; TICK=0; TICK_IDS=""; CLEANUP=0
+PR=""; REPO=""; CLEANUP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
-    --tick-from-review) TICK=1; shift ;;
-    --tick-ids) [ $# -ge 2 ] || die "$1 needs a value"; TICK_IDS="$2"; shift 2 ;;
     --cleanup) CLEANUP=1; shift ;;
     -*) die "unknown option: $1" ;;
     *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
   esac
 done
-[ "$TICK" -eq 0 ] || [ -z "$TICK_IDS" ] || die "--tick-ids and --tick-from-review are exclusive"
-case "$PR" in ''|*[!0-9]*) die "usage: scripts/lead-merge.sh <pr-number> [-R owner/repo] [--tick-from-review | --tick-ids <csv>] [--cleanup]" ;; esac
+case "$PR" in ''|*[!0-9]*) die "usage: scripts/lead-merge.sh <pr-number> [-R owner/repo] [--cleanup]" ;; esac
 
 # Repo resolution: -R flag, else .claude/pipeline.config.json "repo", else gh repo view.
 if [ -z "$REPO" ] && [ -f .claude/pipeline.config.json ]; then
@@ -174,18 +157,19 @@ print("\n".join(seen))'
 header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
 rc=0
 printf '%s\n' "$body" | acceptance_check_body || rc=$?
-if [ "$rc" -ne 0 ]; then
-  # --tick-from-review (#9): open boxes (rc 1) are handled by the tick step below, which re-runs this gate
-  if { [ "$TICK" -eq 1 ] || [ -n "$TICK_IDS" ]; } && [ "$rc" -eq 1 ]; then
-    echo "lead-merge: open boxes found, trying the tick flag"
-  else
-    die "PR #$PR acceptance gate failed (rc=$rc); nothing bumped, nothing merged"
-  fi
-fi
+# open boxes (rc 1) of a linked PR are settled by the proof replay: that refusal waits for the link (step 1a2)
+[ "$rc" -le 1 ] || die "PR #$PR acceptance gate failed (rc=$rc); nothing bumped, nothing merged"
+
+LM_BASE="$(gh api "repos/$REPO/pulls/$PR" --jq .base.ref)" || LM_BASE=""
+[ -n "$LM_BASE" ] || die "cannot read the base branch of PR #$PR; nothing bumped, nothing merged"
+LM_DEFAULT="$(gh api "repos/$REPO" --jq .default_branch)" || LM_DEFAULT=""
+[ -n "$LM_DEFAULT" ] || die "cannot read the default branch of $REPO; nothing bumped, nothing merged"
+git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/heads/$LM_DEFAULT:refs/remotes/origin/$LM_DEFAULT" >/dev/null 2>&1 \
+  || die "git fetch origin $LM_BASE $LM_DEFAULT failed"
 
 # --- 1a. review freshness (#157) -------------------------------------------------
 # The latest review verdict must name the PR head as it is NOW (before this script adds its own merge-from-base and bump commits); runs before the
-# exceptions, the tick and every fetch/merge/push. The comments read here are the snapshot the tick step picks its verdict from.
+# exceptions and every merge/push. The comments read here are the snapshot of the verdict of step 1a2.
 lm_tmp="$(mktemp -d "${TMPDIR:-/tmp}/lead-merge.XXXXXX")"
 gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 pr_head="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" || die "cannot read the head sha of PR #$PR"
@@ -196,14 +180,17 @@ case "$rf" in
   *) reviewed="${rf#stale }"
      # a re-run after a partial run: the head may hold this script's own bump/merge commits on top of the reviewed sha
      hb="$(gh pr view "$PR" -R "$REPO" --json headRefName -q .headRefName)" || die "cannot read PR #$PR head branch"
-     git fetch origin "+refs/heads/$hb:refs/remotes/origin/$hb" "+refs/heads/main:refs/remotes/origin/main" >/dev/null 2>&1 || true
-     review_own_commits_only "$reviewed" "$pr_head" origin/main \
+     git fetch origin "+refs/heads/$hb:refs/remotes/origin/$hb" >/dev/null 2>&1 || true
+     review_own_commits_only "$reviewed" "$pr_head" "origin/$LM_BASE" \
        || die "FAIL: review-stale: the latest review was made on $reviewed but the PR head is $pr_head; re-review first; nothing bumped, nothing merged"
      echo "lead-merge: head $pr_head only adds lead-merge's own commits to the reviewed $reviewed (a re-run)" ;;
 esac
 
 # --- 1a2. verdict and frozen list (#755) ----
 lm_gate_list "$lm_tmp" "$body"
+if [ "$rc" -ne 0 ] && { [ -z "$LM_ISSUE" ] || ! lm_open_boxes_replayable "$body"; }; then
+  die "PR #$PR acceptance gate failed (rc=$rc); nothing bumped, nothing merged"
+fi
 
 # --- 1b. declared exceptions (#122) -------------------------------------------
 # Format: `exception: <what> — <why> — #N` (em dash; ` -- ` also accepted). Only lines inside the acceptance markers.
@@ -217,77 +204,8 @@ lm_gate_r2_waivers "$body" "$pr_head" "$lm_tmp"
 # Rule: scripts/lib/merge-gates.sh (lm_gate_self_reference).
 lm_gate_self_reference "$pr_head"
 
-# --- 1c. --tick-from-review (#9) / --tick-ids (#196) ---------------------------
-if { [ "$TICK" -eq 1 ] || [ -n "$TICK_IDS" ]; } && [ "$rc" -eq 1 ]; then
-  tick_tmp="$lm_tmp"   # comments.json was read in step 1a: same snapshot as the freshness check
-  if [ -n "$TICK_IDS" ]; then
-    lm_tick_ids "$TICK_IDS" "$tick_tmp"
-  else
-  lm_tick_pick_review "$tick_tmp" "$pr_head"
-  span="$(printf '%s\n' "$body" | acceptance_block_span)" || die "tick-from-review: no acceptance block to tick; nothing ticked"
-  python3 - "$tick_tmp/body.txt" "$tick_tmp/review.txt" "${span% *}" "${span#* }" > "$tick_tmp/newbody.txt" <<'PY' || die "tick step failed"
-import re, sys
-rows = open(sys.argv[1], newline="").read().split("\n")
-def fence_after(line, fence):
-    t = line.lstrip()
-    c, run = t[:1], 0
-    while c in ("`", "~") and len(line) - len(t) <= 3 and run < len(t) and t[run] == c:
-        run += 1
-    if fence != "":
-        return "" if run >= len(fence) and c == fence[0] and t[run:].strip() == "" else fence
-    return c * run if run >= 3 and not (c == "`" and "`" in t[run:]) else ""
-review = open(sys.argv[2]).read().replace("\r", "").split("\n")
-def norm(s):
-    return re.sub(r"\s+", " ", s.replace("**", "").replace("`", "")).strip()
-proven = []
-pat = re.compile(r"^\s*(?:[—–:]|--?)?\s*verified,?\s+tick pending\s*\(permissions\)\s*:\s*(\S.*)$", re.I)
-for line in review:
-    m = re.match(r"^\s*[-*]\s*(?:\[[ xX]\]\s*)?(.*)$", line)
-    if not m:
-        continue
-    raw = m.group(1)
-    k = raw.lower().find("(permissions):")
-    proof = raw[k + len("(permissions):"):] if k >= 0 else ""
-    if k < 0 or not ("`" in proof or " -> " in proof):
-        continue  # the proof must show a command: backticks, or Morgan's `<command> -> <output>` template
-    n = norm(raw)
-    proven.append(n)
-suffix = " — ticked by lead-merge from Morgan's review"
-fenced, fence = [], ""
-start, end = int(sys.argv[3]), int(sys.argv[4])  # the engine's block, from acceptance_block_span (single source)
-for i, raw in enumerate(rows):
-    line = raw[:-1] if raw.endswith("\r") else raw
-    nxt = fence_after(line, fence)
-    fenced.append(fence != "" or nxt != "")
-    fence = nxt
-out = []
-for i, raw in enumerate(rows):
-    cr = "\r" if raw.endswith("\r") else ""
-    line = raw[:-1] if cr else raw
-    m = re.match(r"^(\s*-\s*)\[ \](\s*)(.*)$", line) if start < i < end and not fenced[i] else None
-    if m:
-        text = m.group(3)
-        # The engine's rule (parseChecklist): the tag counts only at the start, after the id comment and visible id; a mention later in the text is not a gate (#626).
-        if re.match(r"(?:<!-- ac:\s*0*[1-9]\d*\s*-->\s*)?(?:\*\*ac:\d+\*\*\s*)?\[human-gate\]", text, re.I):
-            print("left open (human-gate): " + norm(text), file=sys.stderr)
-        else:
-            bn, hit = norm(text), False
-            for n in proven:
-                if bn and n.lower().startswith(bn.lower()):
-                    rest = n[len(bn):]
-                    if pat.match(rest):
-                        hit = True; break
-            if hit:
-                line = m.group(1) + "[x]" + m.group(2) + text + suffix
-                print("ticked: " + bn, file=sys.stderr)
-            else:
-                print("left open (no proof in the review): " + bn, file=sys.stderr)
-    out.append(line + cr)
-sys.stdout.write("\n".join(out))
-PY
-  lm_tick_write "$tick_tmp"
-  fi
-fi
+# --- proof replay preflight (#756; linked PR only, before any push) ------------
+[ -z "$LM_ISSUE" ] || lm_replay_preflight
 
 # --- 2. sync with the remote head branch ---------------------------------------
 head_branch="$(gh pr view "$PR" -R "$REPO" --json headRefName -q .headRefName)" || die "cannot read PR #$PR head branch"
@@ -310,25 +228,26 @@ if [ "$local_sha" != "$remote_sha" ]; then
 fi
 
 # --- 3. bring the base in locally (merge only) -----------------------------------
-git fetch origin "+refs/heads/main:refs/remotes/origin/main" || die "git fetch origin main failed"
-if ! git merge --no-edit origin/main; then
+git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" || die "git fetch origin $LM_BASE failed"
+LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || die "cannot resolve origin/$LM_BASE"
+if ! git merge --no-edit "origin/$LM_BASE"; then
   conflicts="$(git diff --name-only --diff-filter=U)"
   other="$(printf '%s\n' "$conflicts" | grep -vxF -e "$MANIFEST" -e "$WORKFLOW" | grep -v '^$' || true)"
   if [ -n "$conflicts" ] && [ -z "$other" ]; then
-    # main bumped as well: take its copy (stage 3) of the version files; the bump step recomputes them
+    # the base bumped as well: take its copy (stage 3) of the version files; the bump step recomputes them
     for f in $conflicts; do git show ":3:$f" > "$f" && git add -- "$f" || { git merge --abort 2>/dev/null || true; die "cannot resolve the version-file conflict in $f"; }; done
     git commit --no-edit || { git merge --abort 2>/dev/null || true; die "merge commit failed"; }
   else
     git merge --abort 2>/dev/null || true
-    die "merging origin/main conflicts (${conflicts:-unknown}); resolve in the worktree, push, re-run. Nothing pushed."
+    die "merging origin/$LM_BASE conflicts (${conflicts:-unknown}); resolve in the worktree, push, re-run. Nothing pushed."
   fi
 fi
 
 # --- 3b. project specifics visibility (#265; not blocking) ------------------------------------------------------
 # Every later run reads the specifics from the base, so a PR changing them changes every future prompt: print the diff of .claude/lgtmgate/
 # and of the projectSpecifics / agentContext / baseBranch config lines, never refuse, no flag (a custom folder shows through the config-key diff alone).
-spec_diff="$(git diff origin/main...HEAD -- .claude/lgtmgate/ 2>/dev/null || true)"
-spec_cfg="$(git diff -U0 origin/main...HEAD -- .claude/pipeline.config.json 2>/dev/null | grep -E '^[+-][^+-].*(projectSpecifics|agentContext|baseBranch)' || true)"
+spec_diff="$(git diff "origin/$LM_BASE...HEAD" -- .claude/lgtmgate/ 2>/dev/null || true)"
+spec_cfg="$(git diff -U0 "origin/$LM_BASE...HEAD" -- .claude/pipeline.config.json 2>/dev/null | grep -E '^[+-][^+-].*(projectSpecifics|agentContext|baseBranch)' || true)"
 if [ -n "$spec_diff" ] || [ -n "$spec_cfg" ]; then
   echo "lead-merge: Project specifics changed (not blocking: every later run reads these rules from the base; review them before the merge lands)"
   [ -n "$spec_cfg" ] && printf '%s\n' "$spec_cfg"
@@ -337,10 +256,10 @@ fi
 
 # --- 3c. guard surface visibility (#308; not blocking) ----------------------------------------------------------
 # These files and config keys decide what the checks accept: a PR changing them changes the gate that judged it. Print the diff, never refuse, no flag; a missing config reads as {}.
-guard_diff="$(git diff origin/main...HEAD -- eslint.config.js .ls-lint.yml ruff.toml scripts/guards.cjs scripts/audit.cjs .github/workflows/guards.yml tests/templates/test-canonical-guards.sh 2>/dev/null || true)"
-guard_base_cfg="$(git show origin/main:.claude/pipeline.config.json 2>/dev/null || true)"
+guard_diff="$(git diff "origin/$LM_BASE...HEAD" -- eslint.config.js .ls-lint.yml ruff.toml scripts/guards.cjs scripts/audit.cjs .github/workflows/guards.yml tests/templates/test-canonical-guards.sh 2>/dev/null || true)"
+guard_base_cfg="$(git show "origin/$LM_BASE:.claude/pipeline.config.json" 2>/dev/null || true)"
 guard_head_cfg="$(git show HEAD:.claude/pipeline.config.json 2>/dev/null || true)"
-guard_cfg="$(GUARD_BASE_CFG="$guard_base_cfg" GUARD_HEAD_CFG="$guard_head_cfg" python3 -c '
+guard_cfg="$(GUARD_BASE_CFG="$guard_base_cfg" GUARD_HEAD_CFG="$guard_head_cfg" GUARD_BASE_NAME="origin/$LM_BASE" python3 -c '
 import difflib, json, os
 def load(name):
     try:
@@ -350,7 +269,7 @@ def load(name):
     if not isinstance(data, dict):
         data = {}
     return json.dumps({k: data.get(k) for k in ("commands", "oneWayDoorPaths") if k in data}, indent=2, sort_keys=True).splitlines()
-print("\n".join(difflib.unified_diff(load("GUARD_BASE_CFG"), load("GUARD_HEAD_CFG"), "origin/main:.claude/pipeline.config.json", "HEAD:.claude/pipeline.config.json", lineterm="")))
+print("\n".join(difflib.unified_diff(load("GUARD_BASE_CFG"), load("GUARD_HEAD_CFG"), os.environ["GUARD_BASE_NAME"] + ":.claude/pipeline.config.json", "HEAD:.claude/pipeline.config.json", lineterm="")))
 ' 2>/dev/null || true)"
 if [ -n "$guard_diff" ] || [ -n "$guard_cfg" ]; then
   echo "lead-merge: Guard surface changed (not blocking: these files and config keys decide what the checks accept; review them before the merge lands)"
@@ -362,7 +281,7 @@ fi
 # Two PRs green alone can break a per-file ceiling together (each added a line to a file at the ceiling). Run the audit CI runs, on the tree
 # just built from main and before the bump and the push; engine repo only (a consumer has no scripts/guards.cjs). Never edits the baseline.
 if [ -f scripts/guards.cjs ] && [ -f scripts/audit-baseline.json ]; then
-  audit_out="$(GUARDS_ONLY=audit node scripts/guards.cjs 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/main (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
+  audit_out="$(GUARDS_ONLY=audit node scripts/guards.cjs 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
 fi
 
 ver_of() { python3 -c "import json,sys; print(json.load(sys.stdin).get('version',''))"; }
@@ -401,7 +320,7 @@ merged_ver=""; plugin_name=""
 if [ ! -f "$MANIFEST" ]; then
   echo "lead-merge: no plugin manifest, version bump skipped"
 else
-main_ver="$(git show "origin/main:$MANIFEST" | ver_of)"
+main_ver="$(git show "origin/$LM_BASE:$MANIFEST" | ver_of)"
 branch_ver="$(ver_of < "$MANIFEST")"
 plugin_name="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("name", ""))' "$MANIFEST")" || plugin_name=""
 [ -n "$main_ver" ] && [ -n "$branch_ver" ] || die "cannot read versions (main='$main_ver' branch='$branch_ver')"
@@ -409,14 +328,14 @@ plugin_name="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).
 have_build=0
 if [ -f "$WORKFLOW" ] && grep -q '^const BUILD' "$WORKFLOW"; then have_build=1; fi
 
-if semver gt "$branch_ver" "$main_ver" && git log -n 50 --format=%s origin/main..HEAD | grep -qxF "chore: bump $branch_ver (lead-merge)"; then
+if semver gt "$branch_ver" "$main_ver" && git log -n 50 --format=%s "origin/$LM_BASE..HEAD" | grep -qxF "chore: bump $branch_ver (lead-merge)"; then
   echo "lead-merge: bump commit for $branch_ver already on the branch, skipping bump"
   merged_ver="$branch_ver"
 else
   base_ver="$main_ver"
   if semver gt "$branch_ver" "$main_ver"; then base_ver="$branch_ver"; fi
   new_ver="$(semver next "$base_ver")" || die "cannot compute the next version of '$base_ver'"
-  cut_from="$(git rev-parse --short origin/main)"
+  cut_from="$(git rev-parse --short "origin/$LM_BASE")"
   NEW_VER="$new_ver" CUT_FROM="$cut_from" MANIFEST="$MANIFEST" WORKFLOW="$WORKFLOW" HAVE_BUILD="$have_build" python3 - <<'PY' || die "bump edit failed"
 import os, re, sys
 v, cut = os.environ["NEW_VER"], os.environ["CUT_FROM"]
@@ -447,6 +366,9 @@ else
   echo "lead-merge: origin/$head_branch already at HEAD, nothing to push"
 fi
 
+# --- 5b. proof replay (#756; linked PR only) -----------------------------------
+[ -z "$LM_ISSUE" ] || lm_replay "$pushed_sha" "$LM_BASE_SHA"
+
 # --- 6. CI on the pushed sha ---------------------------------------------------
 # cli/cli#7401: right after a push `gh pr checks` can exit 1 ("no checks reported") or show the
 # previous sha. Poll until the PR head is the pushed sha and at least one check is reported.
@@ -465,8 +387,8 @@ done
 [ "$seen" -eq 1 ] || die "PR #$PR never reported checks for $pushed_sha after $poll_max polls; not merging"
 # #156: `--required` only reports checks the base requires, through classic branch protection or a ruleset. A base with
 # neither (e.g. a private repo on GitHub Free: both APIs answer 403) never reports one, so decide the mode first.
-# Steps 3-4 merge origin/main, so the probes ask about main too.
-base_branch="main"
+# Steps 3-4 merge the PR's base, so the probes ask about it too.
+base_branch="$LM_BASE"
 # api_probe <path>: GET repos/$REPO/<path>. rc 0 + body on stdout; rc 1 on HTTP 403/404 (feature off, nothing set);
 # rc 2 on anything else, a rate-limit 403 included (message on stderr). gh ends its stderr with "... (HTTP <code>)".
 api_probe() {
@@ -561,7 +483,8 @@ else
 fi
 
 # --- 7. merge ------------------------------------------------------------------
-gh pr merge "$PR" -R "$REPO" --merge --delete-branch || die "gh pr merge failed"
+[ -z "$LM_ISSUE" ] || lm_replay_base_moved
+gh pr merge "$PR" -R "$REPO" --merge --delete-branch --match-head-commit "$pushed_sha" || die "gh pr merge failed"
 
 # --- 8. verified merge -> close the referenced issues (#109) ---------------------
 # Never trust the merge exit code alone: read the PR back (REST, not GraphQL) before closing anything.
@@ -587,7 +510,7 @@ LM_MAIN_CHECKOUT="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree 
 export LM_MAIN_CHECKOUT
 lm_post_merge_cleanup "$CLEANUP" # #168: only here, after the verified read-back; never changes the exit code
 
-echo "lead-merge: PR #$PR merged. Next manual step: in the main checkout run 'git fetch origin && git merge --ff-only origin/main'."
+echo "lead-merge: PR #$PR merged. Next manual step: in the main checkout run 'git fetch origin && git merge --ff-only origin/$LM_BASE'."
 # #233, #731: the merged engine only runs once the installed plugin is updated and the session restarted (a plugin repo only); the update
 # itself runs here for the user and main-checkout installs, the rest is printed with its command (scripts/lib/post-merge-install.sh)
 if [ -n "$merged_ver" ] && [ -n "$plugin_name" ]; then

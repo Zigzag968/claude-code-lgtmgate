@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# The proof replay of scripts/lead-merge.sh for a pull request linked to an issue (#756; docs/proof-replay.md). Sourced by it.
+# bash 3.2 safe. Defines functions only; no side effect on source.
+#   lm_open_boxes_replayable      rc 0 when every open box of the body is an id box of the block (the replay can settle it)
+#   lm_replay_preflight           before any push: sandbox and configuration checks, and the frozen list read
+#   lm_replay <pushed> <base-sha> after the push: block rewritten unticked, commands and fixture replayed, comment posted, boxes ticked
+#   lm_replay_base_moved          just before the merge: the base tip must still be the one merged into the head
+# They read the globals PR, REPO, SCRIPT_DIR, WORKFLOW, LM_ISSUE, LM_BASE, LM_DEFAULT, lm_tmp, exc_lines and use die(),
+# lm_config_value (list-gates.sh), r2_scope_read, r2_fixtures_of, r2_replay_tip (merge-gates.sh), acceptance_* (acceptance-check.sh).
+# Every refusal is one `lead-merge: REFUSED <name>:` line: exit 3 for the environment, exit 1 for a proof. Nothing is ticked on one.
+
+LM_REPLAY_SHA=""
+LM_BASE_SHA=""
+LM_FIXTURE=""
+lm_tmp="${lm_tmp:-}" # set by the caller before the first function runs
+
+lm_replay_remedy() {
+  case "$1" in
+    replay-sandbox) echo "run it outside the harness sandbox: from a terminal, or from a Bash call the maintainer lets run outside the sandbox" ;;
+    replay-config) echo "fix the key in .claude/pipeline.config.json on the default branch" ;;
+    replay-disk) echo "free at least 2 GiB where TMPDIR points" ;;
+    replay-network) echo "check the network and the git credentials for origin" ;;
+    replay-clone) echo "check that origin can be cloned and holds the pushed SHA" ;;
+    replay-prepare) echo "make replayPrepare succeed in a fresh clone" ;;
+    replay-write) echo "check the gh token permissions and .pii-patterns" ;;
+    replay-red) echo "fix the code, or the command through a new plan" ;;
+    replay-hollow) echo "give the box a command that fails without the change, through a new plan" ;;
+    replay-timeout) echo "make the command faster or raise replayTimeout on the default branch" ;;
+    replay-fixture) echo "add a fixture red on the base and green on the branch, or declare an exception line naming it" ;;
+    base-moved) echo "nothing to fix, the next run merges the new base" ;;
+  esac
+}
+
+# lm_replay_refuse <name> <cause> <exit code>: print the refusal, post the comment when a pushed SHA exists, exit
+lm_replay_refuse() {
+  echo "lead-merge: REFUSED $1: $2; $(lm_replay_remedy "$1"), then run scripts/lead-merge.sh $PR again; see docs/consumer-reference.md ($1)" >&2
+  if [ -n "$LM_REPLAY_SHA" ] && [ "$1" != replay-write ]; then lm_replay_post "REFUSED $1"; fi
+  exit "$3"
+}
+
+lm_open_boxes_replayable() { # <body>
+  local all ids
+  all="$(printf '%s\n' "$1" | _acc_gate_lines | grep -cE '^[[:space:]]*-[[:space:]]*\[ \]' || true)"
+  ids="$(printf '%s\n' "$1" | { acceptance_extract_block || true; } | grep -cE '^[[:space:]]*-[[:space:]]*\[ \][[:space:]]*<!--[[:space:]]*ac:[[:space:]]*[0-9]+[[:space:]]*-->' || true)"
+  [ "$all" -eq "$ids" ]
+}
+
+lm_replay_preflight() {
+  local r2
+  [ -z "${SANDBOX_RUNTIME:-}" ] || lm_replay_refuse replay-sandbox "SANDBOX_RUNTIME is set, so this run is inside the harness sandbox" 3
+  git show "origin/$LM_DEFAULT:.claude/pipeline.config.json" > "$lm_tmp/default-config.json" 2>/dev/null || echo '{}' > "$lm_tmp/default-config.json"
+  node "$SCRIPT_DIR/lib/proof-replay.cjs" config < "$lm_tmp/default-config.json" > "$lm_tmp/settings.json" 2> "$lm_tmp/settings.err" \
+    || lm_replay_refuse replay-config "$(head -n 1 "$lm_tmp/settings.err") (origin/$LM_DEFAULT)" 3
+  r2="$(lm_config_value 'print(json.dumps(cfg.get("r2Scope")))')"; [ -n "$r2" ] || r2=null
+  node "$SCRIPT_DIR/lib/list-check.cjs" list "$LM_ISSUE" "$lm_tmp/issue-$LM_ISSUE.json" "$r2" "$lm_tmp/rendered.txt" > "$lm_tmp/list.json" \
+    || die "the frozen list of issue #$LM_ISSUE cannot be read for the replay; nothing bumped, nothing merged"
+}
+
+# lm_replay_body <csv of ids to tick>: the acceptance block rewritten from the list; a human gate keeps what the body shows
+lm_replay_body() {
+  local keep body="" # acceptance_read_pr_body sets it
+  acceptance_read_pr_body "$PR" "$REPO" || lm_replay_refuse replay-write "the PR body cannot be read" 3
+  printf '%s' "$body" > "$lm_tmp/body.txt"
+  keep="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" gates)" || die "cannot read the gates of the list"
+  node "$SCRIPT_DIR/runtime/pr-body-splice.cjs" tick "$lm_tmp/body.txt" "$lm_tmp/rendered.txt" "$lm_tmp/newbody.txt" "$1" "$keep" \
+    || lm_replay_refuse replay-write "the acceptance block cannot be rewritten (markers missing)" 3
+  if cmp -s "$lm_tmp/body.txt" "$lm_tmp/newbody.txt"; then return 0; fi
+  bash "$SCRIPT_DIR/runtime/pii-guard.sh" check < "$lm_tmp/newbody.txt" > "$lm_tmp/pii.txt" 2>/dev/null \
+    || lm_replay_refuse replay-write "pii-guard refused the PR body ($(sed 's/^pii-refused://' "$lm_tmp/pii.txt"))" 3
+  gh api -X PATCH "repos/$REPO/pulls/$PR" -F "body=@$lm_tmp/newbody.txt" >/dev/null || lm_replay_refuse replay-write "the PR body cannot be written" 3
+}
+
+# lm_replay_post <verdict>: the replay comment (codes only), checked by pii-guard, posted over REST
+lm_replay_post() {
+  printf '%s\n' "${exc_lines-}" | cut -f3- | sed '/^$/d' > "$lm_tmp/exceptions.txt"
+  node "$SCRIPT_DIR/lib/proof-replay.cjs" comment --out "$lm_tmp/comment.md" --list "$lm_tmp/list.json" --results "$lm_tmp/results.json" --verdict "$1" \
+    --pr "$PR" --issue "$LM_ISSUE" --base "$LM_BASE" --base-sha "$LM_BASE_SHA" --sha "$LM_REPLAY_SHA" --fixture "$LM_FIXTURE" --exceptions "$lm_tmp/exceptions.txt" \
+    || lm_replay_refuse replay-write "the replay comment cannot be rendered" 3
+  bash "$SCRIPT_DIR/runtime/pii-guard.sh" check < "$lm_tmp/comment.md" > "$lm_tmp/pii.txt" 2>/dev/null \
+    || lm_replay_refuse replay-write "pii-guard refused the replay comment ($(sed 's/^pii-refused://' "$lm_tmp/pii.txt"))" 3
+  gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$lm_tmp/comment.md" >/dev/null || lm_replay_refuse replay-write "the replay comment cannot be posted" 3
+}
+
+# The engine's fixture box (list-check.cjs flags it): proven by the red/green replay of a fixture of the linked issue, or waived by an
+# exception line naming that fixture. Sets LM_FIXTURE; LM_FIXTURE_ID is the id to tick ('' = none).
+lm_replay_fixture() {
+  local id fx found="" line scope
+  LM_FIXTURE_ID=""
+  id="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" fixture)" || die "cannot read the fixture box of the list"
+  [ -n "$id" ] || { LM_FIXTURE="none"; return 0; }
+  LM_FIXTURE="ac:$id refused"
+  scope="$(r2_scope_read "$lm_tmp/default-config.json")" || lm_replay_refuse replay-config "r2Scope is missing or invalid on origin/$LM_DEFAULT" 3
+  r2_dir="$(printf '%s\n' "$scope" | sed -n 2p)"
+  while IFS= read -r line; do
+    case "$line" in *"$r2_dir/$LM_ISSUE-"*) LM_FIXTURE="ac:$id waived by an exception line, left unticked"; return 0 ;; esac
+  done <<EOF
+${exc_lines-}
+EOF
+  r2_fixtures_of "$LM_REPLAY_SHA" "$LM_ISSUE" > "$lm_tmp/fixtures.list" || die "cannot diff the PR against origin/$LM_BASE"
+  while IFS= read -r -d '' fx; do
+    if git show "$LM_REPLAY_SHA:$fx" 2>/dev/null | python3 -c 'import json,sys; json.load(sys.stdin)' >/dev/null 2>&1; then found="$fx"; break; fi
+  done < "$lm_tmp/fixtures.list"
+  [ -n "$found" ] || lm_replay_refuse replay-fixture "box ac:$id has no valid $r2_dir/$LM_ISSUE-*.json in the diff and no exception line naming it" 1
+  (r2_replay_tip "$LM_REPLAY_SHA" "$found" "$lm_tmp") 2> "$lm_tmp/fixture.err" \
+    || lm_replay_refuse replay-fixture "$(grep -m 1 '^FAIL:' "$lm_tmp/fixture.err" || tail -n 1 "$lm_tmp/fixture.err")" 1
+  LM_FIXTURE="ac:$id proven by $found"
+  LM_FIXTURE_ID="$id"
+}
+
+lm_replay() { # <pushed-sha> <sha of the base merged into it>
+  local out rc=0 proven
+  LM_REPLAY_SHA="$1"; LM_BASE_SHA="$2"
+  lm_replay_body ""
+  out="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" run "$lm_tmp/list.json" "$lm_tmp/settings.json" "$LM_BASE" "$LM_BASE_SHA" "$LM_REPLAY_SHA" "$lm_tmp/results.json")" || rc=$?
+  case "$rc" in
+    0) ;;
+    1|3) lm_replay_refuse "${out%%	*}" "${out#*	}" "$rc" ;;
+    *) die "the proof replay did not finish (exit $rc); nothing ticked, nothing merged" ;;
+  esac
+  lm_replay_fixture
+  lm_replay_post GREEN
+  proven="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" proven "$lm_tmp/results.json")" || die "cannot read the replay results"
+  lm_replay_body "$proven${LM_FIXTURE_ID:+,$LM_FIXTURE_ID}"
+  echo "lead-merge: proof replay green on $LM_REPLAY_SHA (list of issue #$LM_ISSUE)"
+}
+
+lm_replay_base_moved() {
+  local now
+  now="$(git ls-remote origin "refs/heads/$LM_BASE" | cut -f1)" || now=""
+  [ -n "$now" ] || lm_replay_refuse replay-network "the tip of $LM_BASE cannot be read just before the merge" 3
+  [ "$now" = "$LM_BASE_SHA" ] || lm_replay_refuse base-moved "$LM_BASE moved from $LM_BASE_SHA to $now after it was merged into the head" 1
+}

@@ -47,6 +47,8 @@ mkbody() { # <file> <closes-issue|-> <box-line>...: a PR body with an acceptance
 # lrun <name> <branch> <body-file> [<issue-9 comments file>]: a PR from <branch> through the real script; sets D and rc
 lrun() {
   LM_BRANCH="$2"; D="$(setup "$1")"; mkdir -p "$D/issues"
+  # the command of the list's `change` box (#756): present on the branch, absent from main
+  ( cd "$D/work" && echo 'exit 0' > t.sh && git add -A && git commit -qm "test: t.sh" && git push -q origin "${LM_BRANCH:-feat/x}" ) >/dev/null 2>&1
   [ -z "${4:-}" ] || cp "$4" "$D/issues/9.comments"
   run "$D" "$3"; rc=$?
   LM_BRANCH=""
@@ -207,7 +209,8 @@ fi
 if sect own-copy; then
   lrun o-ok features/issue-9 "$BASE/linked.md" "$BASE/good1.json"
   merged "own-copy: a linked PR with a published list, a fresh LGTM and every box ticked reaches the merge"
-  ! grep -q 'PATCH repos/o/r/pulls' "$D/log" && ! grep -qi 'replay' "$D/out" && ok "own-copy: no body rewrite, no replay" || bad "own-copy: a body PATCH or a replay"
+  grep -q 'PATCH repos/o/r/pulls' "$D/log" && grep -qF 'proof replay green' "$D/out" && grep -qF 'pipeline-proof-replay pr=7' "$D/log.comment" \
+    && ok "own-copy: the linked PR is replayed, its block rewritten and the replay comment posted before the merge" || bad "own-copy: no body PATCH, replay or comment: $(tail -4 "$D/out")"
   mkbody "$BASE/gate-open.md" 9 "$BOX1" '- [ ] <!-- ac:2 --> **ac:2** [human-gate] Alex confirms the wording'
   lrun o-gate features/issue-9 "$BASE/gate-open.md" "$BASE/good1.json"
   [ "$rc" -ne 0 ] && ! grep -q 'pr merge' "$D/log" && ok "own-copy: an unticked human gate refuses" || bad "own-copy: unticked gate (rc=$rc)"

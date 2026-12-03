@@ -217,7 +217,6 @@ function script(words, out) { // words: the words after lead-merge.sh
     const rf = repositoryFlag(words, index);
     if (rf) { if (rf.repository) repositoryWord = rf.repository; index = rf.next; continue; }
     const t = words[index].text;
-    if (t === '--tick-ids') { index += 2; continue; }
     if (t.startsWith('-')) { index++; continue; }
     if (!pr) pr = words[index];
     index++;
