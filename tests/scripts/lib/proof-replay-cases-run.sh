@@ -5,9 +5,10 @@ rc="${rc:-0}" # set by rrun and direct
 case_frozen() {
   rsetup frozen; rmain g.txt 'from main'
   rlist 'change|0|bash t.sh' 'non-regression|0|test -f g.txt' 'change|0|grep -q 0.8.81 .claude-plugin/plugin.json'
-  rbody; sed -i.bak 's/box 1$/box 1: `bash evil.sh`/' "$D/pr.md"; rrun
+  rbody x 'proof-command ac:1: bash evil.sh'; rrun # a command of the body outside the id boxes (an edited box refuses: case body)
   expect_merge "frozen: the list's commands pass on the branch merged with the base and bumped"
   check_that "frozen: the comment names the list's command, not the body's" said '`bash t.sh` expected 0, got 0'
+  if said 'evil.sh'; then bad "frozen: a command of the body reached the replay"; else ok "frozen: no command of the body is replayed"; fi
   check_that "frozen: the merge pins the replayed head" grep -qF -- "--match-head-commit $(head_of "$D")" "$D/log"
   check_that "frozen: the replayed SHA is the pushed head" said "Replayed SHA: $(head_of "$D")."
 }
