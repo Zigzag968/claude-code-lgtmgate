@@ -141,25 +141,26 @@ at the second occurrence of such an edit.
   request still needs its list.
 - **The merge hook (P-27).** In a session with the plugin loaded, a linked pull request is merged by
   `scripts/lead-merge.sh` only: a direct `gh pr merge` or `gh api` PUT on `pulls/<N>/merge` is
-  refused, and a hook that cannot read whether the pull request is linked refuses, including when a
-  header reference names a number that does not exist (#796). Limit written: a
+  refused, and a hook that cannot read whether the pull request is linked refuses: a header reference
+  to a number that does not exist (HTTP 404) is skipped, any other read failure refuses. Limit written: a
   repository without the plugin, a merge from the web or a command typed by a person keeps working;
   the hook sees a session that has the plugin loaded only.
   The hook reads the command as shell words and checks every merge it finds (chained, `-R` anywhere, the number after a flag).
   A PR number, repository or method that is not a literal word, and a GraphQL merge, are refused.
   A direct merge after `cd`, `pushd` or `git -C` with no `-R` is refused (the hook cannot tell which repository it targets).
-  Limit written: the script path after a `cd` is not checked against the directory it moved to; a deliberate bypass is a written limit (anti-cheat epic), not a #755 fix.
+  The script path after a `cd` is judged in the directory it moves to: only leading `cd <literal absolute path>` commands (followed by `&&`, `;` or a newline, the last one wins) determine it; any other directory change before the script call refuses unless the call names `-R`.
+  Limit written: a directory change inside a wrapper or `source` is not seen; a deliberate bypass is a written limit (anti-cheat epic).
   Limit written: wrappers are not parsed (`bash -c`, `eval`, `env`, `xargs`, a script that calls `gh`).
   A merge hidden in a wrapper is outside the guarantee, like a repository without the plugin or a command typed by a person.
   Limit written: a `GH_REPO=o/r` prefix, `command gh` or `exec gh`, and a shell alias or variable standing for `gh` (`$G`) are not resolved to a repository or a merge.
-  Limit written: a `gh api` URL names its repository, but the hook reads the repository from the working directory; the two can differ.
+  Limit written: only a `gh api` path starting `repos/<o>/<r>/` names the repository the hook reads; a URL or relative form is judged on the working directory's repository.
   Limit written: a fake `scripts/lead-merge.sh` (another file with that name) is taken for the script path; the hook does not check which file runs.
   Limit written: the branch prefix that links a pull request is read from the working directory's config, so a command run from another directory can read another prefix.
   Limit written: tools other than Bash (a file write, an MCP call) are not seen by the hook; follow-up #774.
   Limit written: `sudo` and `nohup` are wrappers like `env` and `xargs`: `sudo gh pr merge 5` and `nohup gh pr merge 5` are not parsed.
-  Limit written: `-X=PUT` (an equals sign after the short flag) is not a method flag of `gh`; the hook reads it as no method, so it passes as a read.
   Limit written: a query string on the merge path (`pulls/5/merge?x=y`) is not read as the merge path; the hook sees no merge there.
   Limit written: the hook has a timeout (30 s, `hooks/plugin-hooks.json`); a hook that runs past it is not a refusal, so a merge whose reads take longer than that is outside the guarantee.
+  Limit written: a hook crash (any exit code other than 0 or 2) lets the call through.
   The verdict line: `Ready to merge` counts only as the start of the first line (`Not ready to merge` reads as unknown).
 
 ## Autonomy in unsupervised sessions (hard rule)
