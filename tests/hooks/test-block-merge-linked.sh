@@ -3,7 +3,7 @@
 # REST-only gh with a call log. Usage: bash tests/hooks/test-block-merge-linked.sh [section]
 #   sections: refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate non-literal-method
 #   chained repo-flag-position number-after-flag graphql non-literal-number obfuscated-merge directory-change
-#   redirection
+#   redirection no-jq no-node hook-input x-equals-put script-after-cd candidate-404
 # With a section name only that section runs, and the run FAILS when the name matches no section. Offline, bash 3.2 compatible.
 # Trailer: [test-block-merge-linked] passed=<n> failed=<n>
 set -uo pipefail
@@ -18,8 +18,26 @@ mkdir -p "$T/bin" "$T/cwd"
 # the fake gh: REST only, every call logged in $FAKE_CALLS; `pr view` and GraphQL fail (a hook that used them would be refused here)
 cat > "$T/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
+# FAKE_RESOLVE: `{owner}/{repo}` is filled as `gh` fills it, from the origin of its own working directory (no origin: it fails)
+if [ -n "${FAKE_RESOLVE:-}" ]; then
+  slug="$(git remote get-url origin 2>/dev/null | sed -E 's#^https://github.com/##; s#\.git$##')"
+  placeholder='{owner}/{repo}'; args=()
+  for a in "$@"; do
+    case "$a" in *"$placeholder"*) [ -n "$slug" ] || exit 1; a="${a//"$placeholder"/$slug}" ;; esac
+    args+=("$a")
+  done
+  set -- "${args[@]}"
+  case "$*" in "api repos/o/other/"*) FAKE_BODY="${FAKE_OTHER_BODY:-$FAKE_BODY}" ;; esac
+fi
 echo "$*" >> "$FAKE_CALLS"
 sleep "${FAKE_SLEEP:-0}"
+# a candidate that does not exist (the observed 404 answer) or that cannot be read
+case "$*" in
+  "api repos/"*"/issues/${FAKE_C404:-none}/comments"*)
+    echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/issues/comments#list-issue-comments","status":"404"}'
+    echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  "api repos/"*"/issues/${FAKE_C502:-none}/comments"*) echo 'gh: HTTP 502' >&2; exit 1 ;;
+esac
 if [ -n "${FAKE_ONLY_REPO:-}" ]; then case "$*" in "api repos/$FAKE_ONLY_REPO/"*) ;; "api repos/"*) exit 1 ;; esac; fi
 case "$*" in
   "pr view"*|"api graphql"*) echo "fake gh: $* must not be called" >&2; exit 97 ;;
@@ -73,12 +91,14 @@ printf '[{"id":1,"body":"<!-- pipeline-review-round pr=5 sha=0000000000000000000
 printf '[]\n' > "$T/c-none.json"
 printf '[{"id":1,"body":"<!-- pipeline-review-round pr=6 sha=%s -->\\nLGTM\\nproven"}]\n' "$H1" > "$T/c6.json"
 PASS=0; FAIL=0
-REF=features/issue-9; CMTS=c-fresh.json; XENV=""; C9="$T/none"; WD="$T/cwd"
-reset() { REF=features/issue-9; CMTS=c-fresh.json; XENV=""; C9="$T/none"; WD="$T/cwd"; }
-t() { # name expected-rc body cmd [expected-output-substring...]; REF CMTS XENV C9 WD set before the call, reset after
-  local out rc name="$1" want="$2" body="$3" cmd="$4" sub
+reset() { REF=features/issue-9; CMTS=c-fresh.json; XENV=""; C9="$T/none"; WD="$T/cwd"; HPATH="$T/bin:$PATH"; HK="$HOOK"; RAW=""; }
+reset
+t() { # name expected-rc body cmd [expected-output-substring...]; REF CMTS XENV C9 WD HPATH (the hook's PATH) HK (the hook) RAW (raw
+  # stdin sent instead of the input built from cmd) set before the call, reset after
+  local out rc name="$1" want="$2" body="$3" cmd="$4" sub input="$RAW"
   : > "$T/calls"
-  out="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}' | ( cd "$WD" && env $XENV PATH="$T/bin:$PATH" FAKE_CALLS="$T/calls" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$CMTS" FAKE_HEAD="$T/head" FAKE_REF="$REF" FAKE_C9="$C9" FAKE_COMMENTS6="$T/c6.json" FAKE_OK_BODY="$T/ok.md" bash "$HOOK" ) 2>&1)"; rc=$?
+  [ -n "$input" ] || input="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}')"
+  out="$(printf '%s\n' "$input" | ( cd "$WD" && env $XENV PATH="$HPATH" FAKE_CALLS="$T/calls" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$CMTS" FAKE_HEAD="$T/head" FAKE_REF="$REF" FAKE_C9="$C9" FAKE_COMMENTS6="$T/c6.json" FAKE_OK_BODY="$T/ok.md" bash "$HK" ) 2>&1)"; rc=$?
   for sub in "${@:5}"; do case "$out" in *"$sub"*) ;; *) rc="missing '$sub'" ;; esac; done
   if [ "$rc" = "$want" ]; then echo "PASS: $name"; PASS=$((PASS+1)); else echo "FAIL: $name (rc=$rc want $want): $out"; FAIL=$((FAIL+1)); fi
   reset
@@ -242,7 +262,7 @@ if sect directory-change; then
   t "directory change: a bare merge after cd is refused" 2 linked-ok.md "cd /elsewhere && gh pr merge --merge" "$MR"
   XENV="FAKE_ONLY_REPO=o/r" t "directory change: cd then a merge naming -R is judged on that repository" 2 linked-ok.md "cd /elsewhere && gh pr merge 5 -R o/r" "$MP"
   XENV="FAKE_ONLY_REPO=o/r" t "directory change: cd then a PUT on repos/o/r/pulls/5/merge is judged on that repository" 2 linked-ok.md "cd /elsewhere && gh api -X PUT repos/o/r/pulls/5/merge" "$MP"
-  t "directory change: the Lead gesture (cd then lead-merge.sh) still passes" 0 linked-ok.md "cd /worktree && bash scripts/lead-merge.sh 5"
+  t "directory change: the Lead gesture (cd then lead-merge.sh) still passes" 0 linked-ok.md "cd $T/cwd && bash scripts/lead-merge.sh 5"
   t "directory change: a merge BEFORE the cd is judged as before" 2 linked-ok.md "gh pr merge 5 && cd /elsewhere" "$MP"
   t "directory change: a cd and no merge passes" 0 linked-ok.md "cd /elsewhere && gh pr view 5"
   t "directory change: cd then a PUT on the {owner}/{repo} placeholder path is refused" 2 linked-ok.md "cd /elsewhere && gh api -X PUT repos/{owner}/{repo}/pulls/5/merge" "$MR" "must name its repository"
@@ -300,6 +320,121 @@ if sect obfuscated-merge; then
   t "obfuscated: gh pr m\\erge 5 is a merge" 2 linked-ok.md 'gh pr m\erge 5' "$MP"
   t "obfuscated: gh \"pr\" merge 5 is a merge" 2 linked-ok.md 'gh "pr" merge 5' "$MP"
   t "obfuscated: control, gh pr view 5 passes" 0 linked-ok.md "gh pr view 5"
+fi
+
+# shim <folder> <tool>...: a PATH folder holding only these tools, by symlink (the system folders ship jq beside everything else)
+shim() {
+  local folder="$T/$1" tool real; shift
+  mkdir -p "$folder"
+  for tool in "$@"; do
+    real="$(command -v "$tool")"
+    [ "$tool" != node ] || real="$(node -p process.execPath)"
+    ln -sf "$real" "$folder/$tool"
+  done
+}
+absent() { # <folder> <tool>: the shim really hides the tool
+  if env PATH="$T/$1" "$T/$1/bash" -c "command -v $2" >/dev/null 2>&1; then echo "FAIL: the shim $1 still finds $2"; FAIL=$((FAIL+1)); else echo "PASS: the shim $1 hides $2"; PASS=$((PASS+1)); fi
+}
+MR="BLOCKED by merge-read gate"; MP="BLOCKED by merge-path gate"
+
+if sect no-jq; then
+  shim nojq bash env cat dirname node
+  absent nojq jq
+  HPATH="$T/bin:$T/nojq" t "no jq: ls passes" 0 linked-ok.md "ls"
+  HPATH="$T/bin:$T/nojq" t "no jq: git merge passes" 0 linked-ok.md "git merge main"
+  HPATH="$T/bin:$T/nojq" t "no jq: gh pr merge is refused" 2 linked-ok.md "gh pr merge 5" "jq is required"
+  HPATH="$T/bin:$T/nojq" t "no jq: a lead-merge.sh call is refused" 2 linked-ok.md "bash scripts/lead-merge.sh 5" "jq is required"
+  RAW='this is not JSON' HPATH="$T/bin:$T/nojq" t "no jq: an input that is not JSON is refused" 2 linked-ok.md "" "$MR" "the merge command"
+  mkdir -p "$T/lonely/hooks" "$T/lonely/scripts/lib"
+  cp "$HOOK" "$T/lonely/hooks/"; cp "$ROOT/scripts/lib/merge-command.cjs" "$T/lonely/scripts/lib/"
+  HK="$T/lonely/hooks/block-merge-unchecked.sh" XENV="CLAUDE_PLUGIN_ROOT=" t "a hook without its libraries: ls passes" 0 linked-ok.md "ls"
+  HK="$T/lonely/hooks/block-merge-unchecked.sh" XENV="CLAUDE_PLUGIN_ROOT=" t "a hook without its libraries: a merge is refused" 2 linked-ok.md "gh pr merge 5" "cannot source"
+fi
+
+if sect no-node; then
+  shim nonode bash env cat dirname jq
+  absent nonode node
+  NN="$T/bin:$T/nonode"
+  HPATH="$NN" t "no node: ls passes" 0 linked-ok.md "ls"
+  HPATH="$NN" t "no node: git merge passes" 0 linked-ok.md "git merge main"
+  RAW='{"cwd":"/x/github/repo","tool_input":{"command":"git merge main"}}' HPATH="$NN" t "no node: another field holding github does not make git merge a gh merge" 0 linked-ok.md ""
+  HPATH="$NN" t "no node: gh pr merge is refused" 2 linked-ok.md "gh pr merge 5" "$MR" "node is missing"
+  HPATH="$NN" t "no node: a lead-merge.sh call is refused" 2 linked-ok.md "bash scripts/lead-merge.sh 5" "$MR" "node is missing"
+  HPATH="$NN" t "no node: a gh api call on a merge path is refused" 2 linked-ok.md "gh api -X PUT repos/o/r/pulls/5/merge" "$MR" "node is missing"
+  HPATH="$NN" t "no node: escaped quotes before git merge do not cut the command short" 0 linked-ok.md 'echo "a \" b" && git merge main'
+  HPATH="$NN" t "no node: a merge after escaped quotes is still seen" 2 linked-ok.md 'echo "a" && gh pr merge 5' "node is missing"
+  RAW='{"tool_input":{}}' HPATH="$NN" t "no node: an input with no command passes" 0 linked-ok.md ""
+fi
+
+if sect hook-input; then
+  # literal inputs whose only content is tool_input.command
+  RAW='{"tool_input":{"command":"ls"}}' t "hook input: ls passes" 0 linked-ok.md ""
+  RAW='{"tool_input":{"command":"gh pr merge 5"}}' t "hook input: the command of the field is judged" 2 linked-ok.md "" "$MP"
+  RAW='{"tool_input":{"command":"gh api -X=PUT repos/o/r/pulls/5/merge"}}' t "hook input: a -X=PUT in the field is judged" 2 linked-ok.md "" "$MP"
+  RAW='{"tool_input":{}}' t "hook input: no command string passes" 0 linked-ok.md ""
+  RAW='{"tool_input":{"command":["gh pr merge 5"]}}' t "hook input: a command that is not a string passes" 0 linked-ok.md ""
+  RAW='null' t "hook input: a JSON null passes" 0 linked-ok.md ""
+  RAW='this is not JSON' t "hook input: text that is not JSON is refused" 2 linked-ok.md "" "$MR"
+fi
+
+if sect x-equals-put; then
+  t "-X=PUT: a linked pull request is refused" 2 linked-ok.md "gh api -X=PUT repos/o/r/pulls/5/merge" "$MP"
+  REF=feat/x t "-X=PUT: an unlinked pull request with an open box is refused" 2 open.md "gh api -X=PUT repos/o/r/pulls/5/merge" "BLOCKED by pr-acceptance gate"
+  t "-iXPUT is refused" 2 linked-ok.md "gh api -iXPUT repos/o/r/pulls/5/merge" "$MP"
+  t "-iX PUT is refused" 2 linked-ok.md "gh api -iX PUT repos/o/r/pulls/5/merge" "$MP"
+  t "-X=GET is a read and passes" 0 linked-ok.md "gh api -X=GET repos/o/r/pulls/5/merge"
+  t "-X=\$M is not a literal word" 2 linked-ok.md 'gh api -X=$M repos/o/r/pulls/5/merge' "is not a literal word"
+fi
+
+# clone <folder> <slug>: a repository whose origin names <slug>
+clone() { git init -q -b main "$1" >/dev/null 2>&1; git -C "$1" remote add origin "https://github.com/$2.git"; }
+on_repo() { # name slug: every logged read targets that repository, and there is at least one
+  local n; n="$(reads)"
+  if [ "$n" -gt 0 ] && [ "$(grep -c "^api repos/$2/" "$T/calls")" = "$n" ]; then echo "PASS: $1"; PASS=$((PASS+1)); else echo "FAIL: $1 (reads: $(cat "$T/calls"))"; FAIL=$((FAIL+1)); fi
+}
+
+if sect script-after-cd; then
+  TG="$T/o/target"; OT="$T/o/other"; SP="$T/o/tar get"; CF="$T/o/configured"; PL="$T/plain"
+  mkdir -p "$T/o" "$PL"
+  clone "$TG" o/target; clone "$OT" o/other; clone "$SP" o/target; clone "$CF" o/target
+  mkdir -p "$CF/.claude"; printf '{"repo":"o/conf"}\n' > "$CF/.claude/pipeline.config.json"
+  LMS="bash scripts/lead-merge.sh 5"; PA="BLOCKED by pr-acceptance gate"; CD="cannot be determined"
+  RES="FAKE_RESOLVE=1"; OTHER_OK="$RES FAKE_OTHER_BODY=$T/linked-ok.md"; OTHER_BAD="$RES FAKE_OTHER_BODY=$T/linked-noblock.md"
+  for from in "$T/cwd" "$OT"; do
+    WD="$from" XENV="$OTHER_OK" t "cd target from ${from##*/}: judged on target (refused there)" 2 linked-noblock.md "cd $TG && $LMS" "$PA"
+    on_repo "cd target from ${from##*/}: every read names o/target" o/target
+    WD="$from" XENV="$OTHER_BAD" t "cd target from ${from##*/}: judged on target (passes there)" 0 linked-ok.md "cd $TG && $LMS"
+    on_repo "cd target from ${from##*/}: the passing call read o/target only" o/target
+  done
+  RECORDED="cd $TG && PATH=\"\$PWD/.venv/bin:\$PATH\" $LMS > $T/run.log 2>&1; rc=\$?; echo \"rc=\$rc\"; tail -25 $T/run.log; exit \$rc"
+  WD="$OT" XENV="$OTHER_OK" t "the recorded call shape is judged on the cd target" 2 linked-noblock.md "$RECORDED" "$PA"
+  on_repo "the recorded call shape reads o/target" o/target
+  WD="$OT" XENV="$OTHER_OK" t "a single-quoted target with a space" 2 linked-noblock.md "cd '$SP' && $LMS" "$PA"
+  WD="$OT" XENV="$OTHER_OK" t "a double-quoted target with a space" 2 linked-noblock.md "cd \"$SP\" && $LMS" "$PA"
+  WD="$OT" XENV="$OTHER_OK" t "the ; form" 2 linked-noblock.md "cd $TG; $LMS" "$PA"
+  WD="$OT" XENV="$OTHER_OK" t "the newline form" 2 linked-noblock.md "cd $TG
+$LMS" "$PA"
+  WD="$OT" XENV="$OTHER_OK" t "two absolute cd in a row: the last wins" 2 linked-noblock.md "cd $OT && cd $TG && $LMS" "$PA"
+  on_repo "two absolute cd: every read names o/target" o/target
+  WD="$OT" XENV="$RES" t "the config repo of the target wins" 0 linked-ok.md "cd $CF && $LMS"
+  on_repo "the config repo of the target: every read names o/conf" o/conf
+  for form in "cd wt && $LMS" "cd \"\$D\" && $LMS" "cd ~/x && $LMS" "cd - && $LMS" "pushd $TG && $LMS" "cd $TG || true; $LMS" "(cd $TG) && $LMS" "git status && cd $TG && $LMS" "echo \$(cd $TG) && $LMS" "cd $TG | cat; $LMS" "cd $TG & $LMS" "cd && $LMS" "cd $TG && popd && $LMS"; do
+    WD="$OT" XENV="$OTHER_OK" t "unknown directory is refused: ${form%%bash scripts*}" 2 linked-ok.md "$form" "$MR" "$CD"
+  done
+  WD="$OT" XENV="$OTHER_OK" t "a missing directory is refused" 2 linked-ok.md "cd $T/nowhere && $LMS" "$MR" "$T/nowhere" "$CD" "not a directory"
+  WD="$OT" XENV="$OTHER_OK" t "a target that is no repository is refused, naming the directory" 2 linked-ok.md "cd $PL && $LMS" "$MR" "repository of $PL" "could not be read"
+  WD="$OT" XENV="$RES" t "-R with an unknown directory is judged on that repository" 2 linked-noblock.md "cd wt && $LMS -R o/r" "$PA"
+  on_repo "-R with an unknown directory: every read names o/r" o/r
+fi
+
+if sect candidate-404; then
+  mkb refs999.md 'Refs #999' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests pass' "$AE"
+  mkb see999.md  '(see #999)' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests pass' "$AE"
+  mkb both.md    'Closes #999' 'Refs #9' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests pass' "$GATE_OK" "$AE"
+  REF=custom/x XENV="FAKE_C404=999" t "a 404 Refs candidate is skipped: the direct merge passes" 0 refs999.md "gh pr merge 5"
+  REF=custom/x XENV="FAKE_C404=999" t "a 404 see candidate is skipped on the script path" 0 see999.md "bash scripts/lead-merge.sh 5"
+  REF=custom/x C9="$T/c9-custom.json" XENV="FAKE_C404=999" t "a 404 candidate beside the linking one still refuses" 2 both.md "gh pr merge 5" "$MP"
+  REF=custom/x XENV="FAKE_C502=999" t "any other candidate read failure refuses" 2 refs999.md "gh pr merge 5" "$MR" "candidate issue #999"
 fi
 
 if [ -n "$SEL" ] && [ "$RAN" -eq 0 ]; then echo "FAIL: no section named '$SEL'"; FAIL=$((FAIL+1)); fi

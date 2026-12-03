@@ -30,8 +30,17 @@ if not isinstance(cfg, dict):
 '"$1" 2>/dev/null || true
 }
 
+# lm_candidate_comments <repo> <issue> <out-file>: the one reader of a candidate issue's comments (this gate and the merge hook).
+# 0 read into <out-file>; 1 no such issue (`(HTTP 404)` on gh's stderr, kept in <out-file>.err); 2 any other failure, stderr passed on.
+lm_candidate_comments() {
+  if gh api "repos/$1/issues/$2/comments" --paginate > "$3" 2> "$3.err"; then return 0; fi
+  if grep -qF '(HTTP 404)' "$3.err"; then return 1; fi
+  cat "$3.err" >&2
+  return 2
+}
+
 lm_gate_list() {
-  local tmp="$1" body="$2" lc="$SCRIPT_DIR/lib/list-check.cjs" state verdict lgtm_at prefix head_ref cands m out rc issue refusals r2
+  local tmp="$1" body="$2" lc="$SCRIPT_DIR/lib/list-check.cjs" state verdict lgtm_at prefix head_ref cands m out rc issue refusals r2 found
   export LM_ISSUE=""
   command -v node >/dev/null 2>&1 || lm_list_refuse "node is missing, so the list check cannot run"
   [ -f "$lc" ] || lm_list_refuse "$lc is missing"
@@ -48,12 +57,12 @@ lm_gate_list() {
     cands="$(printf '%s\n' "$body" | node "$lc" refs)" || lm_list_refuse "the issue references of PR #$PR cannot be read"
     set -- "$head_ref" "$prefix"
     for m in $cands; do
-      if gh api "repos/$REPO/issues/$m/comments" --paginate > "$tmp/issue-$m.json" 2> "$tmp/issue-$m.err"; then
-        set -- "$@" "$m:$tmp/issue-$m.json"
-      elif ! grep -qF '(HTTP 404)' "$tmp/issue-$m.err"; then
-        cat "$tmp/issue-$m.err" >&2
-        lm_list_refuse "the comments of candidate issue #$m cannot be read, so the link of PR #$PR cannot be decided"
-      fi
+      found=0; lm_candidate_comments "$REPO" "$m" "$tmp/issue-$m.json" || found=$?
+      case "$found" in
+        0) set -- "$@" "$m:$tmp/issue-$m.json" ;;
+        1) ;;
+        *) lm_list_refuse "the comments of candidate issue #$m cannot be read, so the link of PR #$PR cannot be decided" ;;
+      esac
     done
     out="$(node "$lc" link "$@")" || lm_list_refuse "the link of PR #$PR to an issue cannot be decided (list-check failed)"
   fi

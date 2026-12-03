@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 'use strict';
 // The merge hook's only reader of a Bash command (#755): it lexes the command text as shell words and reports every merge it holds.
-//   node merge-command.cjs < command-text
+//   node merge-command.cjs < hook-input-json
+// The command is the string `tool_input.command` of the hook input; absent or not a string means no command, so no finding.
 // One line per finding on stdout, exit 0:
 //   merge <gh|api|script> <N|-> <repository|-> <selector|->   a merge to judge (gh pr merge, a PUT on pulls/<N>/merge, lead-merge.sh)
-//   refuse <reason>                                      a merge that cannot be judged (a non-literal word, a GraphQL merge)
-// Exit 2 when the text cannot be lexed (an unterminated quote or substitution). Stdlib only, no gh, no git.
+//   merge script <N|-> <repository|-> - <directory>      the same, run after a leading `cd <directory> &&`: judged there
+//   refuse <reason>                                      a merge that cannot be judged (a non-literal word, a GraphQL merge, a script
+//                                                        call after a directory change that cannot be determined)
+// Exit 2 when the input is not JSON or the command cannot be lexed (an unterminated quote or substitution). Stdlib only, no gh, no git.
 // A word is LITERAL only when its source text holds no quote, backslash, `$`, backtick, glob character or brace list.
+// A word is FIXED when its text is known from the source, quoted or not (no expansion, escape, glob or leading unquoted `~`).
 // A simple command is recognised by its first word only: `gh`, or `lead-merge.sh` (behind bash/sh, with a path). Wrappers are not
 // parsed (`bash -c`, `eval`, `env`, `xargs`, a script that calls `gh`): a merge hidden in one is a written limit of the rule.
 const path = require('path');
@@ -20,7 +24,9 @@ function backtick(source, index, cmds) { // the commands inside `...`, starting 
   let endAt = index;
   while (endAt < source.length && source[endAt] !== '`') { if (source[endAt] === '\\') endAt++; endAt++; }
   if (endAt >= source.length) throw new Error('unterminated backtick');
+  const before = cmds.length;
   parseSeq(source.slice(index, endAt), 0, false, cmds);
+  for (const command of cmds.slice(before)) command.nested = true;
   return endAt + 1;
 }
 
@@ -47,27 +53,28 @@ function readHeredoc(source, index, h, cmds) { // consume the body of a heredoc,
   return index;
 }
 
-// Parse the commands of source from index start into cmds (each a list of {text, lit}). With inParen it stops after the `)` that closes a
-// `$(` and returns the index after it. Nested substitutions are parsed into the same cmds list.
+// Parse the commands of source from index start into cmds (each a list of {text, lit, fixed}, with the operator that ends it as `end` and
+// `nested` for a subshell or a substitution). With inParen it stops after the `)` that closes a `$(` and returns the index after it.
+// Nested substitutions are parsed into the same cmds list.
 function parseSeq(source, start, inParen, cmds) {
   const n = source.length;
   let index = start, current = null, command = [], depth = 0, redirect = false;
   const pend = [];
   // A redirection target (the word after `>`, `<`, `>>`, `2>`, `>&`...) is no argument of the command: it is dropped from the words.
-  const endWord = () => { if (current) { if (redirect) redirect = false; else command.push({ text: current.text, lit: !NONLIT.test(current.source) }); current = null; } };
-  const endCommand = () => { endWord(); redirect = false; if (command.length) cmds.push(command); command = []; };
+  const endWord = () => { if (current) { if (redirect) redirect = false; else command.push({ text: current.text, lit: !NONLIT.test(current.source), fixed: !current.unfixed }); current = null; } };
+  const endCommand = (end) => { endWord(); redirect = false; if (command.length) cmds.push(Object.assign(command, { end, nested: inParen || depth > 0 })); command = []; };
   const word = () => current || (current = { text: '', source: '' });
   while (index < n) {
     const ch = source[index];
     if (ch === '\n') {
-      endCommand(); index++;
+      endCommand(ch); index++;
       for (const h of pend) index = readHeredoc(source, index, h, cmds);
       pend.length = 0;
     } else if (ch === ' ' || ch === '\t' || ch === '\r') { endWord(); index++; }
-    else if (ch === ';' || ch === '&' || ch === '|') { endCommand(); index++; }
-    else if (ch === '(') { endCommand(); depth++; index++; }
+    else if (ch === ';' || ch === '&' || ch === '|') { endCommand(ch !== ';' && source[index + 1] === ch ? ch + ch : ch); index++; }
+    else if (ch === '(') { endCommand(ch); depth++; index++; }
     else if (ch === ')') {
-      endCommand();
+      endCommand(ch);
       if (depth > 0) { depth--; index++; } else if (inParen) return index + 1; else index++;
     } else if (ch === '#' && !current) { while (index < n && source[index] !== '\n') index++; }
     else if ((ch === '<' || ch === '>') && !(ch === '<' && source[index + 1] === '<' && source[index + 2] !== '<')) {
@@ -103,6 +110,7 @@ function parseSeq(source, start, inParen, cmds) {
       while (index < n) {
         const c = source[index];
         if (c === '"') { w.source += '"'; index++; closed = true; break; }
+        if (c === '\\' || c === '$' || c === '`') w.unfixed = true;
         if (c === '\\' && index + 1 < n) {
           const d = source[index + 1];
           w.source += c + d;
@@ -115,15 +123,15 @@ function parseSeq(source, start, inParen, cmds) {
       if (!closed) throw new Error('unterminated quote');
     } else if (ch === '\\') {
       if (source[index + 1] === '\n') { index += 2; continue; }
-      const w = word(); w.text += source[index + 1] || ''; w.source += '\\' + (source[index + 1] || ''); index += 2;
+      const w = word(); w.unfixed = true; w.text += source[index + 1] || ''; w.source += '\\' + (source[index + 1] || ''); index += 2;
     } else if (ch === '$' && source[index + 1] === '(') {
-      const w = word(); index = parseSeq(source, index + 2, true, cmds); w.text += '$()'; w.source += '$';
+      const w = word(); w.unfixed = true; index = parseSeq(source, index + 2, true, cmds); w.text += '$()'; w.source += '$';
     } else if (ch === '`') {
-      const w = word(); index = backtick(source, index + 1, cmds); w.text += '`'; w.source += '`';
-    } else { const w = word(); w.text += ch; w.source += ch; index++; }
+      const w = word(); w.unfixed = true; index = backtick(source, index + 1, cmds); w.text += '`'; w.source += '`';
+    } else { const w = word(); w.unfixed ||= '$*?[{}'.includes(ch) || (ch === '~' && !w.source); w.text += ch; w.source += ch; index++; }
   }
   if (inParen) throw new Error('unterminated $(');
-  endCommand();
+  endCommand('');
   return index;
 }
 
@@ -150,9 +158,12 @@ function ghApi(words, out) {
   let method = null;
   for (let index = 0; index < words.length; index++) {
     const t = words[index].text;
-    if ((t === '-X' || t === '--method') && words[index + 1]) { method = words[index + 1]; index++; }
+    // A short cluster as `gh` reads it: `-X PUT`, `-XPUT`, `-X=PUT`, and `-i` (boolean) before the X.
+    const cluster = /^-i*X=?(.*)$/s.exec(t);
+    if (t === '--method' && words[index + 1]) { method = words[index + 1]; index++; }
     else if (t.startsWith('--method=')) method = { text: t.slice(9), lit: words[index].lit };
-    else if (t.startsWith('-X') && t.length > 2) method = { text: t.slice(2), lit: words[index].lit };
+    else if (cluster && cluster[1]) method = { text: cluster[1], lit: words[index].lit };
+    else if (cluster && words[index + 1]) { method = words[index + 1]; index++; }
   }
   if (words.some((w) => w.text === 'graphql') && words.some((w) => GRAPHQL_MERGE.test(w.text))) {
     refuse(out, 'a GraphQL merge cannot be checked here; merge through scripts/lead-merge.sh <N>');
@@ -255,14 +266,37 @@ function movesDirectory(ws) {
   return base === 'git' && ws.slice(k + 1).some((w) => w.text === '-C' || (w.text.startsWith('-C') && w.text.length > 2));
 }
 
+// The directory a `lead-merge.sh` call runs in. Only a leading run of top-level plain `cd <fixed absolute path>` commands, each followed
+// by `&&`, `;` or a newline, determines it (the last one wins); any other cd, pushd or popd makes it unknown. `git -C` does not move
+// the shell.
+function followDirectory(command, shell) {
+  const [verb, target] = command;
+  const plain = command.length === 2 && verb.text === 'cd' && target.fixed && target.text.startsWith('/') && !target.text.includes('\n');
+  if (shell.leading && plain && !command.nested && ['&&', ';', '\n'].includes(command.end)) { shell.directory = target.text; return; }
+  shell.leading = false;
+  const first = command.find((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w.text) && !RESERVED.has(w.text));
+  if (first && ['cd', 'pushd', 'popd'].includes(path.basename(first.text))) shell.unknown = true;
+}
+
+// A script finding with its directory; refused when the directory is unknown and no usable -R names the repository.
+function placeScript(line, shell) {
+  if (!line.startsWith('merge script ')) return line;
+  if (!shell.unknown) return shell.directory ? `${line} ${shell.directory}` : line;
+  if (!/^merge script \S+ (?:-|\S*\{\S*) /.test(line)) return line;
+  return 'refuse the directory scripts/lead-merge.sh runs in after a cd cannot be determined (start the command with cd <literal absolute path> &&, or name the repository with -R)';
+}
+
 function findings(text) {
   const cmds = [];
   parseSeq(text, 0, false, cmds);
   const out = [];
+  const shell = { leading: true, directory: null, unknown: false };
   let moved = false;
   for (const c of cmds) {
     const before = out.length;
     interpret(c, out);
+    for (let at = before; at < out.length; at++) out[at] = placeScript(out[at], shell);
+    followDirectory(c, shell);
     if (moved) {
       // After a directory change the hook's own repository is not the merge's: a direct merge must name its repository (-R, a URL, an API path).
       for (let at = before; at < out.length; at++) {
@@ -276,10 +310,11 @@ function findings(text) {
 
 function main(argv) {
   void argv;
-  let text;
-  try { text = require('fs').readFileSync(0, 'utf8'); } catch (error) { process.stderr.write('merge-command: cannot read stdin\n'); return 2; }
+  let input;
+  try { input = JSON.parse(require('fs').readFileSync(0, 'utf8')); } catch (error) { process.stderr.write('merge-command: the hook input is not JSON on stdin\n'); return 2; }
+  const command = input?.tool_input?.command;
   let out;
-  try { out = findings(text); } catch (error) { process.stderr.write('merge-command: ' + error.message + '\n'); return 2; }
+  try { out = findings(typeof command === 'string' ? command : ''); } catch (error) { process.stderr.write('merge-command: ' + error.message + '\n'); return 2; }
   if (out.length) process.stdout.write(out.join('\n') + '\n');
   return 0;
 }
