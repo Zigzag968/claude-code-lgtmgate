@@ -79,6 +79,8 @@ jobs:
         run: bash tests/scripts/test-context-audit.sh
       - name: init-specifics self-test
         run: bash tests/scripts/test-init-specifics.sh
+      - name: init-answers self-test
+        run: bash tests/scripts/test-init-answers.sh
       - name: config-check self-test
         run: bash tests/scripts/test-config-check.sh
       - name: template-drift self-test

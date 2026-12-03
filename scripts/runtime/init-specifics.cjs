@@ -14,7 +14,11 @@
 //        node scripts/runtime/init-specifics.cjs [--root <repo>] --detect                  what the repo already holds (JSON)
 //        node scripts/runtime/init-specifics.cjs [--root <repo>] --propose [--plugin-version <x.y.z>] [--lanes a,b]   readable proposal, writes nothing
 //        node scripts/runtime/init-specifics.cjs [--root <repo>] --lanes ios,web          create only sam|nick|morgan.<lane>.md (#271)
+//        node scripts/runtime/init-specifics.cjs [--root <repo>] --answers <file.json>     create the missing stubs, then write the owner's answers into the pristine ones (#669)
 // Stdout (write mode): one JSON line {"created":[...],"kept":[...]} (relative paths, fixed role order; lane files after the role files).
+// --answers: a JSON object, one key per QUESTIONS name; a shared question holds a string, a per-role question an object keyed by
+//        role; the string 'default' leaves that stub line untouched. All validation happens before any write; an answer is appended
+//        only to a stub that is still byte-equal to STUBS (anything else is kept, never opened for writing). Stdout: {"written":[...],"kept":[...],"default":[...]}.
 // Exit:  0 ok · 2 usage (a lane name outside [a-z0-9-]{1,24} or a role outside sam|nick|morgan included), an absent or non-object config
 //        for --config (file untouched), or a folder that cannot be created.
 // Writes only inside <root>/.claude/lgtmgate/, only a file that does not exist (open flag wx): an existing
@@ -79,6 +83,19 @@ const STUBS = {
     '[ask] rules to target: which rule files she must read',
   ]),
 }
+
+// The owner questions of the stubs (#669): where each answer goes, in the order it is written. Every `[ask]` name of STUBS (bar the
+// lane persona/paths/hint) is a key here; the test of the answers file asserts it.
+const QUESTIONS = [
+  { name: 'docs/issues language', roles: ['shared'], perRole: false },
+  { name: 'test policy', roles: ['shared'], perRole: false },
+  { name: 'forbidden actions', roles: ['shared'], perRole: false },
+  { name: 'tools/CLI allowed', roles: ['nick', 'theo'], perRole: true },
+  { name: 'rules to target', roles: ['sam', 'nick', 'morgan', 'theo', 'mia'], perRole: true },
+  { name: 'branch protection', roles: ['morgan'], perRole: false },
+]
+const ANSWERS_POINTER = '(see docs/consumer-reference.md, entry "Init answers file")'
+const DEFAULT_ANSWER = 'default'
 
 // A lane stub (#271): the frontmatter declares the lane, the body is one comment the owner completes (persona, paths, hint).
 const LANE_ROLES = ['sam', 'nick', 'morgan']
@@ -284,6 +301,69 @@ function writeStubs(root, lanes = []) {
   return { created, kept }
 }
 
+// Validates the whole answers object before any write; returns [{ question, role, value }] in QUESTIONS order, value 'default' kept.
+function parseAnswers(file) {
+  let raw
+  try { raw = fs.readFileSync(file, 'utf8') } catch (error) { throw new Error(`answers: cannot read the file ${JSON.stringify(file)} ${ANSWERS_POINTER}`) }
+  let data
+  try { data = JSON.parse(raw) } catch (error) { throw new Error(`answers: the file is not valid JSON ${ANSWERS_POINTER}`) }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) throw new Error(`answers: the file must hold a JSON object ${ANSWERS_POINTER}`)
+  const names = QUESTIONS.map((q) => q.name)
+  for (const key of Object.keys(data)) {
+    if (!names.includes(key)) throw new Error(`answers: unknown question ${JSON.stringify(key)}, expected one of ${names.map((n) => JSON.stringify(n)).join(', ')} ${ANSWERS_POINTER}`)
+  }
+  const missing = names.filter((n) => !Object.prototype.hasOwnProperty.call(data, n))
+  if (missing.length > 0) throw new Error(`answers: missing question(s): ${missing.map((n) => JSON.stringify(n)).join(', ')} ${ANSWERS_POINTER}`)
+  const checkValue = (label, v) => {
+    if (typeof v !== 'string' || v.trim() === '' || /[\r\n]/.test(v)) throw new Error(`answers: ${label} must be a non-empty one-line string, or "${DEFAULT_ANSWER}" ${ANSWERS_POINTER}`)
+  }
+  const out = []
+  for (const q of QUESTIONS) {
+    const v = data[q.name]
+    if (!q.perRole) {
+      checkValue(JSON.stringify(q.name), v)
+      out.push({ question: q.name, role: q.roles[0], value: v })
+      continue
+    }
+    if (v === null || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length === 0) throw new Error(`answers: ${JSON.stringify(q.name)} must be an object keyed by role (${q.roles.join(', ')}) ${ANSWERS_POINTER}`)
+    for (const role of Object.keys(v)) {
+      if (!q.roles.includes(role)) throw new Error(`answers: ${JSON.stringify(q.name)} has no role ${JSON.stringify(role)}, expected one of ${q.roles.join(', ')} ${ANSWERS_POINTER}`)
+    }
+    for (const role of q.roles) {
+      if (!Object.prototype.hasOwnProperty.call(v, role)) continue
+      checkValue(`${JSON.stringify(q.name)} for role ${role}`, v[role])
+      out.push({ question: q.name, role, value: v[role] })
+    }
+  }
+  return out
+}
+
+// Creates the missing stubs, then appends the answers to each role file that is still byte-equal to its stub (O_NOFOLLOW: a symlink is kept).
+function writeAnswers(root, file) {
+  const answers = parseAnswers(file)
+  writeStubs(root)
+  const written = []
+  const kept = []
+  const defaulted = answers.filter((a) => a.value === DEFAULT_ANSWER).map((a) => (a.role === 'shared' || QUESTIONS.find((q) => q.name === a.question).roles.length === 1 ? a.question : `${a.question} (${a.role})`))
+  for (const role of ROLE_FILES) {
+    const lines = answers.filter((a) => a.role === role && a.value !== DEFAULT_ANSWER).map((a) => `${a.question}: ${a.value}`)
+    if (lines.length === 0) continue
+    const relative = `${DIR}/${role}.md`
+    const full = nodePath.join(root, relative)
+    let fd
+    try {
+      if (!fs.lstatSync(full).isFile() || fs.readFileSync(full, 'utf8') !== STUBS[role]) { kept.push(relative); continue }
+      fd = fs.openSync(full, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW)
+    } catch (error) {
+      kept.push(relative)
+      continue
+    }
+    try { fs.writeSync(fd, `\n${lines.join('\n')}\n`) } finally { fs.closeSync(fd) }
+    written.push(relative)
+  }
+  return { written, kept, default: defaulted }
+}
+
 // ---- cli ---------------------------------------------------------------------------------------
 
 function pluginVersion() {
@@ -329,10 +409,10 @@ function expandLanes(entries) {
   return pairs
 }
 
-const USAGE = 'usage: init-specifics.cjs [--root <repo>] [--detect | --propose [--plugin-version <x.y.z>] | --config [--plugin-version <x.y.z>]] [--lanes a,b | a:sam,b:nick]'
+const USAGE = 'usage: init-specifics.cjs [--root <repo>] [--detect | --propose [--plugin-version <x.y.z>] | --config [--plugin-version <x.y.z>]] [--lanes a,b | a:sam,b:nick] | [--root <repo>] --answers <file.json>'
 
 function main(argv) {
-  const o = { root: process.cwd(), mode: 'write', version: null, lanes: [] }
+  const o = { root: process.cwd(), mode: 'write', version: null, lanes: [], answers: null }
   for (let index = 0; index < argv.length; index++) {
     const a = argv[index]
     const value = () => {
@@ -347,6 +427,7 @@ function main(argv) {
       else if (a === '--lanes') {
         o.lanes = expandLanes(value().split(','))
       }
+      else if (a === '--answers') o.answers = value()
       else if (a === '--config') o.mode = 'config'
       else throw new Error(`unknown argument: ${a}`)
     } catch (error) {
@@ -358,8 +439,13 @@ function main(argv) {
     process.stderr.write(`init-specifics: bad --plugin-version\n${USAGE}\n`)
     return 2
   }
+  if (o.answers !== null && (o.mode !== 'write' || o.lanes.length > 0)) {
+    process.stderr.write(`init-specifics: --answers cannot be combined with another mode or --lanes\n${USAGE}\n`)
+    return 2
+  }
   try {
-    if (o.mode === 'detect') process.stdout.write(JSON.stringify(detect(o.root)) + '\n')
+    if (o.answers !== null) process.stdout.write(JSON.stringify(writeAnswers(o.root, o.answers)) + '\n')
+    else if (o.mode === 'detect') process.stdout.write(JSON.stringify(detect(o.root)) + '\n')
     else if (o.mode === 'config') process.stdout.write(JSON.stringify(setConfigKeys(o.root, o.version || pluginVersion())) + '\n')
     else if (o.mode === 'propose') process.stdout.write(propose(o.root, o.version || pluginVersion(), o.lanes))
     else process.stdout.write(JSON.stringify(writeStubs(o.root, o.lanes)) + '\n')
@@ -378,6 +464,6 @@ function isInitStub(relativePath, text) {
   return m !== null && LANE_ROLES.includes(m[1]) && laneStub(m[1], m[2]) === text
 }
 
-module.exports = { STUBS, ROLE_FILES, laneStub, isInitStub, detect, propose, writeStubs }
+module.exports = { STUBS, ROLE_FILES, laneStub, isInitStub, detect, propose, writeStubs, QUESTIONS, writeAnswers }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2))
