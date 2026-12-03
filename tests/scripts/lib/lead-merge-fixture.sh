@@ -27,6 +27,10 @@ case "$1 $2" in
     esac ;;
   "pr update-branch") echo "fake gh: update-branch must not be called" >&2; exit 98 ;;
   "pr checks")
+    if [ -f "$FAKE_LOG.append" ]; then # a line a person adds to the block while CI runs (#756), once
+      awk -v line="$(cat "$FAKE_LOG.append")" '$0 == "<!-- acceptance:end -->" { print line } { print }' "$FAKE_BODY" > "$FAKE_BODY.tmp" \
+        && mv "$FAKE_BODY.tmp" "$FAKE_BODY" && rm -f "$FAKE_LOG.append"
+    fi
     case "$*" in
       *--json*) # no-required-checks mode (#156): the head's checks as JSON; FAKE_PENDING polls report a pending check first
         pend="$(cat "$FAKE_LOG.pending" 2>/dev/null || echo "${FAKE_PENDING:-0}")"

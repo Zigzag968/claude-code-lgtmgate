@@ -20,6 +20,9 @@
 //   node list-check.cjs list <issue> <comments-file> <r2scope-json> <rendered-out>
 //        -> one JSON line { version, items (the engine's fixture box flagged `fixture`), reasons, diff } and the rendered checklist lines
 //        written to <rendered-out>, for the proof replay (#756)
+//   node list-check.cjs stray <list-json-file> < body     (the list as `list` printed it)
+//        -> rc 0: every id box line of the PR body (what the block rewrite replaces) is one of the list's lines, same id, tag and text,
+//        each list line matched once; rc 1: one line naming the first box that is not; rc 2: this tool could not run (#756).
 'use strict'
 const fs = require('fs')
 const path = require('path')
@@ -153,6 +156,20 @@ function replayList(engine, issue, comments, r2Scope) {
   return { version: picked.version, items, reasons: picked.reasons ?? [], diff: picked.diff ?? {} }
 }
 
+// The first id box line of `body` that is not a line of the list (a multiset match), as a refusal text; null when there is none.
+function strayBoxes(engine, items, body) {
+  // required here: the merge list suite runs a copy of this file without scripts/runtime/
+  const { idBoxLines } = require('../runtime/pr-body-splice.cjs')
+  const rendered = `<!-- acceptance:start -->\n${engine.renderChecklist(items.items)}\n<!-- acceptance:end -->\n`
+  const left = (idBoxLines(rendered) ?? '').split('\n')
+  for (const line of (idBoxLines(body) ?? '').split('\n').filter((one) => one !== '')) {
+    const at = left.indexOf(line)
+    if (at < 0) return `body box ac:${leadingDigits(line.slice(line.indexOf('ac:') + 3).trimStart())} is not in the frozen list v${items.version}; publish the list again`
+    left.splice(at, 1)
+  }
+  return null
+}
+
 // The refusals (strings) of a pull request linked to `issue`; [] when the list holds.
 function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope) {
   const picked = pickLatest(comments, issue)
@@ -181,6 +198,12 @@ function main(argv) {
     return 0
   }
   const engine = loadEngine()
+  if (command === 'stray') {
+    const stray = strayBoxes(engine, JSON.parse(fs.readFileSync(parameters[0], 'utf8')), fs.readFileSync(0, 'utf8'))
+    if (stray === null) return 0
+    console.log(stray)
+    return 1
+  }
   if (command === 'gates') {
     const ids = unticked(engine, fs.readFileSync(0, 'utf8'))
     process.stdout.write(ids.map((id) => `${id}\n`).join(''))
@@ -211,11 +234,11 @@ function main(argv) {
     console.log(JSON.stringify(list))
     return 0
   }
-  console.error('usage: list-check.cjs link|refs|gates|verify|list ...')
+  console.error('usage: list-check.cjs link|refs|gates|verify|list|stray ...')
   return 2
 }
 
-module.exports = { loadEngine, parseConcatenated, link, headerReferences, bodyBoxes, humanGateCarry, verify, replayList }
+module.exports = { loadEngine, parseConcatenated, link, headerReferences, bodyBoxes, humanGateCarry, verify, replayList, strayBoxes }
 
 if (require.main === module) {
   try {

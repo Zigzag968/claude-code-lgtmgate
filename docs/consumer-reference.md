@@ -216,7 +216,7 @@ Read by the merge script from `.claude/pipeline.config.json` on the default bran
 
 ## Proof replay refusals
 
-Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <remedy>`. Exit 3 is an environment refusal, exit 1 a red proof. Nothing is ticked or merged. The command to rerun is always `scripts/lead-merge.sh <N>`; a refusal after the push is also posted as the replay comment (except `replay-write`).
+Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <remedy>`. Exit 3 is an environment refusal, exit 1 a red proof or a body box the list does not hold. Boxes are ticked only just before the merge, so a refusal ticks nothing and merges nothing, and a `GREEN` replay comment states the replay result, not a merge. The command to rerun is always `scripts/lead-merge.sh <N>`; a refusal after the push is also posted as the replay comment (except `replay-write`).
 
 | name | raised at | what the user sees | remedy |
 |---|---|---|---|
@@ -231,6 +231,7 @@ Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <rem
 | `replay-hollow` | `proveNotHollow` of `scripts/lib/proof-replay.cjs` | Exit 1: a `change` box already gives its expected code on the old version, so it proves nothing | Give the box a command that fails without the change, through a new plan, then run `scripts/lead-merge.sh <N>` again. |
 | `replay-timeout` | `runBox` of `scripts/lib/proof-replay.cjs` | Exit 1: a command ran over `replayTimeout`; its process group is killed, no retry | Make it faster, or raise `replayTimeout` on the default branch, then run `scripts/lead-merge.sh <N>` again. |
 | `replay-fixture` | `lm_replay_fixture` of `scripts/lib/proof-replay.sh` | Exit 1: the engine's fixture box has no fixture of the issue that is red on the base and green on the branch, and no exception line names it | Add the fixture, or declare an `exception:` line naming `<fixtureDir>/<issue>-`, then run `scripts/lead-merge.sh <N>` again. |
+| `replay-body` | `lm_replay_stray` of `scripts/lib/proof-replay.sh` | Exit 1: `body box ac:N is not in the frozen list vX`: an id box of the acceptance block of the PR body has no line with the same id, tag and text in the list (checked before any push and at every rewrite of the block) | Publish the list again through a new plan, or put the block back to the lines of the list, then run `scripts/lead-merge.sh <N>` again. |
 | `base-moved` | `lm_replay_base_moved` of `scripts/lib/proof-replay.sh` | Exit 1: the base moved after it was merged into the head | Nothing to fix: run `scripts/lead-merge.sh <N>` again, it merges the new base and replays. |
 
 ## Template drift lines

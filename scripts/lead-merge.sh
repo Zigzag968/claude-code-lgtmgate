@@ -31,7 +31,7 @@
 #      by the PR's own copy of them (content compared with the running $SCRIPT_DIR); otherwise one `FAIL: self-reference` line
 #      naming the command to run from the PR worktree, and exit before any tick, fetch-merge, bump, push, checks or merge.
 #   Linked PR only, before any push (#756, scripts/lib/proof-replay.sh): the replay refuses to run inside the harness sandbox or
-#      with a wrong replay setting.
+#      with a wrong replay setting, or with a body id box that is not a line of the frozen list (`replay-body`).
 #   2. sync: refuse unless on the PR head branch with a clean tree; fetch the head branch and
 #      fast-forward when the remote is ahead (a previous partial run), refuse when diverged.
 #   3. bring the base in LOCALLY: fetch origin/<base>, `git merge --no-edit origin/<base>`. On conflict:
@@ -57,15 +57,16 @@
 #   5. push once (only when local HEAD differs from the remote head).
 #   5b. proof replay (#756, linked PR only; docs/proof-replay.md): the acceptance block rewritten from the frozen list with every
 #      command box unticked, each command run in a fresh clone of the pushed SHA (`change` boxes also on the old version), the
-#      fixture box replayed red/green, one comment posted, and on green the proven boxes ticked. Only this script ticks them; a
-#      human gate is never ticked. Environment refusal: exit 3; red proof: exit 1; nothing ticked on a refusal.
+#      fixture box replayed red/green, one comment posted. Environment refusal: exit 3; red proof: exit 1; nothing ticked on a
+#      refusal.
 #   6. wait until the PR reports the pushed sha with at least one check (bounded poll, cli/cli#7401), then ask whether
 #      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
 #      refuses). Required (mode: required-checks): bounded wait for them to register, then
 #      gh pr checks --watch --fail-fast --required. None (mode: no-required-checks): poll `gh pr checks --json` until
 #      the head's checks are green, restricted to config.ciChecks when set. A timeout names the mode.
-#   7. linked PR: the base tip must still be the one merged in step 3 (`base-moved`); then gh pr merge --merge --delete-branch
-#      --match-head-commit <pushed sha> (never the auto-merge flag).
+#   7. linked PR: the base tip must still be the one merged in step 3 (`base-moved`), then the proven boxes are ticked (the body id
+#      boxes checked against the list again; only this script ticks command boxes, never a human gate); then gh pr merge --merge
+#      --delete-branch --match-head-commit <pushed sha> (never the auto-merge flag).
 #   8. read the PR back over REST (merged == true and merged_at set); only then close, with the comment
 #      `Fixed by #<PR> (merged).`, each still-open issue named by a closing keyword (Closes/Fixes/Resolves #N,
 #      same repo, parsed from the body read BEFORE the merge). `Refs #N` is never closed. A failed merge or a
@@ -106,6 +107,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
     --cleanup) CLEANUP=1; shift ;;
+    --tick*) die "unknown option: $1 (the manual tick flags are gone: this script ticks the command boxes itself, after its replay)" ;;
     -*) die "unknown option: $1" ;;
     *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
   esac
@@ -483,7 +485,7 @@ else
 fi
 
 # --- 7. merge ------------------------------------------------------------------
-[ -z "$LM_ISSUE" ] || lm_replay_base_moved
+[ -z "$LM_ISSUE" ] || { lm_replay_base_moved; lm_replay_tick; }
 gh pr merge "$PR" -R "$REPO" --merge --delete-branch --match-head-commit "$pushed_sha" || die "gh pr merge failed"
 
 # --- 8. verified merge -> close the referenced issues (#109) ---------------------

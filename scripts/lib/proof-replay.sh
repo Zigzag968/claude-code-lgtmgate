@@ -2,16 +2,19 @@
 # The proof replay of scripts/lead-merge.sh for a pull request linked to an issue (#756; docs/proof-replay.md). Sourced by it.
 # bash 3.2 safe. Defines functions only; no side effect on source.
 #   lm_open_boxes_replayable      rc 0 when every open box of the body is an id box of the block (the replay can settle it)
-#   lm_replay_preflight           before any push: sandbox and configuration checks, and the frozen list read
-#   lm_replay <pushed> <base-sha> after the push: block rewritten unticked, commands and fixture replayed, comment posted, boxes ticked
+#   lm_replay_preflight           before any push: sandbox and configuration checks, the frozen list read, the body id boxes against it
+#   lm_replay <pushed> <base-sha> after the push: block rewritten unticked, commands and fixture replayed, comment posted
+#   lm_replay_tick                just before the merge: the proven boxes ticked
 #   lm_replay_base_moved          just before the merge: the base tip must still be the one merged into the head
 # They read the globals PR, REPO, SCRIPT_DIR, WORKFLOW, LM_ISSUE, LM_BASE, LM_DEFAULT, lm_tmp, exc_lines and use die(),
 # lm_config_value (list-gates.sh), r2_scope_read, r2_fixtures_of, r2_replay_tip (merge-gates.sh), acceptance_* (acceptance-check.sh).
-# Every refusal is one `lead-merge: REFUSED <name>:` line: exit 3 for the environment, exit 1 for a proof. Nothing is ticked on one.
+# Every refusal is one `lead-merge: REFUSED <name>:` line: exit 3 for the environment, exit 1 for a proof or for a body box the list
+# does not hold (replay-body). Nothing is ticked on one.
 
 LM_REPLAY_SHA=""
 LM_BASE_SHA=""
 LM_FIXTURE=""
+LM_TICK_IDS=""
 lm_tmp="${lm_tmp:-}" # set by the caller before the first function runs
 
 lm_replay_remedy() {
@@ -28,6 +31,7 @@ lm_replay_remedy() {
     replay-timeout) echo "make the command faster or raise replayTimeout on the default branch" ;;
     replay-fixture) echo "add a fixture red on the base and green on the branch, or declare an exception line naming it" ;;
     base-moved) echo "nothing to fix, the next run merges the new base" ;;
+    replay-body) echo "or put the acceptance block back to the lines of the list" ;;
   esac
 }
 
@@ -45,6 +49,17 @@ lm_open_boxes_replayable() { # <body>
   [ "$all" -eq "$ids" ]
 }
 
+# lm_replay_stray <body>: refuse a body id box the frozen list does not hold, since the block rewrite would erase it
+lm_replay_stray() {
+  local out rc=0
+  out="$(printf '%s' "$1" | node "$SCRIPT_DIR/lib/list-check.cjs" stray "$lm_tmp/list.json")" || rc=$?
+  case "$rc" in
+    0) ;;
+    1) lm_replay_refuse replay-body "$out" 1 ;;
+    *) die "the body boxes cannot be compared with the frozen list of issue #$LM_ISSUE; nothing merged" ;;
+  esac
+}
+
 lm_replay_preflight() {
   local r2
   [ -z "${SANDBOX_RUNTIME:-}" ] || lm_replay_refuse replay-sandbox "SANDBOX_RUNTIME is set, so this run is inside the harness sandbox" 3
@@ -54,12 +69,14 @@ lm_replay_preflight() {
   r2="$(lm_config_value 'print(json.dumps(cfg.get("r2Scope")))')"; [ -n "$r2" ] || r2=null
   node "$SCRIPT_DIR/lib/list-check.cjs" list "$LM_ISSUE" "$lm_tmp/issue-$LM_ISSUE.json" "$r2" "$lm_tmp/rendered.txt" > "$lm_tmp/list.json" \
     || die "the frozen list of issue #$LM_ISSUE cannot be read for the replay; nothing bumped, nothing merged"
+  lm_replay_stray "$body" # the PR body read by the caller (step 1)
 }
 
 # lm_replay_body <csv of ids to tick>: the acceptance block rewritten from the list; a human gate keeps what the body shows
 lm_replay_body() {
   local keep body="" # acceptance_read_pr_body sets it
   acceptance_read_pr_body "$PR" "$REPO" || lm_replay_refuse replay-write "the PR body cannot be read" 3
+  lm_replay_stray "$body"
   printf '%s' "$body" > "$lm_tmp/body.txt"
   keep="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" gates)" || die "cannot read the gates of the list"
   node "$SCRIPT_DIR/runtime/pr-body-splice.cjs" tick "$lm_tmp/body.txt" "$lm_tmp/rendered.txt" "$lm_tmp/newbody.txt" "$1" "$keep" \
@@ -120,9 +137,11 @@ lm_replay() { # <pushed-sha> <sha of the base merged into it>
   lm_replay_fixture
   lm_replay_post GREEN
   proven="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" proven "$lm_tmp/results.json")" || die "cannot read the replay results"
-  lm_replay_body "$proven${LM_FIXTURE_ID:+,$LM_FIXTURE_ID}"
+  LM_TICK_IDS="$proven${LM_FIXTURE_ID:+,$LM_FIXTURE_ID}"
   echo "lead-merge: proof replay green on $LM_REPLAY_SHA (list of issue #$LM_ISSUE)"
 }
+
+lm_replay_tick() { lm_replay_body "$LM_TICK_IDS"; }
 
 lm_replay_base_moved() {
   local now

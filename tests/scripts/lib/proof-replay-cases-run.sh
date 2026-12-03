@@ -33,6 +33,7 @@ case_base_moved() {
   FAKE_BASE_MOVES="$moved" rrun
   expect_refusal "base-moved: a base that moved during the replay refuses the merge" base-moved 1
   check_that "base-moved: the refusal is posted" said 'REFUSED base-moved'
+  check_that "base-moved: nothing is ticked on that refusal" test "$(box_state 1)" = ' '
   review_at "$D" "$first"; : > "$D/comments.keep"; rrun
   expect_merge "base-moved: the next run merges the new base, no human step"
 }

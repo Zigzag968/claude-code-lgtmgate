@@ -75,6 +75,14 @@ case_tick() {
   expect_refusal "tick: a red replay refuses" replay-red 1
   check_that "tick: nothing is ticked on a refusal, the passing box included" test "$(box_state 1)$(box_state 2)" = '  '
   check_that "tick: the human gate keeps the person's tick" test "$(box_state 3)" = x
+  rsetup tick-ci; rlist 'change|0|bash t.sh'; rbody; run "$D" "$D/pr.md" 1; rc=$?
+  check_that "tick: a red CI refuses the merge" test "$rc" -ne 0 -a "$(grep -c 'gh pr merge' "$D/log")" = 0
+  check_that "tick: nothing is ticked when CI is red" test "$(box_state 1)" = ' '
+  rsetup tick-late; rlist 'change|0|bash t.sh'; rbody
+  printf '%s\n' '- [ ] <!-- ac:9 --> **ac:9** [human-gate] added during CI' > "$D/log.append"; rrun
+  expect_refusal "tick: a box added during CI refuses the merge" replay-body 1
+  check_that "tick: the added box is still in the body" grep -qF 'added during CI' "$D/body.md"
+  check_that "tick: and nothing is ticked" test "$(box_state 1)" = ' '
   rsetup tick-idless; rlist 'change|0|bash t.sh'; rbody x '- [ ] a box with no id'; rrun
   check_that "tick: an open box with no id still refuses" has 'acceptance gate failed'
   check_that "tick: before any push" test ! -s "$D/pushes" -a "$rc" -ne 0
@@ -95,6 +103,7 @@ case_flags() {
   for flag in '--tick-ids 1' '--tick-from-review'; do
     RUN_FLAGS="$flag" rrun
     check_that "flags: $flag is an unknown option" has "unknown option: ${flag%% *}"
+    check_that "flags: $flag says the manual flags are gone" has 'the manual tick flags are gone'
     check_that "flags: $flag does nothing" test "$rc" -ne 0 -a ! -e "$D/log.patch"
   done
 }
@@ -107,21 +116,39 @@ const ticked = new Set(process.argv[4].split(",").map(Number))
 const items = JSON.parse(fs.readFileSync(process.argv[2], "utf8"))
 const want = lc.loadEngine().renderChecklist(items).split("\n").map((line, i) => (ticked.has(items[i].id) ? line.replace("- [ ]", "- [x]") : line))
 const lines = fs.readFileSync(process.argv[3], "utf8").split("\n")
-const got = lines.slice(lines.indexOf("<!-- acceptance:start -->") + 1, lines.indexOf("<!-- acceptance:end -->")).filter((line) => line !== "")
+const got = lines.slice(lines.indexOf("<!-- acceptance:start -->") + 1, lines.indexOf("<!-- acceptance:end -->")).filter((line) => line.startsWith("- ["))
 process.exit(JSON.stringify(got) === JSON.stringify(want) ? 0 : 1)
 ' "$ROOT/scripts/lib/list-check.cjs" "$D/issues/9.comments.items" "$D/body.md" "$1"
 }
 
 case_body() {
-  rsetup body; rlist 'change|0|bash t.sh' 'non-regression|0|test -f f.txt' 'gate|Alex confirms the wording'; rbody
-  sed -i.bak -e 's/^- \[ \] <!-- ac:1 -->.*/- [x] <!-- ac:1 --> **ac:1** run `bash other.sh` instead/' "$D/pr.md"; rrun
+  rsetup body; rlist 'change|0|bash t.sh' 'non-regression|0|test -f f.txt' 'gate|Alex confirms the wording'
+  rbody x 'proof-command ac:1: bash other.sh'
+  sed -i.bak -e 's/^- \[ \] <!-- ac:1 --> \*\*ac:1\*\* /- [x] <!-- ac:1 --> /' "$D/pr.md"; rrun
   expect_merge "body: a hand edit of the block changes no replayed command"
+  check_that "body: the comment names the list's command" said '`bash t.sh` expected 0, got 0'
+  if said 'other.sh'; then bad "body: a command of the body reached the replay"; else ok "body: no command of the body is replayed"; fi
   check_that "body: the block is rewritten with the engine's renderChecklist lines, the gate tick kept" rendered_equals 1,2,3
   rsetup body-red; rlist 'change|0|bash t.sh' 'non-regression|0|false' 'gate|Alex confirms the wording'; rbody
   sed -i.bak -e 's/^- \[ \] <!-- ac:2 -->/- [x] <!-- ac:2 -->/' "$D/pr.md"; rrun
   expect_refusal "body: a box ticked by hand is replayed like any other" replay-red 1
   check_that "body: a command box ticked by hand restarts unticked" test "$(box_state 2)" = ' '
   check_that "body: the human gate ticked by a person keeps its tick" test "$(box_state 3)" = x
+  body_stray 'an open unknown gate' '- [ ] <!-- ac:9 --> **ac:9** [human-gate] extra gate'
+  body_stray 'an open unknown box' '- [ ] <!-- ac:2 --> **ac:2** extra requirement'
+  body_stray 'a ticked unknown gate' '- [x] <!-- ac:9 --> **ac:9** [human-gate] extra ticked gate'
+  body_stray 'a ticked unknown box' '- [x] <!-- ac:2 --> **ac:2** extra ticked requirement'
+  body_stray 'a second ac:1 line' '- [ ] <!-- ac:1 --> **ac:1** duplicate id other text'
+  body_stray 'an edited box text' '' 's/^- \[ \] <!-- ac:1 -->.*/- [x] <!-- ac:1 --> **ac:1** run `bash other.sh` instead/'
+}
+
+# <label> <extra body line> [sed script on the body]: an id box that is not a line of the list refuses before any push
+body_stray() {
+  rsetup "body-stray-${1// /-}"; rlist 'change|0|bash t.sh'; rbody x "$2"
+  [ -z "${3:-}" ] || sed -i.bak -e "$3" "$D/pr.md"
+  rrun
+  expect_refusal "body: $1 refuses" replay-body 1
+  check_that "body: $1, nothing pushed or rewritten" test ! -s "$D/pushes" -a ! -e "$D/log.patch"
 }
 
 case_linked() {
@@ -170,7 +197,7 @@ case_refusals() {
   ( cd "$D/work" && git remote set-url origin "$D/nowhere.git" ); direct '{}' true deadbeef
   check_that "refusals: an unreachable origin is replay-network, exit 3" test "$rc" -eq 3 -a "$(cut -f1 "$D/direct.out")" = replay-network
   check_that "refusals: each refusal has one entry in docs/consumer-reference.md" rows_of "$ROOT/docs/consumer-reference.md" \
-    replay-sandbox replay-config replay-disk replay-network replay-clone replay-prepare replay-write replay-red replay-hollow replay-timeout replay-fixture base-moved
+    replay-sandbox replay-config replay-disk replay-network replay-clone replay-prepare replay-write replay-red replay-hollow replay-timeout replay-fixture replay-body base-moved
 }
 
 case_comment_codes() {
