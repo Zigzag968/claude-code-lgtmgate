@@ -173,7 +173,7 @@ let designStepOpen = false   // #221: Theo's design-step trigger fired and no ar
 let retiredKeyPath = null
 // #183: the ids of the human-gate boxes the PR body shows ticked (a person's tick): the one kind of box settled by the body.
 let boxesGates = []
-// #183: why the last pr-write probe call gave no usable answer (null while it did), read by tickAcceptanceBoxes.
+// #183: why the last pr-write probe call gave no usable answer (null while it did), read by the frozen list publish.
 let prWriteFailure = null
 // #502: the last per-run state value written (runState skips a repeat) and whether any was written (finish writes the terminal value only then).
 let lastRunState = null
@@ -206,7 +206,6 @@ const STATUS = Object.freeze({
   'preflight-stuck': { status: 'preflight-stuck' },
   'review-died': { status: 'review-died', resumable: true },
   'needs-revision': { status: 'needs-revision' },
-  'verified-untickable': { status: 'verified-untickable', resumable: true },
   'ready-pending-human': { status: 'ready-pending-human', resumable: true },
   'ready': { status: 'ready' },
 })
@@ -979,34 +978,14 @@ function humanGateLine(items, line) {
 function onlyHumanGateLines(items, lines) {
   return Array.isArray(lines) && lines.length > 0 && lines.every((line) => humanGateLine(items, line))
 }
-// The boxes of a verdict that stay open without being a code defect (#183, #228): `refused` are the proven boxes whose
-// tick the write probe refused (already { id, item, proof }); with `options.checklistKind` (plan amendment off, #107) a
-// 'checklist-wording-defect' owner with a non-empty proof on a non-gate line of `lines` is parked too, matched by key.
-// { untickable: [{ id?, item, proof }], rest: the lines not parked }.
-function parkUntickable(items, lines, itemOwners, refused, options) {
-  const all = Array.isArray(lines) ? lines : []
-  const untickable = []
-  const parked = new Set()
-  for (const r of Array.isArray(refused) ? refused : []) {
-    if (!r || typeof r !== 'object' || parked.has('ac:' + r.id)) continue
-    parked.add('ac:' + r.id)
-    untickable.push({ id: r.id, item: r.item, proof: r.proof })
-  }
-  if (options && options.checklistKind) {
-    for (const o of Array.isArray(itemOwners) ? itemOwners : []) {
-      if (!o || typeof o !== 'object' || o.itemOwner !== 'checklist-wording-defect') continue
-      const proof = typeof o.proof === 'string' ? o.proof.trim() : ''
-      const item = typeof o.item === 'string' ? o.item : ''
-      if (!proof || !item || humanGateLine(items, item)) continue
-      const key = lineKey(item)
-      const verbatim = all.find((l) => lineKey(l) === key)
-      if (verbatim === undefined || parked.has(key)) continue
-      parked.add(key)
-      const id = boxLineId(verbatim)
-      untickable.push(id === null ? { item: verbatim, proof } : { id, item: verbatim, proof })
-    }
-  }
-  return { untickable, rest: all.filter((l) => !parked.has(lineKey(l))) }
+// True when there is at least one non-human-gate line and each one is a 'checklist-wording-defect' blocker carrying a proof
+// (#107, CP-9): nothing in the code is wrong, only the wording of the list, which a review round of Nick cannot change.
+function onlyWordingBlockers(items, lines, itemOwners) {
+  const open = (Array.isArray(lines) ? lines : []).filter((line) => !humanGateLine(items, line))
+  const worded = new Set((Array.isArray(itemOwners) ? itemOwners : [])
+    .filter((o) => o && o.itemOwner === 'checklist-wording-defect' && typeof o.item === 'string' && typeof o.proof === 'string' && o.proof.trim() !== '')
+    .map((o) => lineKey(o.item)))
+  return open.length > 0 && open.every((line) => worded.has(lineKey(line)))
 }
 // #184 — the three pure checks of the review loop. They live in this block because `lineKey` does.
 // reviewProgress(prev, cur): `prev` and `cur` are the `items` of two consecutive review rounds, compared by lineKey (the
@@ -1273,8 +1252,8 @@ function morganBoxesNote(block) {
   return 'ACCEPTANCE BOXES BY ID: the workflow rendered the checklist into the PR body as these lines (the id of a box is the n of its <!-- ac:n --> comment):\n' + block + '\n' +
     'Quote a box line exactly as it stands in the PR body, its <!-- ac:n --> comment included, wherever you quote one (items, itemOwners). ' +
     'Besides items, return boxes: one { id, proven, proof } per box above; proven is true only when you ran its verification and it passed; proof is the command and its verbatim output. ' +
-    'Return an entry for EVERY box above, including a box that already reads [x] in the PR body (ticked by the workflow at an earlier round, or by the Lead): re-run its verification this round; a box you return no proven entry for this round is not proven, whatever the body shows. ' +
-    'You do not edit the PR body\'s boxes: the workflow ticks by id the boxes you return as proven and never ticks a [human-gate] box, which is settled only when the PR body already shows it checked by a person (your proven means nothing for it). items carries the quoted line of every box you did not prove. ' +
+    'Return an entry for EVERY box above, including a box that already reads [x] in the PR body (ticked by the merge script or by a person): re-run its verification this round; a box you return no proven entry for this round is not proven, whatever the body shows. ' +
+    'You do not edit the PR body\'s boxes, and the workflow ticks none: the merge script replays each command box and ticks it itself at merge. A [human-gate] box is settled only when the PR body already shows it checked by a person (your proven means nothing for it). items carries the quoted line of every box you did not prove. ' +
     'In the comment you post, never write a checkbox line (no open or ticked box): reference boxes as plain bullets or a numbered list by id (ac:n) and end with the exact line `tick in the PR description, not here`. ' +
     'For a human-gate box write `Human gate ac:n: act in the PR description, section Acceptance checklist, item ac:n`. '
 }
@@ -1283,20 +1262,12 @@ function morganBoxesNote(block) {
 // returns a `boxes` entry for every box (one that reads [x] from an earlier round included) and LGTM needs every box proven.
 function morganItemsRule(block) {
   if (block) {
-    return 'In this run the workflow ticks the boxes, you tick none, and you prove every box again at every round: return in `boxes` one entry for EACH box, including a box that already reads [x] in the PR body (ticked by the workflow at an earlier round, or by the Lead), and re-run its verification; LGTM only when EVERY box is proven in this round (returned in `boxes` with proven true and its proof). ' +
+    return 'In this run you tick no box (the merge script ticks command boxes at merge), and you prove every box again at every round: return in `boxes` one entry for EACH box, including a box that already reads [x] in the PR body (ticked by the merge script or by a person), and re-run its verification; LGTM only when EVERY box is proven in this round (returned in `boxes` with proven true and its proof). ' +
       'For each box you did not prove, put in `items` the **verbatim checklist line** it blocks on (copy the box line exactly, its <!-- ac:n --> comment included — do NOT paraphrase — so a persistent blocker reads identically across rounds). ' +
       'A box whose text STARTS with the tag `[human-gate]` (right after its id comment; a mention of the tag later in the text does not make it a gate) is a **human-only** item: you cannot verify it and MUST NOT ask Nick to fix it — copy its line verbatim into `items` (tag preserved) and treat it as a human gate, not a code defect; it is settled only when the PR body already shows it checked by a person (your proven means nothing for it). ' +
       'Emit `REQUIRED_CHANGES` whenever any box is not proven (human-gate or not). '
   }
   return 'For each remaining unticked acceptance box, put in `items` the **verbatim checklist line** it blocks on (copy the box text exactly — do NOT paraphrase — so a persistent blocker reads identically across rounds). Any box whose text STARTS with the tag `[human-gate]` (right after its id comment; a mention of the tag later in the text does not make it a gate) is a **human-only** item: you cannot verify it and MUST NOT tick it or ask Nick to fix it — copy its line verbatim into `items` (tag preserved) and treat it as a human gate, not a code defect. Emit `REQUIRED_CHANGES` whenever any box is unticked (human-gate or not). '
-}
-// #257: the argv of the short tick, `--mode tick-ids`: only the PR number and the ids travel, the script reads the body
-// itself. Pure, no checklist text in it.
-// #631: a bound run adds the digest of the items' block so the script refuses a body whose id lines drifted.
-function tickIdsArgv(pr, ids, blockDigest) {
-  const argv = ['--pr', pr, '--mode', 'tick-ids', '--ids', ids.join(',')]
-  if (typeof blockDigest === 'string') argv.push('--expect-block', blockDigest)
-  return argv
 }
 // --- review attestation (#631): the proven box of a bound run counts only when Morgan executed its exact command ---
 const PROOF_LINE_PREFIX = 'proof-command '
@@ -1386,13 +1357,6 @@ function attestDemotions(boxes, items, keys, keyOf, worktree) {
   }
   return ids
 }
-// #699: the `untickable` entries ({ id, item, proof }) of the open boxes Morgan proved but the attestation demoted: nothing in
-// the code is wrong (her proof is real, the engine could not read the record), so Nick has nothing to fix. `demoted` holds
-// { id, proof } of the demoted boxes (attestDemotions ids joined to her proofs); the order of `open` is kept.
-function attestUntickable(open, demoted) {
-  const byId = new Map((Array.isArray(demoted) ? demoted : []).map((d) => [d.id, d]))
-  return (Array.isArray(open) ? open : []).filter((item) => byId.has(item.id)).map((item) => ({ id: item.id, item: renderLine(item), proof: byId.get(item.id).proof }))
-}
 // box-unbound:<id> for each proven, non-gate box whose item has no command (bound runs only).
 function unboundTraces(boxes, items) {
   const byId = new Map(items.map((item) => [item.id, item]))
@@ -1409,9 +1373,6 @@ function windowStartTraces(state, round) {
 }
 function recordEmptyTraces(demotedIds, keys, round) {
   return demotedIds.length > 0 && !(Array.isArray(keys) && keys.length > 0) ? [`review-record-empty:${round}`] : []
-}
-function blockDigestText(items) {
-  return items.map((item) => renderLine(item, true, false)).join('\n')
 }
 // The note appended to Morgan's prompt: the nonce marker and one exact line per bound box. '' without a nonce or a bound item.
 function reviewAttestNote(nonce, items, worktree) {
@@ -1632,9 +1593,9 @@ const MORGAN = {
       type: 'array',
       description: 'Issues #182, #183: one entry per acceptance box the task prompt lists with an `<!-- ac:n -->` id. ' +
         'id = that n; proven is true only when you ran the box\'s verification and it passed; proof = the command and ' +
-        'its verbatim output. You do not edit the PR body\'s boxes: the workflow ticks by id the boxes you return as ' +
-        'proven and never ticks a `[human-gate]` box (a `[human-gate]` box is proven only when the PR body already ' +
-        'shows it checked by a person). Omit when the prompt lists no ids.',
+        'its verbatim output. You do not edit the PR body\'s boxes (the merge script ticks command boxes at merge); ' +
+        'a `[human-gate]` box is proven only when the PR body already shows it checked by a person. Omit when the ' +
+        'prompt lists no ids.',
       items: {
         type: 'object',
         properties: {
@@ -3006,14 +2967,13 @@ function sha256Hex(string_) {
 
 // --- probeNotRun:start --- (#478, pure)
 // probe-run's refusal record prints exit -1, the empty-output digest and a `refused:` cmd digest: nothing was executed.
-// A read probe names it command-not-run (retried once by the engine); a gated write keeps cmd-mismatch, which tickAcceptanceBoxes
-// retries once (#212).
+// A read probe names it command-not-run (retried once by the engine); a gated write keeps cmd-mismatch and is never rerun here.
 const EMPTY_OUTPUT_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 function probeNotRun(parsed, want, gated) { return !gated && parsed.exit === -1 && parsed.sha === EMPTY_OUTPUT_SHA256 && parsed.cmd !== want }
 // --- probeNotRun:end ---
 
 // --- probeRetryable:start --- (#678, pure)
-// A read probe whose copy check failed is side-effect free, so it runs once more with a fresh agent; a gated write never does (tickAcceptanceBoxes retries it, #212).
+// A read probe whose copy check failed is side-effect free, so it runs once more with a fresh agent; a gated write never does.
 function probeRetryable(reason, gated) {
   if (gated) return false
   return ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify', 'unparseable-line'].includes(reason)
@@ -3021,8 +2981,8 @@ function probeRetryable(reason, gated) {
 // --- probeRetryable:end ---
 
 // --- base64Utf8:start --- (pure & self-contained: standard padded base64 of the UTF-8 bytes, one line; the runtime has no Buffer)
-// #212: a long multi-line block travels on a command line as ONE token a copier cannot reflow; pr-write.sh decodes it
-// (--text-b64). Same UTF-8 byte loop as sha256Hex; no regex.
+// #212, #338: a command travels on a command line as ONE token a copier cannot reflow; probe-run decodes it
+// (--cmd-b64). Same UTF-8 byte loop as sha256Hex; no regex.
 function base64Utf8(string_) {
   const bytes = []
   for (const ch of String(string_)) {
@@ -3474,7 +3434,7 @@ async function prWrite(op, label, round, argv) {
 // runState (#502): the per-run state file `.pipeline/issue-<N>.json` of the MAIN checkout, written through the pr-write probe
 // (op run-state) so the Stop watchdog and the SessionStart stub see this run: `plan|dev|review` while it runs, the STATUS
 // value on exit. Fail-open; never writes in simulate, dryRun or probeOnly. prWrite resets the shared prWriteFailure
-// (read by tickAcceptanceBoxes), so it is saved and restored here.
+// (read by the frozen list publish), so it is saved and restored here.
 async function runState(state) {
   if (simulate || dryRun || probeOnly) return
   if (state === lastRunState) return
@@ -4489,7 +4449,7 @@ if (isEngineRepository(config) && r2Scope === null) log('R2 not applied: engineR
 const r2Targets = samTargetFiles !== null ? safePlanTargets(samTargetFiles) : planReferenceArgument ? safePlanTargets(planReferenceArgument.targets) : doorFactsFromPlanText(planText).targets
 r2ItemText = r2ItemTextFor(r2Scope, issueType, issue, r2Targets)
 const r2Applies = r2ItemText !== null
-// #661: with engine items, the R2 item is one of them (rendered with an id, proven and ticked like the others).
+// #661: with engine items, the R2 item is one of them (rendered with an id and proven like the others).
 const r2InEngine = r2Applies && samAcceptanceItems !== null
 if (r2InEngine) {
   samAcceptanceItems = withR2Item(samAcceptanceItems, r2ItemText)
@@ -4587,7 +4547,7 @@ if (after('dev', entryStage)) {
   const epicReference = subGate.blocked ? `(see #${issue})` : 'Closes #' + issue
   const closesLine = [epicReference, ...samAbsorbedIssues.map(n => 'Closes #' + n)].join(', ')
   const r2Note = r2Applies
-    ? `R2 fixture rule (issue #${issue}): ${r2InEngine ? `the acceptance checklist below already carries this item as its last line (fixture \`${r2Scope.fixtureDir}/${issue}-*.json\`, with its ac id) — do not add it again.` : `add this acceptance item to the checklist verbatim — "${r2ItemText}".`} If no such fixture exists in the branch, run \`gh issue edit ${issue} -R ${repository || '<repo>'} --add-label no-fixture\` and use \`Refs #${issue}\` instead of \`Closes #${issue}\` on the first line of the PR body (the issue then stays open). `
+    ? `R2 fixture rule (issue #${issue}): ${r2InEngine ? `the acceptance checklist below already carries this item as its last line (fixture \`${r2Scope.fixtureDir}/${issue}-*.json\`, with its ac id) — do not add it again.` : `add this acceptance item to the checklist verbatim — "${r2ItemText}".`} If no such fixture exists in the branch, add to the acceptance block the line \`exception: <what, naming ${r2Scope.fixtureDir}/${issue}-> — <why> — #M\` (#M an open follow-up issue labelled \`tech-debt\`, with a \`DEBT(#M)\` marker in the diff) naming the #M Sam's plan or the Lead gives; never invent it: without the line the merge refuses the pull request. `
     : ''
   const nickPrompt = (
     `Work in the shared worktree "${worktreePath}" (cd into it; it already exists${worktreeRoot ? `; worktree root: ${worktreeRoot}` : ''}). ` +
@@ -4731,8 +4691,6 @@ if (after('review', entryStage)) {
   let windowTickedIds = []
   // #631: the nonce minted at the window start (null: no bound run, or no mint), stamped by the review hook, read back at the window end.
   let windowNonce = null
-  // #699: { id, proof } of the boxes of the last review the attestation demoted (set by mapMorganBoxes, read by tickAcceptanceBoxes).
-  let attestDemoted = []
   const attestBound = () => !simulate && (samAcceptanceItems || []).some((item) => !item.humanGate && typeof item.command === 'string' && item.command !== '')
   const reviewerWindowStart = async (round) => {
     windowNonce = null
@@ -4880,11 +4838,11 @@ if (after('review', entryStage)) {
 
   // #182: Morgan's boxes mapped by id to the rendered items (finish() then carries them as `boxes`; a round whose
   // verdict has none clears the previous round's). An id no item carries is dropped and traced, so is an item she
-  // returned no box for. #183: the boxes then drive the tick (tickAcceptanceBoxes).
+  // returned no box for. #183: the boxes then drive the verdict (judgeAcceptanceBoxes). #756: a command missing from the review
+  // record is traced only; the replay at merge judges the command.
   const mapMorganBoxes = (v, endState, round) => {
     boxesMapped = null
     boxesGates = []
-    attestDemoted = []
     if (samAcceptanceItems) {
       // A verdict with no `boxes` is a verdict with no box proven: a non-gate box is settled by the proof Morgan returns
       // in this round only. The ids ticked in the body (read now, after Morgan ran) matter for the human gates alone.
@@ -4897,15 +4855,13 @@ if (after('review', entryStage)) {
       for (const id of mapped.unknown) trace.push(`boxes-unknown-id:${id}`)
       for (const id of mapped.missing) trace.push(`boxes-missing:${id}`)
       if (attestBound()) {
-        // #631: a proven bound box counts only when its exact command was recorded in this window; the keys come from the
-        // engine-held items and the probe's reviewKeys, nothing read from the PR body, the plan text or a file.
+        // #631: whether each proven bound box's exact command was recorded in this window; the keys come from the engine-held
+        // items and the probe's reviewKeys, nothing read from the PR body, the plan text or a file.
         const keys = endState && endState.reviewKeys
         const demoted = attestDemotions(mapped.boxes, samAcceptanceItems, keys, (text) => sha256Hex(text).slice(0, 16), worktreePath)
-        boxesMapped = mapped.boxes.map((b) => (demoted.includes(b.id) ? { ...b, proven: false } : b))
-        attestDemoted = mapped.boxes.filter((b) => demoted.includes(b.id)).map((b) => ({ id: b.id, proof: b.proof }))
         for (const id of demoted) {
           trace.push(`box-unattested:${id}`)
-          log(`Round ${round}: box ac:${id} claims a proof but its exact command is not in the review record — not proven`)
+          log(`Round ${round}: box ac:${id} claims a proof but its exact command is not in the review record (informative)`)
         }
         for (const entry of recordEmptyTraces(demoted, keys, round)) trace.push(entry)
         for (const entry of unboundTraces(boxesMapped, samAcceptanceItems)) {
@@ -4956,10 +4912,10 @@ if (after('review', entryStage)) {
       log(`callMorganGuarded round ${round}: the verdict fails the structure check (${problem}) — escalating`)
       return { verdict: 'MALFORMED', malformed: problem }
     }
-    // #184: the ready gate's CI half. An LGTM (after the box tick) whose CI is not green, read from this round's live
+    // #184: the ready gate's CI half. An LGTM (after the box check) whose CI is not green, read from this round's live
     // pr-state probe (Morgan's ciGreen only when the probe has no answer), is REQUIRED_CHANGES carrying one canonical line.
     const settle = async (x) => {
-      const settled = await tickAcceptanceBoxes(x, round)
+      const settled = judgeAcceptanceBoxes(x, round)
       if (settled.verdict !== 'LGTM') return settled
       const line = ciBlocker(endState ? ciScope(endState.ciState, endState.ciChecks, config.ciChecks) : null, settled.ciGreen, endState ? ciAbsent(endState.ciChecks, config.ciChecks) : [])
       if (line === null) return settled
@@ -4983,7 +4939,7 @@ if (after('review', entryStage)) {
       const line = b.item || `Unverified run artifact (${b.reason}): stat the named artifact and cite path + mtime + size`
       if (!merged.includes(line)) merged.push(line)
       // A box named by a rejected proof (its line carries the id comment) is not proven, whatever Morgan returned for it.
-      // A rejected proof that names no box leaves no way to tell which box rested on it: none is ticked this round.
+      // A rejected proof that names no box leaves no way to tell which box rested on it: none is proven this round.
       const named = boxLineId(b.item)
       if (boxesMapped) {
         const designates = named !== null && boxesMapped.some((box) => box.id === named)
@@ -5014,93 +4970,26 @@ if (after('review', entryStage)) {
     return dropped
   }
 
-  // The simulated tick (simulate.probes.acceptanceSync): false (refused), a reason string, or a list of those answered one
-  // per try (true / absent: the real tickAcceptanceBlock on the body). Returns { reason, detail }, reason null when it landed.
-  const simulatedTick = (tries, rendered, tickIds, keepIds) => {
-    const sim = simulate.probes?.acceptanceSync
-    const answers = Array.isArray(sim) ? sim : [sim]
-    const answer = answers[Math.min(tries, answers.length - 1)]
-    if (answer === false) return { reason: 'write-failed', detail: null }
-    if (typeof answer === 'string') return { reason: answer, detail: null }
-    if (answer !== null && typeof answer === 'object') {
-      // the probe's own answer shape { reason, detail }
-      return { reason: typeof answer.reason === 'string' && answer.reason ? answer.reason : 'write-failed', detail: namedReadFailure(answer.detail) }
-    }
-    const base = simBody()
-    if (base === undefined || base === null) return { reason: null, detail: null }
-    const out = tickAcceptanceBlock(base, rendered, tickIds, keepIds)
-    if (out === null) return { reason: 'no-markers', detail: null }
-    prBodyPreview = out
-    return { reason: null, detail: null }
-  }
-
-  // tickAcceptanceBoxes (#183) — the workflow ticks, Morgan only returns `boxes`. In an id run (items from Sam; a verdict
-  // with no `boxes` is a verdict with none proven) one pr-write call re-splices the rendered block with the proven
-  // non-gate boxes `[x]` by id (a human-gate id keeps the state the body has: the engine never writes a gate `[x]`; a
-  // non-gate box Morgan returned nothing proven for is open, a stale `[x]` of the body reopened). The tick has landed when the probe answered written or
-  // skipped; anything else is "not ticked" and names its reason (`tickReason`: the probe's own, 'probe-unavailable'-like
-  // when it gave no answer); a `stale-read` is retried once, the body being read afresh by the script. #257: a tick of
-  // one box or more is the short command `--mode tick-ids --ids CSV` (the script reads the body and sets those boxes;
-  // no checklist text travels); only the empty tick (nothing to set, a stale [x] to reopen) keeps the #212 text mode,
-  // where the block travels as one base64 token (`--text-b64`). The script refuses a copy that does not hash to the
-  // composed command before it writes anything, so a `cmd-mismatch` (the copy was altered) is retried once too.
-  // The boxes not proven are judged FIRST: a LGTM with one is REQUIRED_CHANGES carrying its canonical line, whatever
-  // the tick does. Then, not ticked while a non-gate box is proven: a LGTM becomes REQUIRED_CHANGES carrying those boxes'
-  // canonical lines and `untickable` [{ id, item, proof }] (reviewParkedTerminal parks the run from them, only when
-  // nothing else blocks). Returns the verdict, possibly rewritten.
-  const tickAcceptanceBoxes = async (v, round) => {
+  // judgeAcceptanceBoxes (#183, #756) — the verdict the boxes allow, in an id run (items from Sam; a verdict with no `boxes` is a
+  // verdict with none proven). The engine writes no tick: the merge script replays each command box and ticks it. A LGTM with a
+  // box not proven (a non-gate box with no proof this round, a human gate the body does not show ticked) is REQUIRED_CHANGES
+  // carrying its canonical line. Returns the verdict, possibly rewritten.
+  const judgeAcceptanceBoxes = (v, round) => {
     if (!samAcceptanceItems || !boxesMapped) return v
-    const proven = boxesMapped.filter((b) => b.proven)
-    const tickBoxes = proven.filter((b) => !b.humanGate)
-    const tickIds = tickBoxes.map((b) => b.id)
-    const keepIds = samAcceptanceItems.filter((item) => item.humanGate).map((item) => item.id)
-    const rendered = renderChecklist(samAcceptanceItems)
-    // One try: null when the tick landed, else the reason it did not. simulate.probes.acceptanceSync: false (refused),
-    // a reason string, or a list of those answered one per try (true / absent: the real tickAcceptanceBlock on the body).
-    let tries = 0
-    let tickDetail = null   // #239: the named cause of the last try's failed read (tls, auth, ...), null when none
-    const tryTick = async (label) => {
-      tickDetail = null
-      if (simulate) {
-        const simulated = simulatedTick(tries, rendered, tickIds, keepIds)
-        tries += 1
-        tickDetail = simulated.detail
-        return simulated.reason
-      }
-      // #257: a non-empty tick is the short command (ids only); the empty tick keeps the text mode, which reopens a stale [x].
-      const result = await prWrite('body-splice', label, round, tickIds.length > 0
-        ? tickIdsArgv(pr, tickIds, attestBound() ? sha256Hex(blockDigestText(samAcceptanceItems)) : undefined)
-        : ['--pr', pr, '--mode', 'tick', '--text-b64', base64Utf8(rendered), '--ids', tickIds.join(','), '--keep', keepIds.join(',')])
-      if (result && (result.result === 'written' || result.result === 'skipped')) return null
-      tickDetail = result ? namedReadFailure(result.detail) : null
-      return result ? (result.reason || 'write-failed') : (prWriteFailure || 'probe-unavailable')
-    }
-    let reason = await tryTick('acceptance-tick')
-    if (reason === 'stale-read' || reason === 'cmd-mismatch') {
-      trace.push(`acceptance-tick-retry:${round}`)
-      log(`tickAcceptanceBoxes round ${round}: the tick was not applied (${reason}) — retrying once`)
-      reason = await tryTick('acceptance-tick-retry')
-    }
+    const provenIds = boxesMapped.filter((b) => b.proven && !b.humanGate).map((b) => b.id)
     let verdict = v.verdict
-    let untickable
-    let tickReason
     const items = Array.isArray(v.items) ? [...v.items] : []
     let changed = false
     const addLine = (item) => { if (!items.some((l) => lineKey(l) === 'ac:' + item.id)) { items.push(renderLine(item)); changed = true } }
     if (verdict === 'LGTM') {
-      const settled = [...tickIds, ...boxesGates]
+      const settled = [...provenIds, ...boxesGates]
       const open = samAcceptanceItems.filter((item) => !settled.includes(item.id))
       if (open.length > 0) {
         trace.push(`acceptance-open-lgtm:${round}`)
-        log(`tickAcceptanceBoxes round ${round}: LGTM with ${open.length} box(es) not proven (${open.map((item) => item.id).join(',')}) — REQUIRED_CHANGES`)
+        log(`judgeAcceptanceBoxes round ${round}: LGTM with ${open.length} box(es) not proven (${open.map((item) => item.id).join(',')}) — REQUIRED_CHANGES`)
         verdict = 'REQUIRED_CHANGES'
         changed = true
         open.forEach(addLine)
-        // #699: an open box whose only fault is the missing attestation parks the run (verified-untickable) once nothing else blocks
-        const unattested = attestUntickable(open, attestDemoted)
-        for (const entry of unattested) trace.push(`attest-parked:${entry.id}`)
-        untickable = [...(untickable || []), ...unattested]
-        if (unattested.length > 0) tickReason = tickReason || 'box-unattested'
       }
     }
     // DEBT(#240): no replayed fixture (the incident capture ends before the LGTM path); proven by flow-suite cases T249 and T249b
@@ -5109,23 +4998,10 @@ if (after('review', entryStage)) {
     const before = items.length
     if (dropSettledGateLines(items)) changed = true
     if (verdict === 'REQUIRED_CHANGES' && before > 0 && items.length === 0 &&
-      samAcceptanceItems.every((item) => item.humanGate || tickIds.includes(item.id))) {
+      samAcceptanceItems.every((item) => item.humanGate || provenIds.includes(item.id))) {
       verdict = 'LGTM'
     }
-    if (reason === null) {
-      if (tickIds.length > 0) trace.push(`acceptance-ticked:round=${round},n=${tickIds.length}`)
-    } else if (tickBoxes.length > 0) {
-      trace.push(`acceptance-tick-refused:${round}`)
-      trace.push(`acceptance-tick-reason:${reason}`)
-      log(`tickAcceptanceBoxes round ${round}: the tick of box(es) ${tickIds.join(',')} was refused (${reason}${tickDetail ? ' — ' + tickDetail : ''}) — parking for the Lead`)
-      if (verdict === 'LGTM') { verdict = 'REQUIRED_CHANGES'; changed = true }
-      tickReason = reason
-      untickable = [...(untickable || []), ...tickBoxes.map((b) => {
-        const item = samAcceptanceItems.find((item_) => item_.id === b.id); addLine(item)
-        return { id: b.id, item: renderLine(item), proof: b.proof }
-      })]
-    }
-    return changed || untickable ? { ...v, verdict, items, ...(untickable ? { untickable, tickReason, ...(tickDetail ? { tickDetail } : {}) } : {}) } : v
+    return changed ? { ...v, verdict, items } : v
   }
 
   // Regression guard — baseline SET-DIFF, not a grep/function-count check.
@@ -5424,26 +5300,15 @@ if (after('review', entryStage)) {
     if (result.result === 'failed') log(`recordDecision round ${r}: ${result.reason || 'failed'}`)
   }
 
-  // reviewParkedTerminal(v, round) (issues #228, #183) — every remaining box is proven or a human gate, but the engine
-  // could not tick the proven ones: the write probe refused the tick (`v.untickable`, set by tickAcceptanceBoxes), or a
-  // 'checklist-wording-defect' owner with a proof parks a checklist blocker while plan amendment is off (#107). Nothing
-  // here is a code defect, so dispatching Nick only ends in `nick-no-op`. Park the run for the Lead instead:
-  // `verified-untickable` (or `ready-pending-human` carrying `untickableItems` when human-gate boxes remain too).
-  // Returns null (legacy path, byte-identical) unless EVERY non-human-gate item is parked. Never ticks anything itself
-  // (D4): the Lead re-verifies each proof and ticks. A run without ids (samAcceptanceItems null) parks only the
-  // checklist-wording blockers and knows no human gate.
-  const reviewParkedTerminal = async (v, roundNumber) => {
-    if (!v || v.verdict !== 'REQUIRED_CHANGES' || v.ciGreen === false) return null
-    const { untickable, rest } = parkUntickable(samAcceptanceItems, v.items, v.itemOwners, v.untickable, { checklistKind: maxPlanAmendRounds === 0 })
-    if (untickable.length === 0) return null
-    if (rest.some(index => !humanGateLine(samAcceptanceItems, index))) return null   // a real blocker remains → Nick loop
-    trace.push(`verified-untickable:${roundNumber}`)
-    log(`Verified-untickable: ${untickable.length} box(es) proven but not tickable — parking for the Lead, no Nick round${rest.length > 0 ? ` (+ ${rest.length} human-gate)` : ''}`)
-    await updateStatus('Pending Tick')   // best-effort; logs + skips if the option is unconfigured
-    if (rest.length === 0) {
-      return finish(STATUS['verified-untickable'], { pr, issue, round: roundNumber, untickableItems: untickable, ...(v.tickReason ? { tickReason: v.tickReason } : {}), ...(v.tickDetail ? { tickDetail: v.tickDetail } : {}), trace, decisionLog })
-    }
-    return finish(STATUS['ready-pending-human'], { pr, issue, round: roundNumber, humanGateItems: rest, untickableItems: untickable, ...(v.tickReason ? { tickReason: v.tickReason } : {}), ...(v.tickDetail ? { tickDetail: v.tickDetail } : {}), trace, decisionLog })
+  // #107, CP-9: with plan amendment off, a REQUIRED_CHANGES whose only non-gate blockers are checklist wording ends the run as
+  // needs-revision (reason checklist-wording-only): Nick cannot change the list, a new plan does. Never turned into LGTM.
+  const wordingOnlyStop = async (v, roundNumber) => {
+    if (maxPlanAmendRounds !== 0 || !v || v.verdict !== 'REQUIRED_CHANGES' || v.ciGreen === false) return null
+    if (!onlyWordingBlockers(samAcceptanceItems, v.items, v.itemOwners)) return null
+    trace.push(`checklist-wording-only:${roundNumber}`)
+    log(`Checklist wording only: ${v.items.length} blocker(s), no code defect — needs-revision, no Nick round`)
+    const planReference = await planReferenceFor(samPlan)
+    return finish(STATUS['needs-revision'], { reason: 'checklist-wording-only', round: roundNumber, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), trace, decisionLog })
   }
 
   // syncAcceptanceBlock (issue #97) — deterministic, FAIL-CLOSED sync of Sam's amended acceptance
@@ -5567,9 +5432,9 @@ if (after('review', entryStage)) {
 
   await recordDecision(round, v.verdict, v.items)
 
-  // Proven-but-untickable terminal outcome (issue #228) — BEFORE the human-gate branch and gate().
-  const parked0 = await reviewParkedTerminal(v, round)
-  if (parked0) return parked0
+  // Wording-only blockers (#107) — BEFORE the human-gate branch and gate().
+  const wording0 = await wordingOnlyStop(v, round)
+  if (wording0) return wording0
 
   // Human-only terminal outcome: the only remaining blockers are human-gate
   // boxes Morgan cannot verify → stop cleanly, surface them to the Lead. Resumable:
@@ -5583,7 +5448,7 @@ if (after('review', entryStage)) {
   while (v.verdict !== 'LGTM' && round < 3) {
     if (gate('review', v.verdict)) {
       const planReference = await planReferenceFor(samPlan)
-      return finish(STATUS['needs-revision'], { round, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), ...(v.tickReason ? { tickReason: v.tickReason } : {}), ...(v.tickDetail ? { tickDetail: v.tickDetail } : {}), trace })
+      return finish(STATUS['needs-revision'], { round, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), trace })
     }
     previousRoundItems = v.items || []
     round++
@@ -5738,9 +5603,9 @@ if (after('review', entryStage)) {
 
     await recordDecision(round, v.verdict, v.items)
 
-    // Proven-but-untickable terminal outcome (issue #228) — BEFORE the human-gate branch.
-    const parkedN = await reviewParkedTerminal(v, round)
-    if (parkedN) return parkedN
+    // Wording-only blockers (#107) — BEFORE the human-gate branch.
+    const wordingN = await wordingOnlyStop(v, round)
+    if (wordingN) return wordingN
 
     // Human-only terminal outcome: the only remaining blockers are human-gate
     // boxes Morgan cannot verify → stop cleanly, surface them to the Lead. Resumable:
@@ -5856,7 +5721,7 @@ if (after('review', entryStage)) {
     trace.push('boxes-open:no-ids:' + noIdsOpen)
     log('PR #' + pr + ' is ready with ' + noIdsOpen + ' open acceptance box(es) and no ids in this run (#405)')
   }
-  const boxesOpen = noIdsOpen > 0 ? { count: noIdsOpen, reason: 'no-ids', hint: 'The run held no acceptance ids, so no box was ticked: relaunch the review with a planText that carries the <!-- ac:N --> lines, or tick the boxes by hand after the proofs.' } : null
+  const boxesOpen = noIdsOpen > 0 ? { count: noIdsOpen, reason: 'no-ids', hint: 'The run held no acceptance ids: relaunch the review with a planText that carries the <!-- ac:N --> lines, or tick the boxes by hand after the proofs (a pull request with no frozen list is not replayed at merge).' } : null
   await updateStatus(v.verdict === 'LGTM' ? 'PR Ready' : 'Blocked')
   return finish(v.verdict === 'LGTM' ? STATUS['ready'] : STATUS['escalate'], {
     pr,

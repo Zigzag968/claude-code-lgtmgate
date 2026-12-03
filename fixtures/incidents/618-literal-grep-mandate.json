@@ -84,10 +84,6 @@
       "line": "PROBE name=pr-state exit=0 sha=fa81c4ff3396c791c7b014848d6b626267ae7220607376f50922a236c401b922 cmd=bdc29d6c6d54b980f6b277a1782872b7bb0ddf8d88cbd6ea21649656375ec419 json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"feat/issue-123\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false,\"files\":[\"report.txt\"]}",
       "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=fa81c4ff3396c791c7b014848d6b626267ae7220607376f50922a236c401b922 cmd=bdc29d6c6d54b980f6b277a1782872b7bb0ddf8d88cbd6ea21649656375ec419 json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"feat/issue-123\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false,\"files\":[\"report.txt\"]}"
     },
-    "probe-123-pr-write-acceptance-tick-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=3542b704bcd74c91400dc5e7bce6632cc4d0eb535f5fc036af079bd3bd239bc0 cmd=c4e340e40c8718f6478f53cb5514706d05bba894532624b5a9459153fcb6a1f8 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=3542b704bcd74c91400dc5e7bce6632cc4d0eb535f5fc036af079bd3bd239bc0 cmd=c4e340e40c8718f6478f53cb5514706d05bba894532624b5a9459153fcb6a1f8 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}"
-    },
     "probe-123-pr-write-decision-log-r0": {
       "line": "PROBE name=pr-write exit=0 sha=44ff0cfe4edce95b160606ceee14f4f5e0ec326f19f0fb0e7eb0405e02922849 cmd=87aa5992662a633b86d7b22e3622da3a6b5c5468428d5890eaff3013bf8f503c json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=44ff0cfe4edce95b160606ceee14f4f5e0ec326f19f0fb0e7eb0405e02922849 cmd=87aa5992662a633b86d7b22e3622da3a6b5c5468428d5890eaff3013bf8f503c json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}"
@@ -121,8 +117,6 @@
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "probe:pr-write:haiku",
-      "acceptance-ticked:round=0,n=1",
-      "probe:pr-write:haiku",
       "probe:pr-state:haiku",
       "probe:pr-write:haiku"
     ],
@@ -140,7 +134,6 @@
       "probe-123-pr-state-window-start-r0",
       "morgan-pr-123-42-r0",
       "probe-123-pr-state-window-end-r0",
-      "probe-123-pr-write-acceptance-tick-r0",
       "probe-123-pr-write-decision-log-r0",
       "probe-123-pr-state-merge-r0",
       "probe-123-pr-write-run-state-ready-r0"

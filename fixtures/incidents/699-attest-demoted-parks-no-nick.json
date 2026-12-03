@@ -21,8 +21,7 @@
         "format": "_"
       },
       "ciChecks": [
-        "_",
-        "_"
+        "guards"
       ],
       "oneWayDoorKinds": [
         "status",
@@ -251,10 +250,6 @@
       "line": "PROBE name=pr-state exit=0 sha=9a8dac74a1e048bf3a30bfebee68d8286923f80986fc5deb34591a3780e54faf cmd=a2090929c726f187729216a2abf77964d20740a1ee8598ca34db91eb74da65c5 json={\"now\":\"2026-11-20T17:06:40Z\",\"headRefName\":\"feat/issue-624\",\"headRefOid\":\"348bd43fd3dd5a8d637ba77048002a9e89425687\",\"bodyDigest\":\"ed6039ae3ac1\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-11-20T16:56:59Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{\"Analyze (actions)\":\"green\",\"Analyze (javascript-typescript)\":\"green\",\"Analyze (python)\":\"green\",\"CodeQL\":\"green\",\"guards\":\"green\",\"smoke-install\":\"green\"},\"reviewCommentIds\":[\"IC_kwDOUzMNuc8AAAABo_QR8w\"],\"openIssues\":null,\"openIssuesTruncated\":false,\"files\":[\"README.md\",\"templates/test-deliver-pipeline.js\",\"workflows/deliver-pipeline.js\"],\"acceptanceOpen\":5}",
       "verify": "VERIFY ok linesha=b5f45dac8a684484ab307ea9f73c197d01a06f3061471da2873fc8c55e81e95e"
     },
-    "probe-624-pr-write-acceptance-tick-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a0b04e5d0d1076286e39f0e26acdf3881b38ca7416d035f3add24ef59190ebe2 cmd=91e46096e0ccb6777eefc3754fc2b19bd329179b71d6d15d82f60f0baa1be387 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
-      "verify": "VERIFY ok linesha=8164cb6bdbfc0c9d0eb474ea8f67bce1cc08bec21b7cdf0c9b40cbc19518fb46"
-    },
     "probe-624-lines-plugin-version-r0": {
       "line": "PROBE name=lines exit=0 sha=4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
@@ -262,10 +257,6 @@
     "probe-624-lines-session-root-r0": {
       "line": "PROBE name=lines exit=0 sha=043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89 cmd=1aca4c217eb4ceb0ed115a6e18db676022789d56dec6f828669b8a29a9d69534 json={\"lines\":[\"SESSION-ROOT:same\"]}",
       "verify": "VERIFY ok linesha=569352ebfb9c8eb70e32d0439216844acce042de1ebc04a39737a030a5871123"
-    },
-    "probe-624-pr-write-run-state-verified-untickable-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=78ed42353e70f3894fcf770eb575470551e302680198d76eb9f14fe97822d7fc cmd=e2ade97c79cc3365b6829a81fb08fd69e57d6de00e5a82bc34277ca4fe1e3218 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":73}",
-      "verify": "VERIFY ok linesha=548d9231e14bbbe1e08ed5953470aa9e8659de9a2719eebf17304e62b5b81620"
     },
     "probe-624-pr-write-decision-log-r0": {
       "line": "PROBE name=pr-write exit=0 sha=78ed42353e70f3894fcf770eb575470551e302680198d76eb9f14fe97822d7fc cmd=bb9d9d0fc5c2e4d6f1474141cf3dcc03cae32c5c4dfd857115490609715297c5 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":73}",
@@ -278,10 +269,18 @@
     "probe-624-pr-write-frozen-list-v1-r0": {
       "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=cb712d414f58dd16fd779c7f1114674f922d3b31deae0b317132002ce019c99d json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
       "verify": "VERIFY ok linesha=cefa8235f6db0180da894f5cc8c2da57a31ad09f05c7ff0a560d006ead8771ea"
+    },
+    "probe-624-pr-state-merge-r0": {
+      "line": "_",
+      "verify": "_"
+    },
+    "probe-624-pr-write-run-state-ready-r0": {
+      "line": "_",
+      "verify": "_"
     }
   },
   "expect": {
-    "status": "verified-untickable",
+    "status": "ready",
     "trace": [
       "probe:lines:haiku",
       "probe:lines:haiku",
@@ -309,14 +308,9 @@
       "box-unattested:5",
       "review-record-empty:0",
       "probe:pr-write:haiku",
-      "acceptance-open-lgtm:0",
-      "attest-parked:1",
-      "attest-parked:2",
-      "attest-parked:3",
-      "attest-parked:4",
-      "attest-parked:5",
-      "probe:pr-write:haiku",
-      "verified-untickable:0",
+      "probe:pr-state:haiku",
+      "probe:pr-state:haiku",
+      "probe-failed:pr-state:merge:unparseable-line:0",
       "probe:pr-write:haiku"
     ],
     "traceExact": true,
@@ -345,9 +339,11 @@
       "probe-624-pr-state-window-start-r0",
       "morgan-pr-624-693-r0",
       "probe-624-pr-state-window-end-r0",
-      "probe-624-pr-write-acceptance-tick-r0",
       "probe-624-pr-write-decision-log-r0",
-      "probe-624-pr-write-run-state-verified-untickable-r0"
+      "probe-624-pr-state-merge-r0",
+      "probe-624-pr-state-merge-r0",
+      "probe-624-pr-write-run-state-ready-r0"
     ]
-  }
+  },
+  "note": "Raw shape of issue 699 (five proven boxes, none of their commands in the review record). Since issue 756 the record is informative: the boxes stay proven, each is traced box-unattested, nothing is parked and no Nick round starts. ciChecks was edited after capture (the anonymized names matched no check) so the ready gate reads the recorded green check. The probes after the former stop (probe-624-pr-state-merge-r0, probe-624-pr-write-run-state-ready-r0) were added after capture as unusable answers (fail-open)."
 }
