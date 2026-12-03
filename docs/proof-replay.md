@@ -14,7 +14,7 @@ For a pull request linked to an issue, `scripts/lead-merge.sh` runs the commands
 8. Post the comment (no command output). `GREEN` states the replay result only, not a merge.
 9. Wait for CI.
 10. Read the base tip again.
-11. Tick the proven boxes.
+11. Tick the proven boxes. The ticked body is checked by the merge gate before it is written: no box may stay open, the waived fixture line apart (`replay-body`).
 12. Merge the replayed head.
 
 ## Exit classes
@@ -38,7 +38,9 @@ What is not cleaned: the tools found on `PATH`, the caches under the real `HOME`
 - On the old version, a run that fails for any reason, a missing dependency included, counts as not hollow.
 - A pull request that is not linked to an issue is not replayed.
 - A failed `gh pr merge` leaves the boxes ticked; the next run unticks them before it replays.
-- After the replay only the base tip and the body id boxes are read again, not the verdict, the list or the human gates.
+- After the replay the verdict and the list are not read again.
+- The link rule reads `#N` after a closing keyword, `Refs` or `see` only: a URL, `owner/repo#N`, another word, or the next numbers of a list with no space after the comma are not read (#796).
+- The merge gate reads a box as `- [ ]`: a `*` or numbered list marker, a quoted box, or two blanks inside the brackets are not read (#796).
 - The red/green fixture replay runs outside the cleaned clone, with the environment of the session and no timeout.
 - The old version is not a clean base: ignored files stay, `replayPrepare` is not run again, and test files the pull request deletes stay.
 - A background process survives: the process group is killed at the timeout only, and a detached process or a killed replay process leaves the clone behind.

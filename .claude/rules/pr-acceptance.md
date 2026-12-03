@@ -132,15 +132,17 @@ at the second occurrence of such an edit.
   Limit written: an agent diverted by an injected comment is outside the guarantee (the published list
   comment is not authenticated).
 - **Link rule (P-20).** A pull request is linked to issue N when its head branch is exactly
-  `<branchPrefix>issue-N`, or when the latest frozen list of an issue it names (`Closes #M`, header of
-  the body) records that head branch (`expectedBranchName`, for a forced branch). A body block alone
-  never links; `issue-75` is never issue 755. A list published before this field existed records no
-  branch: a forced branch is then unlinked. An unlinked pull request merges as before.
+  `<branchPrefix>issue-N`, or when the latest frozen list of an issue it names (a closing keyword,
+  `Refs #M` or `see #M`, header of the body) records that head branch (`expectedBranchName`, for a
+  forced branch). The script skips a number that does not exist. A body block alone never links;
+  `issue-75` is never issue 755. A list published before this field existed records no branch: a forced
+  branch is then unlinked. An unlinked pull request merges as before.
 - **Exception lines (P-26).** An `exception:` line dispenses nothing in the list check: a linked pull
   request still needs its list.
 - **The merge hook (P-27).** In a session with the plugin loaded, a linked pull request is merged by
   `scripts/lead-merge.sh` only: a direct `gh pr merge` or `gh api` PUT on `pulls/<N>/merge` is
-  refused, and a hook that cannot read whether the pull request is linked refuses. Limit written: a
+  refused, and a hook that cannot read whether the pull request is linked refuses, including when a
+  header reference names a number that does not exist (#796). Limit written: a
   repository without the plugin, a merge from the web or a command typed by a person keeps working;
   the hook sees a session that has the plugin loaded only.
   The hook reads the command as shell words and checks every merge it finds (chained, `-R` anywhere, the number after a flag).

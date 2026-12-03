@@ -65,7 +65,8 @@
 #      gh pr checks --watch --fail-fast --required. None (mode: no-required-checks): poll `gh pr checks --json` until
 #      the head's checks are green, restricted to config.ciChecks when set. A timeout names the mode.
 #   7. linked PR: the base tip must still be the one merged in step 3 (`base-moved`), then the proven boxes are ticked (the body id
-#      boxes checked against the list again; only this script ticks command boxes, never a human gate); then gh pr merge --merge
+#      boxes checked against the list again; only this script ticks command boxes, never a human gate; no box may stay open on
+#      the ticked body, the waived fixture box apart: `replay-body`); then gh pr merge --merge
 #      --delete-branch --match-head-commit <pushed sha> (never the auto-merge flag).
 #   8. read the PR back over REST (merged == true and merged_at set); only then close, with the comment
 #      `Fixed by #<PR> (merged).`, each still-open issue named by a closing keyword (Closes/Fixes/Resolves #N,
