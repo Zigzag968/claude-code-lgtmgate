@@ -168,6 +168,9 @@ Restart the session, then in your target project run `/lgtmgate:init`. It genera
 /lgtmgate:deliver <issue> "<brief>"
 ```
 
+Init also offers to scaffold `VISION.md`, `ARCHITECTURE.md` and `docs/codemap.md` at your project root (an existing file is never overwritten).
+The agents read `VISION.md` and `ARCHITECTURE.md` from that root through the `@VISION.md` and `@ARCHITECTURE.md` import lines that init offers to add to your project's CLAUDE.md; the gate has no other reader.
+
 <details>
 <summary>Prerequisites</summary>
 
