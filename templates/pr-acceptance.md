@@ -146,6 +146,11 @@ at the second occurrence of such an edit.
   Limit written: the script path after a `cd` is not checked against the directory it moved to; a deliberate bypass is a written limit (anti-cheat epic), not a #755 fix.
   Limit written: wrappers are not parsed (`bash -c`, `eval`, `env`, `xargs`, a script that calls `gh`).
   A merge hidden in a wrapper is outside the guarantee, like a repository without the plugin or a command typed by a person.
+  Limit written: a `GH_REPO=o/r` prefix, `command gh` or `exec gh`, and a shell alias or variable standing for `gh` (`$G`) are not resolved to a repository or a merge.
+  Limit written: a `gh api` URL names its repository, but the hook reads the repository from the working directory; the two can differ.
+  Limit written: a fake `scripts/lead-merge.sh` (another file with that name) is taken for the script path; the hook does not check which file runs.
+  Limit written: the branch prefix that links a pull request is read from the working directory's config, so a command run from another directory can read another prefix.
+  Limit written: tools other than Bash (a file write, an MCP call) are not seen by the hook; follow-up #774.
   The verdict line: `Ready to merge` counts only as the start of the first line (`Not ready to merge` reads as unknown).
 
 ## Autonomy in unsupervised sessions (hard rule)
