@@ -143,6 +143,8 @@ jobs:
         run: bash scripts/test-headless-run.sh
       - name: lead-merge script regression test
         run: bash tests/scripts/test-lead-merge.sh
+      - name: lead-merge self-reference scope test
+        run: bash tests/scripts/test-self-reference-scope.sh
       - name: lead-merge verdict, link and frozen list test
         run: bash tests/scripts/test-lead-merge-list.sh
       - name: lead-merge proof replay test

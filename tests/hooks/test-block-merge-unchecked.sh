@@ -81,6 +81,7 @@ mkb amb-f3-accent-fence.md "$AS" '- [x] a' "$AE" $'```swift \xc3\xa9' "$AS" '- [
 PASS=0; FAIL=0
 # The hook runs in its own repo on a named branch: a bare `gh pr merge` resolves the current branch, and a CI checkout is detached.
 git init -q -b work "$T/repo" && git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+mkdir -p "$T/repo/wt"
 t() { # name expected-rc body cmd [comments-file (default: a review on the head)] [head-file] [expected-output-substring...]
   local out rc name="$1" want="$2" body="$3" cmd="$4" comments="${5:-c-fresh.json}" headf="${6:-head}" sub
   out="$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}' | (cd "$T/repo" && PATH="$T/bin:$PATH" FAKE_BODY="$T/$body" FAKE_COMMENTS="$T/$comments" FAKE_HEAD="$T/$headf" bash "$HOOK") 2>&1)"; rc=$?
@@ -103,7 +104,7 @@ t "missing end marker -> block"           2 noend.md "gh pr merge 5"
 t "no acceptance section -> fail-open"    0 none.md  "gh pr merge 5"
 t "test-lead-merge.sh is not a merge"     0 open.md  "bash scripts/test-lead-merge.sh"
 t "grep naming lead-merge.sh is not a merge" 0 open.md "grep -n permissions scripts/lead-merge.sh"
-t "cd then lead-merge.sh, open box -> block" 2 open.md "cd wt && bash scripts/lead-merge.sh 5"
+t "cd then lead-merge.sh, open box -> block" 2 open.md "cd $T/repo/wt && bash scripts/lead-merge.sh 5" c-fresh.json head "unchecked items"
 t "unrelated command -> allow"            0 open.md  "ls"
 # review freshness (#157): a bare `gh pr merge` needs the latest sha-bearing review marker to name the PR head
 t "review-stale: gh pr merge, review on the head -> allow"          0 ok.md "gh pr merge 5 --merge" c-fresh.json

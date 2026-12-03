@@ -75,9 +75,16 @@ EOX
 # lm_gate_self_reference <pr_head> (#455): refuses when the PR changes scripts/lead-merge.sh or scripts/lib/ and the copy being run
 # ($SCRIPT_DIR) is not the judged tip's: the merge would apply the old logic to the new state. Content comparison (cmp), not path
 # only, so the run from the PR worktree passes. Needs $LM_ARGS (original arguments); runs before any tick, fetch-merge, bump or push.
+# It applies only to a repository that holds scripts/lead-merge.sh, on the base or on a judged tip: a consumer's own scripts/lib/ is not
+# the merge logic being run. A consumer with its own copy of that script is still gated.
 lm_gate_self_reference() {
   lm_sync_head "$1"
-  local t p changed bad="" run_file
+  local t p changed bad="" run_file holds=0
+  if git cat-file -e "origin/$LM_BASE:scripts/lead-merge.sh" 2>/dev/null; then holds=1; fi
+  for t in $lm_tips; do
+    if git cat-file -e "$t:scripts/lead-merge.sh" 2>/dev/null; then holds=1; fi
+  done
+  [ "$holds" -eq 1 ] || return 0
   for t in $lm_tips; do
     changed="$(git diff --name-only --no-renames "origin/$LM_BASE...$t" -- scripts/lead-merge.sh scripts/lib)" \
       || die "cannot diff the PR against origin/$LM_BASE (self-reference check)"
