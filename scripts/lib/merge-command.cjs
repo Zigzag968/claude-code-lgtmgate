@@ -169,7 +169,8 @@ function ghPrMerge(words, out, repositoryWord) { // words: the words after `merg
     if (rf) { if (rf.repository) repositoryWord = rf.repository; index = rf.next; continue; }
     const t = words[index].text;
     if (t.startsWith('-')) { index += MERGE_VALUE_FLAGS.has(t) ? 2 : 1; continue; }
-    pr = words[index]; break;
+    if (!pr) pr = words[index];
+    index++;
   }
   let repository = repositoryText(out, repositoryWord);
   if (repository === false) return;
@@ -210,7 +211,8 @@ function script(words, out) { // words: the words after lead-merge.sh
     const t = words[index].text;
     if (t === '--tick-ids') { index += 2; continue; }
     if (t.startsWith('-')) { index++; continue; }
-    pr = words[index]; break;
+    if (!pr) pr = words[index];
+    index++;
   }
   const repository = repositoryText(out, repositoryWord);
   if (repository === false) return;
@@ -236,11 +238,32 @@ function interpret(ws, out) {
   }
 }
 
+// A simple command that moves the working directory: `cd`, `pushd`, `git -C <dir>` (also `git -C<dir>`).
+function movesDirectory(ws) {
+  let k = 0;
+  while (k < ws.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[k].text) || RESERVED.has(ws[k].text))) k++;
+  if (k >= ws.length) return false;
+  const base = path.basename(ws[k].text);
+  if (base === 'cd' || base === 'pushd') return true;
+  return base === 'git' && ws.slice(k + 1).some((w) => w.text === '-C' || (w.text.startsWith('-C') && w.text.length > 2));
+}
+
 function findings(text) {
   const cmds = [];
   parseSeq(text, 0, false, cmds);
   const out = [];
-  for (const c of cmds) interpret(c, out);
+  let moved = false;
+  for (const c of cmds) {
+    const before = out.length;
+    interpret(c, out);
+    if (moved) {
+      // After a directory change the hook's own repository is not the merge's: a direct merge must name its repository (-R, a URL, an API path).
+      for (let at = before; at < out.length; at++) {
+        if (/^merge gh \S+ - /.test(out[at])) out[at] = 'refuse a merge after cd, pushd or git -C must name its repository with -R (the hook cannot tell which repository it targets)';
+      }
+    }
+    if (movesDirectory(c)) moved = true;
+  }
   return out;
 }
 

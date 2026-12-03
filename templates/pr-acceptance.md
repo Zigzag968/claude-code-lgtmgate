@@ -142,6 +142,8 @@ at the second occurrence of such an edit.
   the hook sees a session that has the plugin loaded only.
   The hook reads the command as shell words and checks every merge it finds (chained, `-R` anywhere, the number after a flag).
   A PR number, repository or method that is not a literal word, and a GraphQL merge, are refused.
+  A direct merge after `cd`, `pushd` or `git -C` with no `-R` is refused (the hook cannot tell which repository it targets).
+  Limit written: the script path after a `cd` is not checked against the directory it moved to; a deliberate bypass is a written limit (anti-cheat epic), not a #755 fix.
   Limit written: wrappers are not parsed (`bash -c`, `eval`, `env`, `xargs`, a script that calls `gh`).
   A merge hidden in a wrapper is outside the guarantee, like a repository without the plugin or a command typed by a person.
   The verdict line: `Ready to merge` counts only as the start of the first line (`Not ready to merge` reads as unknown).

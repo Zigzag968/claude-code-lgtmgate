@@ -2,7 +2,7 @@
 # The merge hook on linked pull requests (#755, P-20/P-27): hooks/block-merge-unchecked.sh with the REAL scripts/lib/list-check.cjs, a fake
 # REST-only gh with a call log. Usage: bash tests/hooks/test-block-merge-linked.sh [section]
 #   sections: refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate non-literal-method
-#   chained repo-flag-position number-after-flag graphql non-literal-number obfuscated-merge
+#   chained repo-flag-position number-after-flag graphql non-literal-number obfuscated-merge directory-change
 # With a section name only that section runs, and the run FAILS when the name matches no section. Offline, bash 3.2 compatible.
 # Trailer: [test-block-merge-linked] passed=<n> failed=<n>
 set -uo pipefail
@@ -19,6 +19,7 @@ cat > "$T/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_CALLS"
 sleep "${FAKE_SLEEP:-0}"
+if [ -n "${FAKE_ONLY_REPO:-}" ]; then case "$*" in "api repos/$FAKE_ONLY_REPO/"*) ;; "api repos/"*) exit 1 ;; esac; fi
 case "$*" in
   "pr view"*|"api graphql"*) echo "fake gh: $* must not be called" >&2; exit 97 ;;
   "api repos/"*"/pulls?state=open"*) [ -z "${FAKE_LOOKUP_EMPTY:-}" ] && echo 5; exit 0 ;;
@@ -221,6 +222,24 @@ if sect repo-flag-position; then
   t "repo flag: --repo before merge is refused" 2 linked-ok.md "gh pr --repo o/r merge 5" "$MP"
   t "repo flag: --repo=value before merge is refused" 2 linked-ok.md "gh pr --repo=o/r merge 5" "$MP"
   t "repo flag: -R after the number is still refused" 2 linked-ok.md "gh pr merge 5 -R o/r" "$MP"
+  expect_eq "repo flag: -R after the number, every read targets repos/o/r/" "$(grep -c '^api repos/o/r/' "$T/calls")" "$(reads)"
+  XENV="FAKE_ONLY_REPO=o/r" t "repo flag: -R after the number, the repository is the one of the flag (a read elsewhere fails)" 2 linked-ok.md "gh pr merge 5 --squash -R o/r" "$MP"
+  XENV="FAKE_ONLY_REPO=o/r" t "repo flag: --repo=value after the number" 2 linked-ok.md "gh pr merge 5 --repo=o/r" "$MP"
+  XENV="FAKE_ONLY_REPO=o/r" t "repo flag: -R after the number on the script path" 0 linked-ok.md "bash scripts/lead-merge.sh 5 -R o/r"
+  expect_eq "repo flag: script path, every read targets repos/o/r/" "$(grep -c '^api repos/o/r/' "$T/calls")" "$(reads)"
+fi
+
+if sect directory-change; then
+  MP="BLOCKED by merge-path gate"; MR="BLOCKED by merge-read gate"
+  t "directory change: cd then a merge with no -R is refused" 2 linked-ok.md "cd /elsewhere && gh pr merge 5" "$MR" "must name its repository"
+  t "directory change: pushd then a merge is refused" 2 linked-ok.md "pushd /elsewhere; gh pr merge 5" "$MR" "must name its repository"
+  t "directory change: git -C then a merge is refused" 2 linked-ok.md "git -C /elsewhere fetch && gh pr merge 5" "$MR" "must name its repository"
+  t "directory change: a bare merge after cd is refused" 2 linked-ok.md "cd /elsewhere && gh pr merge --merge" "$MR"
+  XENV="FAKE_ONLY_REPO=o/r" t "directory change: cd then a merge naming -R is judged on that repository" 2 linked-ok.md "cd /elsewhere && gh pr merge 5 -R o/r" "$MP"
+  XENV="FAKE_ONLY_REPO=o/r" t "directory change: cd then a PUT on repos/o/r/pulls/5/merge is judged on that repository" 2 linked-ok.md "cd /elsewhere && gh api -X PUT repos/o/r/pulls/5/merge" "$MP"
+  t "directory change: the Lead gesture (cd then lead-merge.sh) still passes" 0 linked-ok.md "cd /worktree && bash scripts/lead-merge.sh 5"
+  t "directory change: a merge BEFORE the cd is judged as before" 2 linked-ok.md "gh pr merge 5 && cd /elsewhere" "$MP"
+  t "directory change: a cd and no merge passes" 0 linked-ok.md "cd /elsewhere && gh pr view 5"
 fi
 
 if sect number-after-flag; then

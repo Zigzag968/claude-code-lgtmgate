@@ -7,7 +7,8 @@
 # merge it holds is judged (chained, in a subshell or a substitution, `-R` anywhere, the number after a flag). A pull request number,
 # repository or method that is not a literal word (quoted, `$var`, glob) and a GraphQL merge are refused (`BLOCKED by merge-read gate`);
 # a command that cannot be lexed, or a missing node or parser, refuses too. Wrappers are not parsed (`bash -c`, `eval`, `env`, `xargs`,
-# a script that calls `gh`): a merge hidden in one is outside the guarantee.
+# a script that calls `gh`): a merge hidden in one is outside the guarantee. A direct merge after `cd`, `pushd` or `git -C` with no `-R`
+# is refused too (the hook's own repository is not the merge's); the script path after a `cd` keeps working (the Lead's gesture).
 #
 # Acts on three commands: `gh pr merge [N]`, `gh api ... repos/<o>/<r>/pulls/<N>/merge` with the PUT method (a GET on that path is a read
 # and passes), and an executed `scripts/lead-merge.sh <N>`. Everything is read over REST (`gh api`), never `gh pr view` and never
