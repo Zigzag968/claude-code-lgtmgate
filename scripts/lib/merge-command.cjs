@@ -256,25 +256,37 @@ function interpret(ws, out) {
   }
 }
 
+// The words of a simple command from its verb on: assignments, reserved words and the `command` / `builtin` prefixes with their options
+// are skipped (`command cd` and `builtin cd` move the shell). `command -v` and `-V` only look a name up: no verb.
+function fromVerb(ws) {
+  let k = 0, prefixed = false;
+  for (; k < ws.length; k++) {
+    const t = ws[k].text;
+    if (t === 'command' || t === 'builtin') prefixed = true;
+    else if (prefixed && t.startsWith('-')) { if (/^-p*[vV]/.test(t)) return []; }
+    else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(t) && !RESERVED.has(t)) break;
+  }
+  return ws.slice(k);
+}
+
 // A simple command that moves the working directory: `cd`, `pushd`, `git -C <dir>` (also `git -C<dir>`).
 function movesDirectory(ws) {
-  let k = 0;
-  while (k < ws.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[k].text) || RESERVED.has(ws[k].text))) k++;
-  if (k >= ws.length) return false;
-  const base = path.basename(ws[k].text);
+  const [verb, ...rest] = fromVerb(ws);
+  if (!verb) return false;
+  const base = path.basename(verb.text);
   if (base === 'cd' || base === 'pushd') return true;
-  return base === 'git' && ws.slice(k + 1).some((w) => w.text === '-C' || (w.text.startsWith('-C') && w.text.length > 2));
+  return base === 'git' && rest.some((w) => w.text === '-C' || (w.text.startsWith('-C') && w.text.length > 2));
 }
 
 // The directory a `lead-merge.sh` call runs in. Only a leading run of top-level plain `cd <fixed absolute path>` commands, each followed
-// by `&&`, `;` or a newline, determines it (the last one wins); any other cd, pushd or popd makes it unknown. `git -C` does not move
-// the shell.
+// by `&&`, `;` or a newline, determines it (the last one wins); any other cd, pushd or popd, behind `command` or `builtin` too, makes it
+// unknown. `git -C` does not move the shell.
 function followDirectory(command, shell) {
   const [verb, target] = command;
   const plain = command.length === 2 && verb.text === 'cd' && target.fixed && target.text.startsWith('/') && !target.text.includes('\n');
   if (shell.leading && plain && !command.nested && ['&&', ';', '\n'].includes(command.end)) { shell.directory = target.text; return; }
   shell.leading = false;
-  const first = command.find((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w.text) && !RESERVED.has(w.text));
+  const [first] = fromVerb(command);
   if (first && ['cd', 'pushd', 'popd'].includes(path.basename(first.text))) shell.unknown = true;
 }
 

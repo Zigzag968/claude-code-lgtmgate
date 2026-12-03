@@ -258,6 +258,10 @@ if sect directory-change; then
   MP="BLOCKED by merge-path gate"; MR="BLOCKED by merge-read gate"
   t "directory change: cd then a merge with no -R is refused" 2 linked-ok.md "cd /elsewhere && gh pr merge 5" "$MR" "must name its repository"
   t "directory change: pushd then a merge is refused" 2 linked-ok.md "pushd /elsewhere; gh pr merge 5" "$MR" "must name its repository"
+  for form in "command cd" "builtin cd" "command pushd" "command -p cd" "builtin -- cd" "command builtin cd"; do
+    t "directory change: $form then a merge is refused" 2 linked-ok.md "$form /elsewhere && gh pr merge 5" "$MR" "must name its repository"
+  done
+  t "directory change: command -v cd only looks the name up" 2 linked-ok.md "command -v cd && gh pr merge 5" "$MP"
   t "directory change: git -C then a merge is refused" 2 linked-ok.md "git -C /elsewhere fetch && gh pr merge 5" "$MR" "must name its repository"
   t "directory change: a bare merge after cd is refused" 2 linked-ok.md "cd /elsewhere && gh pr merge --merge" "$MR"
   XENV="FAKE_ONLY_REPO=o/r" t "directory change: cd then a merge naming -R is judged on that repository" 2 linked-ok.md "cd /elsewhere && gh pr merge 5 -R o/r" "$MP"
@@ -418,9 +422,11 @@ $LMS" "$PA"
   on_repo "two absolute cd: every read names o/target" o/target
   WD="$OT" XENV="$RES" t "the config repo of the target wins" 0 linked-ok.md "cd $CF && $LMS"
   on_repo "the config repo of the target: every read names o/conf" o/conf
-  for form in "cd wt && $LMS" "cd \"\$D\" && $LMS" "cd ~/x && $LMS" "cd - && $LMS" "pushd $TG && $LMS" "cd $TG || true; $LMS" "(cd $TG) && $LMS" "git status && cd $TG && $LMS" "echo \$(cd $TG) && $LMS" "cd $TG | cat; $LMS" "cd $TG & $LMS" "cd && $LMS" "cd $TG && popd && $LMS"; do
+  for form in "cd wt && $LMS" "cd \"\$D\" && $LMS" "cd ~/x && $LMS" "cd - && $LMS" "pushd $TG && $LMS" "cd $TG || true; $LMS" "(cd $TG) && $LMS" "git status && cd $TG && $LMS" "echo \$(cd $TG) && $LMS" "cd $TG | cat; $LMS" "cd $TG & $LMS" "cd && $LMS" "cd $TG && popd && $LMS" "command cd $TG && $LMS" "builtin cd $TG && $LMS" "command pushd $TG && $LMS" "cd $T/cwd && command cd $TG && $LMS" "cd $T/cwd && builtin cd $TG && $LMS" "cd $T/cwd && command -p cd $TG && $LMS"; do
     WD="$OT" XENV="$OTHER_OK" t "unknown directory is refused: ${form%%bash scripts*}" 2 linked-ok.md "$form" "$MR" "$CD"
   done
+  WD="$OT" XENV="$OTHER_OK" t "command -v cd moves nothing: judged on the working directory" 0 linked-noblock.md "command -v cd && $LMS"
+  on_repo "command -v cd: every read names o/other" o/other
   WD="$OT" XENV="$OTHER_OK" t "a missing directory is refused" 2 linked-ok.md "cd $T/nowhere && $LMS" "$MR" "$T/nowhere" "$CD" "not a directory"
   WD="$OT" XENV="$OTHER_OK" t "a target that is no repository is refused, naming the directory" 2 linked-ok.md "cd $PL && $LMS" "$MR" "repository of $PL" "could not be read"
   WD="$OT" XENV="$RES" t "-R with an unknown directory is judged on that repository" 2 linked-noblock.md "cd wt && $LMS -R o/r" "$PA"
