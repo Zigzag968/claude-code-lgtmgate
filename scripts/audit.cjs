@@ -272,7 +272,8 @@ async function runLsLintTree(target) {
 async function runShellcheck(target, files) {
   const found = emptyResult()
   if (files.length === 0) return found
-  const environment = { ...process.env, SHELLCHECKJS_LOGGER_LEVEL: 'off' }
+  // The wrapper downloads the latest release by default: pin it so an upstream release never changes a verdict (#784).
+  const environment = { ...process.env, SHELLCHECKJS_LOGGER_LEVEL: 'off', SHELLCHECKJS_RELEASE: 'v0.11.0' }
   const result = await runCommand(shellcheckBinary(), ['-f', 'json1', '--severity=warning', ...files], { cwd: target, environment })
   const report = parseJson(result.stdout)
   if (report === null || !Array.isArray(report.comments) || (result.code !== 0 && result.code !== 1)) {
