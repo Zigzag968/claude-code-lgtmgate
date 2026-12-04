@@ -90,8 +90,8 @@
           "verify": "VERIFY ok linesha=fe8e11e38f3cc2c95a4842d8ee52651861fff18753a63aca93056f30f86ab3bf"
         },
         "probe-753-pr-write-frozen-list-v2-r0": {
-          "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=5630855a9c5e90605eb8745f792cec95638da37ff01db2d1b68d076a63dac0f1 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-          "verify": "VERIFY ok linesha=edb844e21744b2012f99af68a7f56e85859a4fc90e9343e15c08c590f679dc4d"
+          "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=26fe5ca3ceb5395463117054c5c82c3bac1f8f592df3ab8871527d903d784cd8 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+          "verify": "VERIFY ok linesha=4fa84315ab791f11f9d2a3f2f1cfc3fca07004eae76843e2c1022e3113dada8e"
         }
       },
       "expect": {
@@ -99,8 +99,8 @@
         "promptIncludes": {
           "label": "probe-753-pr-write-frozen-list-v2-r0",
           "includes": [
-            "<!-- pipeline-frozen-list:issue-753 v=2 -->",
-            "PCEtLSBwaXBlbGluZS1mcm96ZW4tbGlzdDppc3N1ZS03NTMgdj0yIC0tPgpBZ2VudCBub3RlIChub3QgZGVjaWRlZCBieSB0aGUgb3duZXIpOiB2ZXJzaW9uIDIgb2YgdGhlIGZyb3plbiBhY2NlcHRhbmNlIGxpc3Qgb2YgaXNzdWUgIzc1MywgcHVibGlzaGVkIGJ5IHRoZSBlbmdpbmUgYXQgcGxhbiBhcHByb3ZhbDsgaXQgY2hhbmdlcyBvbmx5IHRocm91Z2ggYSBuZXcgcGxhbi4KCmBgYGpzb24KewoidmVyc2lvbiI6MiwKImV4cGVjdGVkQnJhbmNoTmFtZSI6ImZlYXR1cmVzL2lzc3VlLTc1MyIsCiJpdGVtcyI6Wwp7ImlkIjoxLCJ0ZXh0IjoidGhlIGxhYmVsIGlzIGZvcm1hdHRlZCBwZXIgbG9jYWxlIiwiaHVtYW5HYXRlIjpmYWxzZSwiZXhwZWN0ZWRFeGl0IjowLCJ0eXBlIjoiY2hhbmdlIn0sCnsiaWQiOjIsInRleHQiOiJ0aGUgcmVuZGVyZXIgcmVqZWN0cyBhbiB1bmtub3duIGxvY2FsZSB3aXRoIGEgbmFtZWQgZXJyb3IiLCJodW1hbkdhdGUiOmZhbHNlLCJleHBlY3RlZEV4aXQiOjAsInR5cGUiOiJjaGFuZ2UifSwKeyJpZCI6MywidGV4dCI6ImEgcGVyc29uIGp1ZGdlcyB0aGUgd29yZGluZyIsImh1bWFuR2F0ZSI6dHJ1ZX0KXSwKInJlYXNvbnMiOlt7ImlkIjoyLCJyZWFzb24iOiJ0aGUgY2hlY2sgaXMgbWFkZSBtb3JlIHByZWNpc2UiLCJ0byI6Mn1dLAoiZGlmZiI6eyJrZXB0IjpbeyJmcm9tIjoxLCJ0byI6MX0seyJmcm9tIjozLCJ0byI6M31dLCJjaGFuZ2VkIjpbeyJmcm9tIjoyLCJyZWFzb24iOiJ0aGUgY2hlY2sgaXMgbWFkZSBtb3JlIHByZWNpc2UiLCJ0byI6Mn1dLCJhZGRlZCI6WzJdfQp9CmBgYAo="
+            "pr-write.sh",
+            "4db91abf4e38e1407dc9f3e092e6e1c1c432a5ac21566b214aa35b945cd55bff"
           ]
         },
         "trace": [

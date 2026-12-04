@@ -88,8 +88,8 @@
       "verify": "VERIFY ok linesha=fe8e11e38f3cc2c95a4842d8ee52651861fff18753a63aca93056f30f86ab3bf"
     },
     "probe-753-pr-write-frozen-list-v2-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=704e63f7ebaec2f6f87d15e419742aebae7bdbb1e33feffe81bc7b678a9df137 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok linesha=2c15ce0ecadbd5cc544b79dc6ca1badc3bf72c791eeb6c393259fc460cdc2b20"
+      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=8abf0ade4804063a3ee8ad627c11902a9920f16a1aa0f4612787f10ed79409a5 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=9628fef33cb92a665205b3af71e1ab77ac3d28cbd9d50a6b3222a4a6c4ed10dd"
     }
   },
   "expect": {
@@ -100,8 +100,8 @@
     "promptIncludes": {
       "label": "probe-753-pr-write-frozen-list-v2-r0",
       "includes": [
-        "<!-- pipeline-frozen-list:issue-753 v=2 -->",
-        "PCEtLSBwaXBlbGluZS1mcm96ZW4tbGlzdDppc3N1ZS03NTMgdj0yIC0tPgpBZ2VudCBub3RlIChub3QgZGVjaWRlZCBieSB0aGUgb3duZXIpOiB2ZXJzaW9uIDIgb2YgdGhlIGZyb3plbiBhY2NlcHRhbmNlIGxpc3Qgb2YgaXNzdWUgIzc1MywgcHVibGlzaGVkIGJ5IHRoZSBlbmdpbmUgYXQgcGxhbiBhcHByb3ZhbDsgaXQgY2hhbmdlcyBvbmx5IHRocm91Z2ggYSBuZXcgcGxhbi4KCmBgYGpzb24KewoidmVyc2lvbiI6MiwKImV4cGVjdGVkQnJhbmNoTmFtZSI6ImZlYXR1cmVzL2lzc3VlLTc1MyIsCiJpdGVtcyI6Wwp7ImlkIjoxLCJ0ZXh0IjoidGhlIGxhYmVsIGlzIGZvcm1hdHRlZCBwZXIgbG9jYWxlIiwiaHVtYW5HYXRlIjpmYWxzZSwiZXhwZWN0ZWRFeGl0IjowLCJ0eXBlIjoiY2hhbmdlIn0sCnsiaWQiOjIsInRleHQiOiJ0aGUgcmVuZGVyZXIgcmVqZWN0cyBhbiB1bmtub3duIGxvY2FsZSIsImh1bWFuR2F0ZSI6ZmFsc2UsImV4cGVjdGVkRXhpdCI6MCwidHlwZSI6ImNoYW5nZSJ9LAp7ImlkIjozLCJ0ZXh0IjoiYSBwZXJzb24ganVkZ2VzIHRoZSB3b3JkaW5nIiwiaHVtYW5HYXRlIjp0cnVlfSwKeyJpZCI6NCwidGV4dCI6InRoZSBkZWZhdWx0IGxvY2FsZSBpcyB1bmNoYW5nZWQiLCJodW1hbkdhdGUiOmZhbHNlLCJleHBlY3RlZEV4aXQiOjAsInR5cGUiOiJub24tcmVncmVzc2lvbiJ9Cl0sCiJyZWFzb25zIjpbXSwKImRpZmYiOnsia2VwdCI6W3siZnJvbSI6MSwidG8iOjF9LHsiZnJvbSI6MiwidG8iOjJ9LHsiZnJvbSI6MywidG8iOjN9XSwiY2hhbmdlZCI6W10sImFkZGVkIjpbNF19Cn0KYGBgCg=="
+        "pr-write.sh",
+        "45f79a6790e74264bac61cefb508b991d31b85a4a0be3df4478930fd2741097c"
       ]
     },
     "trace": [

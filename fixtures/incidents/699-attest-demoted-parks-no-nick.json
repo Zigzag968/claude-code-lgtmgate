@@ -267,8 +267,8 @@
       "verify": "VERIFY ok linesha=eece63c2c28f015bb55a20f3bc428cda8236cc6cae49b888e1a7138f5c6d1f33"
     },
     "probe-624-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=cb712d414f58dd16fd779c7f1114674f922d3b31deae0b317132002ce019c99d json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=cefa8235f6db0180da894f5cc8c2da57a31ad09f05c7ff0a560d006ead8771ea"
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=c084dbc800c34816b148c3d47b14a357136ea485d282519c1e77cbbf01bb2a9f json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=2d7c43181f8186f751a201abf9c0fad9fb118e481692b5e066bd4c426926a254"
     },
     "probe-624-pr-state-merge-r0": {
       "line": "_",

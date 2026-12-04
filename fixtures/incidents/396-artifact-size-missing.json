@@ -373,8 +373,8 @@
       "verify": "VERIFY ok linesha=30f59d9ffee725417f3ef9caf7d14d594231e0a42fca9acc42986af5af7b1c7b"
     },
     "probe-10-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=968315410327809e4ed4b9eb9465e8d83418df2eeccee4c0a4ccf3c4191b9894 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=41aaf3833e2c2115d969538fa832bff4888d84b92b6603f08357d3b497571979"
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=7746040d1fecd5217c9c4de5b880e0aea95608935d9c527d0c96652349d47f16 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=24272775961f86c480015235c9f20fe282450bd833a27e090ca35d0f37f203bb"
     }
   },
   "expect": {

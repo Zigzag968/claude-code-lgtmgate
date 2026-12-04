@@ -6827,8 +6827,8 @@ await testCase('T182s source: the human-gate note sends a command in the text to
 
 // T182t (#182, PR #190 review round 3) — itemsFromPlan rebuilds a list only when the plan holds ONE checklist: every run of
 // id-bearing checkbox lines is normalised to its { id, text, humanGate } sequence, and two runs that differ in any way
-// (an example block before the real list, a stale copy with an extra line) give null, never a guess of which one is real.
-// The same list written twice (artifact + index copy) stays accepted. No fence is parsed.
+// (an example copy before the real list, a stale copy with an extra line) give null, never a guess of which one is real.
+// The same list written twice (artifact + index copy) stays accepted. A line inside a code fence is a quote, never a box (#795).
 const t182Fenced = (lines) => '```\n' + lines.join('\n') + '\n```\n'
 const T182_EXAMPLE = [
   '- [ ] <!-- ac:1 --> `node a.js` prints 3',
@@ -6837,14 +6837,19 @@ const T182_EXAMPLE = [
   '- [ ] <!-- ac:4 --> an example fourth item',
 ]
 const t182ExampleThenReal = '## Plan\nThe PR body has this shape:\n\n' + t182Fenced(T182_EXAMPLE) + '\n## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
+const t182BareExampleThenReal = '## Plan\nThe PR body has this shape:\n\n' + T182_EXAMPLE.join('\n') + '\n\n## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
+// a longer fence holding a shorter one, a tilde fence, and an inline ``` line that opens nothing
+const t182NestedFences = '~~~\n' + T182_EXAMPLE.join('\n') + '\n~~~\n````md\n```\n' + T182_EXAMPLE[0] + '\n```\n````\n``` inline `code` ```\n## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
 const t182RealThenStale = '## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n\n## Index copy (stale)\n' +
   [...t182Lines(T182_ITEMS), '- [ ] <!-- ac:4 --> a stale fourth item'].join('\n') + '\n'
 const t182Twice = '## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n\n## Index copy\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
 const t182Once = '## Plan\n- [ ] step one: a task, not an acceptance item\n\n## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
-await testCase('T182t itemsFromPlan: two different id\'d checklists in a plan give null (example block then real list, real list then stale copy); the same list twice and a single list give the 3 items; a semi relaunch gets no block note and no boxes', async () => {
+await testCase('T182t itemsFromPlan: two different unfenced id\'d checklists give null, a fenced quote is ignored (#795); the same list twice and a single list give the 3 items; a semi relaunch with two differing copies gets no block note and no boxes', async () => {
   const fns = t182Block()
   if (!fns) return t182Skip('T182t')
-  const error1 = eq('example block before the real checklist -> null', fns.itemsFromPlan(t182ExampleThenReal), null)
+  const error1 = eq('bare example before the real checklist -> null', fns.itemsFromPlan(t182BareExampleThenReal), null)
+    || eq('fenced example before the real checklist -> the 3 items', fns.itemsFromPlan(t182ExampleThenReal), T182_CANON)
+    || eq('tilde, nested and inline fences -> the 3 items', fns.itemsFromPlan(t182NestedFences), T182_CANON)
   const error2 = eq('real checklist then a stale copy with an extra ac:4 line -> null', fns.itemsFromPlan(t182RealThenStale), null)
   const error3 = eq('same checklist written twice -> the 3 items', fns.itemsFromPlan(t182Twice), T182_CANON)
   const error4 = eq('a single checklist -> the 3 items', fns.itemsFromPlan(t182Once), T182_CANON)
@@ -6856,7 +6861,7 @@ await testCase('T182t itemsFromPlan: two different id\'d checklists in a plan gi
   const r = await run({
     mode: 'semi',
     entryStage: 'dev',
-    planText: t182ExampleThenReal,
+    planText: t182BareExampleThenReal,
     simulate: { morgan: [{ verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: '0' }, { id: 2, proven: true, proof: 'x' }, { id: 3, proven: true, proof: 'failed=0' }] }] },
   })
   const error6 = eq('status', r.status, 'ready')
