@@ -409,6 +409,8 @@ then `claude plugin install lgtmgate@zigzag-plugins`.
 - `bash scripts/consumer-defects.sh` counts them per release (read-only, REST only): one line per window between two tags with the issues created, still open and the date of the last one, then `[consumer-defects] total=<n> open=<k> last=<date>`; exit 2 when the listing cannot be read.
 - Release criterion: zero new `found-by:consumer` issue created during the freeze window, that is, once the candidate is tagged (`v<x.y.z>-rc.<n>`), the `unreleased` window of the script has `created=0` when the candidate is promoted. A new one reopens the freeze after its fix.
 
+- Any real end-to-end trial that needs artificial issues or data runs on the `lgtmgate-canary` repository, never on the plugin repository.
+
 ### Canary re-initialised from scratch before every release candidate
 
 - Before every release candidate, the canary repository is re-initialised from scratch (Scenario B below): a fresh clone at the scenario B folder, no copy of the previous config, `/lgtmgate:init` run in it (commands: `docs/canary-kit.md`).
