@@ -84,7 +84,7 @@ function fetchBodies(issue, repository) {
   return bodies
 }
 
-const versionOf = (body, issue) => versionOfFirstLine(body.split('\n')[0].replace('\r', ''), `<!-- pipeline-frozen-list:issue-${issue} v=`)
+const versionOf = (body, issue) => versionOfFirstLine(body.split('\n')[0].split('\r').join(''),`<!-- pipeline-frozen-list:issue-${issue} v=`)
 
 const digestOf = (text) => crypto.createHash('sha256').update(text.split('\r').join('').trimEnd(), 'utf8').digest('hex')
 
