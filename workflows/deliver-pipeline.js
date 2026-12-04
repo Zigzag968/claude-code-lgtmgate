@@ -3343,8 +3343,10 @@ async function readFrozenList(label) {
   const first = await readOnce(0)
   return first.unread ? readOnce(1) : first
 }
-function frozenListUnreadReason() {
-  return `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`
+function frozenListUnread() {
+  return {
+    reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
+  }
 }
 // Plan gate of the contract (#631): clears the pins, then -> the issues (a plan with no proof-command line has none).
 async function checkProofLines(items, returnedPlan) {
@@ -3958,7 +3960,7 @@ if (after('plan', entryStage)) {
   // unchanged off-path.
   // #753: the list a previous plan published (null: none). An unreadable one stops the run before Sam (#798).
   const frozenRead = await readFrozenList('frozen-list')
-  if (frozenRead.unread) return finish(STATUS['plan-died'], { reason: frozenListUnreadReason(), issue, planPath, trace })
+  if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(), issue, planPath, trace })
   const frozenPrevious = frozenRead.list
   let sam = null
   let planPass = 0
@@ -4243,7 +4245,7 @@ if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'revi
   // #753: the latest published version of the list wins over whatever planText carries (a relaunch never changes the list).
   // Nothing published (a run that predates the list): planText decides, as before. Unreadable: nothing runs (#798).
   const publishedRead = await readFrozenList('frozen-list-resume')
-  if (publishedRead.unread) throw new Error(frozenListUnreadReason())
+  if (publishedRead.unread) throw new Error(frozenListUnread().reason)
   const publishedList = publishedRead.list
   if (publishedList) {
     if (JSON.stringify(samAcceptanceItems) !== JSON.stringify(publishedList.items.map(({ id, text, humanGate }) => ({ id, text, humanGate })))) {

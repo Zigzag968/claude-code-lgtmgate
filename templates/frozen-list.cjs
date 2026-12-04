@@ -70,9 +70,9 @@ function pickLatest(comments, issue) {
 
 module.exports = { versionOfFirstLine, fencedJson, pickLatest }
 
-// The comment bodies of the issue ({ body } objects), of the current directory's repository unless `repo` is given.
-function fetchBodies(issue, repo) {
-  const route = `repos/${repo || '{owner}/{repo}'}/issues/${issue}/comments`
+// The comment bodies of the issue ({ body } objects), of the current directory's repository unless `repository` is given.
+function fetchBodies(issue, repository) {
+  const route = `repos/${repository || '{owner}/{repo}'}/issues/${issue}/comments`
   const raw = execFileSync('gh', ['api', route, '--paginate', '--jq', '.[] | (.body // "") | @json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
   const bodies = []
   for (const row of raw.split('\n')) {
@@ -101,7 +101,7 @@ function loadEngine() {
 }
 
 // The comment body of one version, from the files Sam wrote and the latest version published below it.
-function renderVersion(issue, version, branch, repo) {
+function renderVersion(issue, version, branch, repository) {
   const engine = loadEngine()
   const base = path.join('.pipeline', 'plans', `issue-${issue}`)
   const data = JSON.parse(fs.readFileSync(`${base}-items.json`, 'utf8'))
@@ -109,7 +109,7 @@ function renderVersion(issue, version, branch, repo) {
   const entries = data.acceptanceItems
   if (!Array.isArray(entries) || entries.length === 0) throw new Error('items')
   const items = engine.bindCommands(engine.withContract(engine.numberItems(entries), entries), entries, plan)
-  const below = fetchBodies(issue, repo).filter((comment) => {
+  const below = fetchBodies(issue, repository).filter((comment) => {
     const published = versionOf(comment.body, issue)
     return published !== null && published < Number(version)
   })
@@ -146,16 +146,16 @@ function main([command, ...parameters]) {
   const version = String(parameters[1] ?? '')
   if (!isDigits(version)) throw new Error('version')
   if (command === 'render') {
-    const [, , out, branch, repo] = parameters
+    const [, , out, branch, repository] = parameters
     if (!out || !branch) throw new Error('usage')
-    const body = renderVersion(issue, version, branch, repo)
+    const body = renderVersion(issue, version, branch, repository)
     fs.mkdirSync(path.dirname(out), { recursive: true })
     fs.writeFileSync(out, body)
     return
   }
   if (command === 'verify') {
-    const [, , digest, repo] = parameters
-    const found = fetchBodies(issue, repo).find((comment) => versionOf(comment.body, issue) === Number(version))
+    const [, , digest, repository] = parameters
+    const found = fetchBodies(issue, repository).find((comment) => versionOf(comment.body, issue) === Number(version))
     console.log(found && digestOf(found.body) === digest ? 'ok' : 'mismatch')
     return
   }
