@@ -1,0 +1,99 @@
+{
+  "name": "779-frozen-list-digest-mismatch",
+  "note": "Issue 779. First attempt: the real answer recorded for issue 756 (the probe agent altered the long command, probe-run refused it, exit -1). Second attempt: the published comment does not read back with the digest of the rendered list (failed/readback-mismatch). The base engine traced frozen-list-unpublished and went on fail-open; the run now ends plan-died naming the unpublished list.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 779,
+    "brief": "the acceptance list is frozen and versioned",
+    "worktreePath": "/wt/root/issue-779",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-779-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-779-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=ca28a0c8e33350aae7b3448677395a5be583f82d2bccb89f5905a29f2b28cc83 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=ca28a0c8e33350aae7b3448677395a5be583f82d2bccb89f5905a29f2b28cc83 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-779-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-779-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=03ba05d3d331bedd59dba862f1731384e415247c2e227a3f69744f526a87633a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=03ba05d3d331bedd59dba862f1731384e415247c2e227a3f69744f526a87633a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "diagnose-issue-779": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-779-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the label is formatted per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the renderer rejects an unknown locale with a named error",
+          "humanGate": false,
+          "command": "node reject.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "a person judges the wording",
+          "humanGate": true
+        }
+      ]
+    },
+    "plan-check-779-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-779-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=5a4b0161e37ba2434ea26ca7540b95c162f4dae030e1a61b7c72c1b45ded0bab json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=b624bb160a777e34091b10e78a92ddbf4f8c71943da55cd32e854ada415e291a"
+    },
+    "probe-779-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=-1 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=52c8126ba1c4e6a861c4b53f99939e839d904cf8d7fad2c334548e1d381dc773 json={\"error\":\"bad-json\"}",
+      "verify": "VERIFY ok linesha=ae565922b12ca7c6645a944080483a44d3f12ef24f7a80796f2c6d17e7d1d53c"
+    },
+    "probe-779-pr-write-frozen-list-v1-r1": {
+      "line": "PROBE name=pr-write exit=0 sha=635a7aae94cd9b2a56a9f8af5801b6f4770d0270b5e124a3547b71b1b2bd19a0 cmd=3ac694e900eb35b6bedeefacb3bb87c60ea8c0c20c55a31c25552310e365c5eb json={\"op\":\"frozen-list\",\"result\":\"failed\",\"reason\":\"readback-mismatch\",\"bytes\":null}",
+      "verify": "VERIFY ok linesha=264f7e84cdc35519954b10a978ac92e521ae28779752a31a4c1055bb94e738a3"
+    },
+    "probe-779-pr-write-run-state-plan-died-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=6602423f0a0b9a2a1a86a91ad679662927573d76ff34e45c929e1b388707aaf7 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok linesha=7f4409b849f6afd622c470026f083f7cc9216a4c16bcf3244b5b1a81c323df73"
+    }
+  },
+  "expect": {
+    "status": "plan-died",
+    "reason": "frozen-list-unpublished: version 1 of the acceptance list of issue #779 could not be published and read back (readback-mismatch); nothing was dispatched; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unpublished)",
+    "callLabelsAbsent": [
+      "nick-"
+    ],
+    "logsInclude": [
+      "probe failed (cmd-mismatch)",
+      "pr-write frozen-list (frozen-list-v1, round 1): failed — readback-mismatch"
+    ]
+  }
+}
