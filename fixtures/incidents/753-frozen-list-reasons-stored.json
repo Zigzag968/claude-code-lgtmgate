@@ -88,8 +88,8 @@
       "verify": "VERIFY ok linesha=fe8e11e38f3cc2c95a4842d8ee52651861fff18753a63aca93056f30f86ab3bf"
     },
     "probe-753-pr-write-frozen-list-v2-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=1c51569c78726dc48d1f3db9bc478fd0c0a6b292edeef7bced3e666c4a258404 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok linesha=d7f397af6546206c30f63d637adbe95af9ed51afd0aabb5bba7f01bc2bc6462c"
+      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=78544c76306723ddb1c773212cfbd2e254b136ccb3e3a5b838f7321be73a28ca json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=5e4c96afe298e4ca125156695f2b8207db425c54e9f99643825c2f66b7ca2049"
     }
   },
   "expect": {
@@ -100,12 +100,12 @@
     "promptIncludes": {
       "label": "probe-753-pr-write-frozen-list-v2-r0",
       "includes": [
-        "<!-- pipeline-frozen-list:issue-753 v=2 -->",
-        "PCEtLSBwaXBlbGluZS1mcm96ZW4tbGlzdDppc3N1ZS03NTMgdj0yIC0tPgpBZ2VudCBub3RlIChub3QgZGVjaWRlZCBieSB0aGUgb3duZXIpOiB2ZXJzaW9uIDIgb2YgdGhlIGZyb3plbiBhY2NlcHRhbmNlIGxpc3Qgb2YgaXNzdWUgIzc1MywgcHVibGlzaGVkIGJ5IHRoZSBlbmdpbmUgYXQgcGxhbiBhcHByb3ZhbDsgaXQgY2hhbmdlcyBvbmx5IHRocm91Z2ggYSBuZXcgcGxhbi4KCmBgYGpzb24KewoidmVyc2lvbiI6MiwKImV4cGVjdGVkQnJhbmNoTmFtZSI6ImZlYXR1cmVzL2lzc3VlLTc1MyIsCiJpdGVtcyI6Wwp7ImlkIjoxLCJ0ZXh0IjoidGhlIGxhYmVsIGlzIGZvcm1hdHRlZCBwZXIgbG9jYWxlIiwiaHVtYW5HYXRlIjpmYWxzZSwiZXhwZWN0ZWRFeGl0IjowLCJ0eXBlIjoiY2hhbmdlIn0sCnsiaWQiOjIsInRleHQiOiJ0aGUgZGVmYXVsdCBsb2NhbGUgaXMgdW5jaGFuZ2VkIiwiaHVtYW5HYXRlIjpmYWxzZSwiZXhwZWN0ZWRFeGl0IjowLCJ0eXBlIjoibm9uLXJlZ3Jlc3Npb24ifQpdLAoicmVhc29ucyI6W3siaWQiOjIsInJlYXNvbiI6InRoZSB1bmtub3duLWxvY2FsZSBjaGVjayBtb3ZlZCBpbnRvIHRoZSB1bml0IHRlc3Qgb2YgdGhlIHJlbmRlcmVyIiwidG8iOjJ9LHsiaWQiOjMsInJlYXNvbiI6InRoZSB3b3JkaW5nIGdhdGUgaXMgcmVwbGFjZWQgYnkgYSBjb21tYW5kIGJveCJ9XSwKImRpZmYiOnsia2VwdCI6W3siZnJvbSI6MSwidG8iOjF9XSwiY2hhbmdlZCI6W3siZnJvbSI6MiwicmVhc29uIjoidGhlIHVua25vd24tbG9jYWxlIGNoZWNrIG1vdmVkIGludG8gdGhlIHVuaXQgdGVzdCBvZiB0aGUgcmVuZGVyZXIiLCJ0byI6Mn0seyJmcm9tIjozLCJyZWFzb24iOiJ0aGUgd29yZGluZyBnYXRlIGlzIHJlcGxhY2VkIGJ5IGEgY29tbWFuZCBib3gifV0sImFkZGVkIjpbMl19Cn0KYGBgCg=="
+        "pr-write.sh",
+        "58db74624a80acd14d57b7c49e26c96a91297547f1684a4ae4ccf26dd0cdc2ca"
       ]
     },
     "logsInclude": [
-      "pr-write issue-comment (frozen-list-v2, round 0): written"
+      "pr-write frozen-list (frozen-list-v2, round 0): written"
     ],
     "trace": [
       "branch-prefix-fallback-default",

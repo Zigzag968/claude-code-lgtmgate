@@ -20,8 +20,7 @@
 //     },
 //     "expect": {
 //       "status": "ready",                 // required, unless "throws" is set
-//       "throws": "config",                // optional: the run must THROW an error whose message contains this
-//                                          // (arg-validation refusals; zero agent() call allowed) — replaces status
+//       "throws": "config",                // optional: the run must THROW an error containing this, replaces status (zero agent() call unless callLabelsAbsent is set)
 //       "reason": "nick-no-op",            // optional, exact match
 //       "trace": ["Provision", "Diagnose"],// optional, PREFIX match on result.trace
 //       "traceExact": true,                // optional (needs "trace" as an array): result.trace must have exactly
@@ -62,8 +61,7 @@
 // Usage:
 //   node scripts/run-offline.cjs <fixture.json> [--fp workflows/deliver-pipeline.js]
 //   node scripts/run-offline.cjs --all <dir> [--fp ...]      # every *.json under <dir>, recursive
-//   node scripts/run-offline.cjs <fixture.json> --report-unused   # also list fixture entries the run never consumed
-//     (report only: an unused entry never changes pass/fail, the trailer or the exit code)
+//   node scripts/run-offline.cjs <fixture.json> --report-unused   # lists unconsumed entries; report only, no effect on pass/fail
 // Last stdout line (always): `[offline] status=<ok|fail|harness-error> passed=<n> failed=<n>`
 // Exit 0 when the run(s) completed; OFFLINE_STRICT=1 (CI) turns failed>0 into exit 1.
 
@@ -539,7 +537,9 @@ async function runSingle(fixture, fpSourceStripped) {
     const problems = expectKeyProblems(fixture.expect)
     if (!error) problems.push(`throws: expected an error containing "${expThrows}", but the run did not throw`)
     else if (!String(error.message).includes(expThrows)) problems.push(`throws: expected message containing "${expThrows}", got "${error.message}"`)
-    if (calls.length) problems.push(`throws: ${calls.length} agent() call(s) happened before the refusal (${calls.map((c) => c.label || c).join(', ')})`)
+    const { callLabelsAbsent: after } = fixture.expect // set: a refusal after reads, calls allowed outside these prefixes, each answered
+    if (after !== undefined) problems.push(...check({ expect: { status: 'threw', callLabelsAbsent: after } }, { status: 'threw' }, logs, calls), ...missing.map((m) => `unanswered call (engine swallowed the error): ${m}`))
+    else if (calls.length) problems.push(`throws: ${calls.length} agent() call(s) happened before the refusal (${calls.map((c) => c.label || c).join(', ')})`)
     return { fixture, result: { status: 'threw' }, logs, calls, problems, unused: findUnused(fixture, calls, cursors) }
   }
   if (r.error) throw r.error

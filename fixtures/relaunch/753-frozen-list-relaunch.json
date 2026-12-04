@@ -83,14 +83,14 @@
           "verify": "VERIFY ok linesha=fb388fca2b777da59ab28cefd10033e2c878c0afe00183e7c2099f00addc35b1"
         },
         "probe-753-pr-write-frozen-list-v1-r0": {
-          "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=1447f41e77e834f1f2e551c3e95047ed2a9e10773409dd61169e416de2c4e715 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-          "verify": "VERIFY ok linesha=c26463e0a239f40fd9aa89bf8460f5b43afa63a59157a4450165b085b1199e03"
+          "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=d7cbbbe8b0576d352c481b86706e21dc2c3e57ae90d99e6d53fd8c258578d70d json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+          "verify": "VERIFY ok linesha=d4e0f78ab3f750c770b4842e474599b9a62eb70cbf3ce1d42f18663932ecce79"
         }
       },
       "expect": {
         "status": "plan-ready",
         "logsInclude": [
-          "pr-write issue-comment (frozen-list-v1, round 0): written"
+          "pr-write frozen-list (frozen-list-v1, round 0): written"
         ],
         "trace": [
           "branch-prefix-fallback-default",

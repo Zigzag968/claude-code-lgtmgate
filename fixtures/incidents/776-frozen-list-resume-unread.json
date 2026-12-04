@@ -1,0 +1,43 @@
+{
+  "name": "776-frozen-list-resume-unread",
+  "note": "Issue 776. A resume at entryStage dev whose published list cannot be read (twice FROZEN-LIST-ERROR): the base engine took the boxes of planText and dispatched; the run now throws and says nothing ran, with no developer or reviewer call.",
+  "args": {
+    "pluginRoot": "_",
+    "issue": 776,
+    "brief": "_",
+    "worktreePath": "/wt/root/issue-776",
+    "mode": "semi",
+    "entryStage": "dev",
+    "planText": "## Acceptance checklist\n- [ ] <!-- ac:1 --> `ls -l report.txt` shows a file\n",
+    "config": {}
+  },
+  "calls": {
+    "probe-776-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=dc3e556a33de82f91e3d3c086e61b607988b397e0c834aee0aa7848c6b3354d4 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=dc3e556a33de82f91e3d3c086e61b607988b397e0c834aee0aa7848c6b3354d4 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-776-lines-config-project-recheck-r0": {
+      "line": "PROBE name=lines exit=0 sha=209bf7c018a5733f7991a3cb09f07e5d2bce2233977d4a3c96a19850595b5430 cmd=bdf2207519b4c528bbbdb6a0f0229dacee6b65fe74fe82671610c5929a99d12c json={\"lines\":[]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=209bf7c018a5733f7991a3cb09f07e5d2bce2233977d4a3c96a19850595b5430 cmd=bdf2207519b4c528bbbdb6a0f0229dacee6b65fe74fe82671610c5929a99d12c json={\"lines\":[]}"
+    },
+    "probe-776-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=df70c44d40d7d0dfa302aadd6fc5a8b3ef14fa8ca16cf9856f73932abae06a33 cmd=35b0b924071b189e73d2026235405a2125b6d673ba52d14218f19870e4239723 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=df70c44d40d7d0dfa302aadd6fc5a8b3ef14fa8ca16cf9856f73932abae06a33 cmd=35b0b924071b189e73d2026235405a2125b6d673ba52d14218f19870e4239723 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-776-lines-frozen-list-resume-r0": {
+      "line": "PROBE name=lines exit=0 sha=8c435809ef2c2468b48a4001887a83640ab99b7a2dc9d6d55dabb2eb96bc093b cmd=8dee013f44ebb32ce984f37ec93d66e433af236a4bea8cb024303e2f3539cde4 json={\"lines\":[\"FROZEN-LIST-ERROR\"]}",
+      "verify": "VERIFY ok linesha=9bd52dd9b7b91b3d28a265577764b1b9b95de564f0b3d408838e80794d564f68"
+    },
+    "probe-776-lines-frozen-list-resume-r1": {
+      "line": "PROBE name=lines exit=0 sha=8c435809ef2c2468b48a4001887a83640ab99b7a2dc9d6d55dabb2eb96bc093b cmd=8dee013f44ebb32ce984f37ec93d66e433af236a4bea8cb024303e2f3539cde4 json={\"lines\":[\"FROZEN-LIST-ERROR\"]}",
+      "verify": "VERIFY ok linesha=9bd52dd9b7b91b3d28a265577764b1b9b95de564f0b3d408838e80794d564f68"
+    }
+  },
+  "expect": {
+    "throws": "nothing ran",
+    "callLabelsAbsent": [
+      "nick-",
+      "morgan-"
+    ]
+  }
+}

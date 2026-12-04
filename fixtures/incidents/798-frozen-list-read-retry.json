@@ -1,0 +1,115 @@
+{
+  "name": "798-frozen-list-read-retry",
+  "note": "Issue 798. The first read of the published list fails (FROZEN-LIST-ERROR), the second one answers: Sam is told the published list and, the new plan being identical, nothing is published. The base engine read once and went on without the list.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 798,
+    "brief": "the acceptance list is frozen and versioned",
+    "worktreePath": "/wt/root/issue-798",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-798-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-798-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=5620530aa93d45ee0e749163355cf5c1e3a7bedb4a46eb56b6dc5b8427abea40 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=5620530aa93d45ee0e749163355cf5c1e3a7bedb4a46eb56b6dc5b8427abea40 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-798-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-798-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f8b024dd5c841ddfd6b660a685a4d66f2ee500fa3c595d1b7d217c6ab94ef0ee json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f8b024dd5c841ddfd6b660a685a4d66f2ee500fa3c595d1b7d217c6ab94ef0ee json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-798-pr-write-run-state-plan-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=61c0a592da64b7142ba9115b0030317858cf69472b716a2bd9e4e28e95f4dd33 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=61c0a592da64b7142ba9115b0030317858cf69472b716a2bd9e4e28e95f4dd33 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-798-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=8b9a0fae55f015128cdac7f8a5b0ac7187dc39261b1245756ded468ef2cd67ab json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=8b9a0fae55f015128cdac7f8a5b0ac7187dc39261b1245756ded468ef2cd67ab json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "diagnose-issue-798": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-798-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the label is formatted per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the renderer rejects an unknown locale with a named error",
+          "humanGate": false,
+          "command": "node reject.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "a person judges the wording",
+          "humanGate": true
+        }
+      ]
+    },
+    "plan-check-798-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-798-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=8c435809ef2c2468b48a4001887a83640ab99b7a2dc9d6d55dabb2eb96bc093b cmd=5e8355136c1cbd191b3cb23f57e6c75dda8505668e68715af58ae597421c26a1 json={\"lines\":[\"FROZEN-LIST-ERROR\"]}",
+      "verify": "VERIFY ok linesha=9dab57b8a5b086d0f958e0f59ce4965cccac1810002c25b98cd468297c1f38bb"
+    },
+    "probe-798-lines-frozen-list-r1": {
+      "line": "PROBE name=lines exit=0 sha=c0ee1dfb740cc2a243ab48a62df35f2bf1776ad0d6bfe6f8b71701133b39b19a cmd=5e8355136c1cbd191b3cb23f57e6c75dda8505668e68715af58ae597421c26a1 json={\"lines\":[\"{\\\"version\\\":1,\\\"expectedBranchName\\\":\\\"features/issue-798\\\",\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale with a named error\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
+      "verify": "VERIFY ok linesha=bd0f078883d2bb46abe7552570494ef8f5206050da76c005ac534e300c724dd6"
+    }
+  },
+  "expect": {
+    "status": "plan-ready",
+    "callLabelsAbsent": [
+      "probe-798-pr-write-frozen-list"
+    ],
+    "callLabels": [
+      "probe-798-lines-plugin-version-r0",
+      "probe-798-provision-provision-r0",
+      "probe-798-provision-freshness-provision-freshness-r0",
+      "probe-798-pr-write-run-state-plan-r0",
+      "diagnose-issue-798",
+      "probe-798-lines-frozen-list-r0",
+      "probe-798-lines-frozen-list-r1",
+      "scout-issue-798-1",
+      "plan-check-798-1",
+      "probe-798-lines-plan-digest-r0",
+      "probe-798-pr-write-run-state-plan-ready-r0"
+    ],
+    "promptIncludes": {
+      "label": "scout-issue-798-1",
+      "includes": [
+        "PUBLISHED ACCEPTANCE LIST (version 1, frozen",
+        "- ac:2 the renderer rejects an unknown locale with a named error",
+        ".pipeline/plans/issue-798-items.json"
+      ]
+    }
+  }
+}

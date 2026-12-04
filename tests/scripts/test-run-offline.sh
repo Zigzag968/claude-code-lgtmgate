@@ -327,6 +327,26 @@ out=$(fnrun "$TMP/fn-calls-next.json"); o2=$(fnrun "$TMP/fn-two-expects.json"); 
 sed 's/if (isCandidate(s)) return s/return null/' workflows/deliver-pipeline.js > "$TMP/mutant.js"
 if out=$(fnrun "$FN" --fp "$TMP/mutant.js"); then bad "function-level: mutated engine exited 0 under OFFLINE_STRICT"; else case "$out" in *"case 0:"*"failed=1"*) ok "function-level: a mutated engine makes the demo fixture red (exit 1)";; *) bad "function-level: mutant output: $out";; esac; fi
 
+# A refusal after reads (#798): `throws` with `callLabelsAbsent` allows calls outside the listed prefixes, each one answered;
+# without it a throwing run that called anything still fails.
+printf "try { await agent('p', { label: 'read-1' }) } catch (e) {}\nthrow new Error('boom: nothing ran')\n" > "$TMP/reads-then-throws.js"
+cat > "$TMP/mkthrows.cjs" <<'JS'
+const fs = require('fs'); const [, , tmp] = process.argv
+const w = (n, calls, extra) => fs.writeFileSync(`${tmp}/${n}`, JSON.stringify({ name: n, args: {}, calls, expect: { throws: 'nothing ran', ...extra } }))
+w('after-reads.json', { 'read-1': 'x' }, { callLabelsAbsent: ['nick-'] })
+w('after-reads-default.json', { 'read-1': 'x' }, {})
+w('after-reads-hit.json', { 'read-1': 'x' }, { callLabelsAbsent: ['read-'] })
+w('after-reads-unanswered.json', {}, { callLabelsAbsent: ['nick-'] })
+w('after-reads-empty.json', { 'read-1': 'x' }, { callLabelsAbsent: [] })
+JS
+node "$TMP/mkthrows.cjs" "$TMP"
+thr() { OFFLINE_STRICT=1 node scripts/run-offline.cjs "$TMP/$1" --fp "$TMP/reads-then-throws.js" 2>&1; }
+out=$(thr after-reads.json); case "$out" in *"status=ok passed=1 failed=0"*) ok "throws + callLabelsAbsent: a refusal after an answered read passes";; *) bad "refusal after reads: $out";; esac
+out=$(thr after-reads-default.json); case "$out" in *"throws: 1 agent() call(s) happened before the refusal"*) ok "throws alone still refuses any call";; *) bad "throws default: $out";; esac
+out=$(thr after-reads-hit.json); case "$out" in *'callLabelsAbsent: call "read-1" starts with "read-"'*) ok "throws + callLabelsAbsent: a listed prefix fails";; *) bad "throws prefix hit: $out";; esac
+out=$(thr after-reads-unanswered.json); case "$out" in *"unanswered call"*'read-1'*) ok "throws + callLabelsAbsent: an unanswered call fails";; *) bad "throws unanswered: $out";; esac
+out=$(thr after-reads-empty.json); case "$out" in *"callLabelsAbsent: must be a non-empty array"*) ok "throws + an empty callLabelsAbsent is refused";; *) bad "throws empty list: $out";; esac
+
 rm -rf "$TMP"
 RESULT=ok; [ "$FAIL" -gt 0 ] && RESULT=fail
 echo "[test-run-offline] status=$RESULT passed=$PASS failed=$FAIL"

@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.51', cutFrom: '6a91f31' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.52', cutFrom: 'ffac930' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1082,13 +1082,32 @@ function verdictProblem(v, schema) {
 // valid id, or ids that are not exactly 1..N in order (ids are positions), give null, never a partial list that would
 // drop an item from the block Nick pastes. null as well when no line carries an id (a plan written before #182): the
 // resumed run then keeps no items and its prompts stay byte-identical.
+// A line inside a code fence is a quote, never a box (#795), and ends the current run like any other line. A fence opens
+// with three or more backticks or tildes (a backtick one holds no other backtick on its line) and closes with the same
+// character, at least as many, nothing else on the line.
 function itemsFromPlan(plan) {
+  const fenceLength = (t) => {
+    if (t[0] !== '`' && t[0] !== '~') return 0
+    let n = 1
+    while (t[n] === t[0]) n += 1
+    return n >= 3 ? n : 0
+  }
+  let fence = null
+  const quoted = (t) => {
+    const n = fenceLength(t)
+    if (fence) {
+      if (n >= fence.length && t[0] === fence.char && t.slice(n).trim() === '') fence = null
+      return true
+    }
+    if (n > 0 && (t[0] === '~' || !t.slice(n).includes('`'))) { fence = { char: t[0], length: n }; return true }
+    return false
+  }
   const isBox = (t) => t.startsWith('- [ ]') || t.startsWith('- [x]') || t.startsWith('- [X]')
   const hasId = (t) => leadingId(t.slice(5).trim()) !== null
   const runs = [[]]
   for (const l of String(plan ?? '').split('\n')) {
     const t = l.trimStart()
-    if (isBox(t)) runs[runs.length - 1].push(t)
+    if (!quoted(t) && isBox(t)) runs[runs.length - 1].push(t)
     else if (runs[runs.length - 1].length > 0) runs.push([])
   }
   const checklists = runs.filter((run) => run.some(hasId))
@@ -3310,14 +3329,24 @@ async function readPlanArtifact() {
   return lines.length >= 2 && isHex64(lines[0]) && isHex64(lines[1]) ? { digest: lines[0], linesDigest: lines[1] } : null
 }
 // #753: the latest published version of the frozen list -> { list, unread }; { list: null, unread: false } under simulate,
-// dryRun and probeOnly (no filesystem or GitHub there). A failed read is fail-open (unread: true, trace frozen-list-unread).
+// dryRun and probeOnly (no filesystem or GitHub there). An unreadable answer is tried once more (#798); each failed attempt
+// is traced frozen-list-unread, and unread: true after the second one stops the run at the caller.
 async function readFrozenList(label) {
   if (simulate || dryRun || probeOnly) return { list: null, unread: false }
-  const r = await probe('lines', frozenListReadCommand(issue), { label, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
-  const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
-  const read = lines === null ? { list: null, unread: true } : latestFrozenList(lines)
-  if (read.unread) trace.push('frozen-list-unread')
-  return read
+  const readOnce = async (round) => {
+    const r = await probe('lines', frozenListReadCommand(issue), { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+    const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+    const read = lines === null ? { list: null, unread: true } : latestFrozenList(lines)
+    if (read.unread) trace.push('frozen-list-unread')
+    return read
+  }
+  const first = await readOnce(0)
+  return first.unread ? readOnce(1) : first
+}
+function frozenListUnread() {
+  return {
+    reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
+  }
 }
 // Plan gate of the contract (#631): clears the pins, then -> the issues (a plan with no proof-command line has none).
 async function checkProofLines(items, returnedPlan) {
@@ -3870,6 +3899,7 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
     `${ISSUE_BODY_FIRST}\n${RUN_STATE_LINES}\n` +
     `Write the full plan (including the acceptance checklist) as a Markdown ARTIFACT at "${planPath}" inside the worktree (create the .pipeline/plans/ directory if needed). ` +
     `This artifact is the canonical hand-off Nick and Morgan will consume — make it self-contained. ` +
+    `Also write ".pipeline/plans/issue-${issue}-items.json" = {"acceptanceItems": <the array you return>, "listChangeReasons": <the array you return, or []>}; the engine publishes the acceptance list from this file and refuses one that differs. ` +
     `REWRITE IN PLACE — accretion is the defect. On an amendment / re-plan round, OVERWRITE "${planPath}" with the CURRENT plan only: NO before/after or delta tables, NO "AMENDMENT N" headers, NO superseded sections kept "for traceability", NO revision archaeology. ` +
     `The durable history lives in the issue/PR thread and in git commits, never inside the plan (the artifact itself is gitignored build output). ` +
     `An amended plan is about the size of a fresh plan for the current scope — usually SMALLER than the previous revision, never monotonically larger. ` +
@@ -3928,8 +3958,10 @@ if (after('plan', entryStage)) {
   // byte-identical to the state before this mechanism existed — `planPass` is monotonic across outer iterations and equals
   // `planAttempt` whenever the stage never amends, so labels/fixture indices (1, 2, …) are
   // unchanged off-path.
-  // #753: the list a previous plan published (null: none, or unreadable: fail-open, #755 closes it at merge).
-  const frozenPrevious = (await readFrozenList('frozen-list')).list
+  // #753: the list a previous plan published (null: none). An unreadable one stops the run before Sam (#798).
+  const frozenRead = await readFrozenList('frozen-list')
+  if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(), issue, planPath, trace })
+  const frozenPrevious = frozenRead.list
   let sam = null
   let planPass = 0
   let auditRound = 0
@@ -4148,7 +4180,8 @@ if (after('plan', entryStage)) {
   }
 
   // #753: the plan is approved here (every gate above passed): publish the list as the next version when it differs from the
-  // latest one. Only this plan-stage exit writes it (never an amendment, a resume or the dev stage). Fail-open on a write failure.
+  // latest one. Only this plan-stage exit writes it (never an amendment, a resume or the dev stage). #798: the command carries no
+  // list body: pr-write.sh renders it from Sam's files, compares it to `--digest`, posts and reads back; two failures stop the run.
   if (samAcceptanceItems && !simulate && !dryRun && !probeOnly) {
     const version = frozenPrevious ? frozenPrevious.version + 1 : 1
     // #755: the list also records the branch a forced-branch PR is linked by; a list published without it is republished with it
@@ -4156,10 +4189,15 @@ if (after('plan', entryStage)) {
     if (!unchanged) {
       const diff = diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons)
       const body = renderFrozenList({ issue, version, items: samAcceptanceItems, reasons: sam.listChangeReasons, diff, expectedBranchName })
-      const written = await prWrite('issue-comment', `frozen-list-v${version}`, 0, ['--number', issue, '--marker', frozenListMarker(issue, version), '--body-b64', base64Utf8(body)])
+      const publish = ['--number', issue, '--version', version, '--digest', sha256Hex(body.trimEnd()), '--branch', expectedBranchName]
+      let written = null
+      for (let attempt = 0; attempt < 2 && (!written || written.result === 'failed'); attempt++) {
+        written = await prWrite('frozen-list', `frozen-list-v${version}`, attempt, publish)
+      }
       if (!written || written.result === 'failed') {
         trace.push('frozen-list-unpublished')
-        log(`Frozen list: version ${version} could not be published (${written ? written.reason : prWriteFailure}) — fail-open`)
+        const cause = written ? written.reason : prWriteFailure
+        return finish(STATUS['plan-died'], { reason: `frozen-list-unpublished: version ${version} of the acceptance list of issue #${issue} could not be published and read back (${cause}); nothing was dispatched; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unpublished)`, issue, planPath, trace })
       }
     }
   }
@@ -4205,8 +4243,10 @@ if (samPlan === null && (after('dev', entryStage) || after('review', entryStage)
 if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'review')) {
   samAcceptanceItems = itemsFromPlan(planText)
   // #753: the latest published version of the list wins over whatever planText carries (a relaunch never changes the list).
-  // Nothing published (a run that predates the list) or unreadable: planText decides, as before.
-  const publishedList = (await readFrozenList('frozen-list-resume')).list
+  // Nothing published (a run that predates the list): planText decides, as before. Unreadable: nothing runs (#798).
+  const publishedRead = await readFrozenList('frozen-list-resume')
+  if (publishedRead.unread) throw new Error(frozenListUnread().reason)
+  const publishedList = publishedRead.list
   if (publishedList) {
     if (JSON.stringify(samAcceptanceItems) !== JSON.stringify(publishedList.items.map(({ id, text, humanGate }) => ({ id, text, humanGate })))) {
       log(`Resume at entryStage='${entryStage}': the published list (version ${publishedList.version}) wins over the boxes of planText.`)
