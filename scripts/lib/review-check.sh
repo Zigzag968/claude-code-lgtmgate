@@ -15,10 +15,13 @@
 #     rc 0 always; a non-zero rc means the comments could not be parsed
 #   review_verdict_state <pr>   comments JSON on stdin (same input); the VERDICT of the LATEST sha-bearing marker comment (#755, P-10)
 #     stdout `none`                           no comment carries the sha-bearing marker for this PR
-#     stdout `<verdict> <sha> <created_at>`   verdict = lgtm | changes | regression | unknown, read from the first non-blank line after
-#                                             the marker (lowercased, `*` and backticks removed): `regression_detected` -> regression;
-#                                             `changes requested` or `required_changes` -> changes; `lgtm` first (after leading
-#                                             non-alphanumerics) or `ready to merge` as the start of the line only -> lgtm; anything else unknown. Ticks never enter.
+#     stdout `<verdict> <sha> <created_at>`   verdict = lgtm | changes | regression | unknown, read from the verdict line: the first
+#                                             non-blank line after the marker and any leading attribution lines
+#                                             (a line starting `Agent note` or `Lead note`, Markdown decoration aside), lowercased,
+#                                             `*` and backticks removed: `regression_detected` -> regression; `changes requested` or
+#                                             `required_changes` -> changes; `lgtm` first (after leading non-alphanumerics) or
+#                                             `ready to merge` as the start of the line only -> lgtm; anything else unknown. A blocking
+#                                             word in a skipped line still counts; `lgtm` never counts there. Ticks never enter.
 #     rc 0 always; a non-zero rc means the comments could not be parsed
 #   review_own_commits_only <reviewed> <head> <base-ref>   (git, run inside the PR checkout; objects already fetched)
 #     rc 0 iff <reviewed> is an ancestor of <head> and every commit on the first-parent line <reviewed>..<head> is
@@ -69,10 +72,18 @@ for c in comments:
         last = (m.group(1).lower(), c.get("created_at") or "", [l for l in lines[1:] if l.strip() != ""])
 if last is None:
     print("none"); sys.exit(0)
-text = (last[2][0] if last[2] else "").lower().replace("*", "").replace("`", "")
-lead = text.lstrip()
-while lead and not lead[0].isalnum():
-    lead = lead[1:]
+rows = [l.lower().replace("*", "").replace("`", "") for l in last[2]]
+leads = []
+for row in rows:
+    while row and not row[0].isalnum():
+        row = row[1:]
+    leads.append(row)
+n = 0
+while n < len(leads) and re.match(r"(agent|lead) note(?![a-z0-9])", leads[n]):
+    n += 1
+# the skipped lines stay in `text`: a blocking word in one of them still blocks
+text = "\n".join(rows[:n + 1])
+lead = leads[n] if n < len(leads) else ""
 if "regression_detected" in text:
     verdict = "regression"
 elif "changes requested" in text or "required_changes" in text:
