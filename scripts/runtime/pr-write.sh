@@ -17,11 +17,14 @@
 #   bash pr-write.sh <op> [--worktree DIR] [--repo OWNER/REPO] <op args>
 #
 # Ops:
-#   issue-comment --number N --marker M --body B|--body-b64 T
+#   issue-comment --number N --marker M --body B
 #       read the issue's comments; one starting with M -> skipped/marker-present; else gh issue comment.
-#       --body-b64 T (#753): the body as ONE base64 token (UTF-8 bytes, decoded with node, as --text-b64), so a long multi-line
-#       body travels on a command line without a newline, quote or backtick for a copier to reflow. Wins over --body; a token that
-#       decodes to nothing leaves the body empty: bad-args.
+#   frozen-list --number N --version K --digest D --branch B
+#       (#798) publish one version of the frozen acceptance list. No list body on the command line: templates/frozen-list.cjs
+#       renders it to .pipeline/frozen-list-N-vK.md (else failed/render-failed); its digest must equal D (64 lowercase hex, the
+#       engine's) else failed/digest-mismatch, nothing written; posted as issue-comment does (version marker, same skip); the
+#       published comment is then read back by digest, after a skipped/marker-present too: failed/readback-mismatch or
+#       failed/read-failed, else the line of the post.
 #   pr-comment --pr N --marker M --body B
 #       same, on the PR.
 #   minimize --id ID
@@ -59,15 +62,15 @@
 #       run-state value). Both always run, results independent (a failed status read never suppresses the local run-state file).
 #       Prints ONE line, op `phase`: the first failed of (status, run-state), else the status line (skipped/written).
 #   comment ops: on a thread of >= 100 comments the marker lookup re-reads ALL comments through REST.
-# pii-guard (#167): issue-comment, pr-comment and body-splice (decision-log|acceptance|tick) pipe their text to pii-guard.sh; a match of a
+# pii-guard (#167): issue-comment, frozen-list, pr-comment and body-splice (decision-log|acceptance|tick) pipe their text to pii-guard.sh; a match of a
 #   pattern of the repository's .pii-patterns file -> failed/pii-refused:<name>, nothing read from or written to GitHub. No file = no effect.
-# reasons on failed: bad-args, read-failed, write-failed, splice-failed, no-markers, unknown-id, human-gate-id, block-mismatch, stale-read, guard-failed-restored, pii-refused:<name>.
+# reasons on failed: bad-args, read-failed, write-failed, splice-failed, no-markers, unknown-id, human-gate-id, block-mismatch, stale-read, guard-failed-restored, render-failed, digest-mismatch, readback-mismatch, pii-refused:<name>.
 # Requires jq, gh and node (body-splice). bash 3.2 compatible. Never uses rm (the stderr file is overwritten each call).
 
 OP="${1:-}"
 [ $# -ge 1 ] && shift
 
-WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; BODY_B64=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; EXPECT_BLOCK=""; IDS=""; KEEP=""; RSTATUS=""
+WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; VERSION=""; DIGEST=""; BRANCH=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; EXPECT_BLOCK=""; IDS=""; KEEP=""; RSTATUS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) WORKTREE="${2:-}" ;;
@@ -76,7 +79,9 @@ while [ $# -gt 0 ]; do
     --number) NUMBER="${2:-}" ;;
     --marker) MARKER="${2:-}" ;;
     --body) BODY="${2:-}" ;;
-    --body-b64) BODY_B64="${2:-}" ;;
+    --version) VERSION="${2:-}" ;;
+    --digest) DIGEST="${2:-}" ;;
+    --branch) BRANCH="${2:-}" ;;
     --id) ID="${2:-}" ;;
     --issue) ISSUE="${2:-}" ;;
     --project-number) PROJECT_NUMBER="${2:-}" ;;
@@ -105,11 +110,6 @@ ERRF=".pipeline/pr-write.err"
 # --text-b64 (#212): the UTF-8 decode of the token replaces --text (a token that decodes to nothing leaves TEXT empty: bad-args).
 if [ -n "$TEXT_B64" ]; then
   TEXT="$(node -e 'process.stdout.write(Buffer.from(process.argv[1], "base64").toString("utf8"))' "$TEXT_B64" 2>/dev/null)" || TEXT=""
-fi
-
-# --body-b64 (#753): the UTF-8 decode of the token replaces --body (a token that decodes to nothing leaves BODY empty: bad-args).
-if [ -n "$BODY_B64" ]; then
-  BODY="$(node -e 'process.stdout.write(Buffer.from(process.argv[1], "base64").toString("utf8"))' "$BODY_B64" 2>/dev/null)" || BODY=""
 fi
 
 emit() {
@@ -155,6 +155,25 @@ comment_op() {
   else
     emit failed write-failed
   fi
+}
+
+# frozen-list (#798): render by script, check against the engine's digest, post once, read back.
+frozen_list_op() {
+  local fl file out
+  fl="$SD/../../templates/frozen-list.cjs"
+  if ! is_num "$NUMBER" || ! is_num "$VERSION" || ! is_hex64 "$DIGEST" || [ -z "$BRANCH" ]; then emit failed bad-args; return; fi
+  file=".pipeline/frozen-list-$NUMBER-v$VERSION.md"
+  node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" ${REPO:+"$REPO"} >/dev/null 2>&1 || { emit failed render-failed; return; }
+  [ "$(node "$fl" digest "$file" 2>/dev/null)" = "$DIGEST" ] || { emit failed digest-mismatch; return; }
+  MARKER="<!-- pipeline-frozen-list:issue-$NUMBER v=$VERSION -->"
+  BODY="$(cat "$file")"
+  out="$(comment_op issue "$NUMBER")"
+  if [ "$(printf '%s' "$out" | jq -r .result 2>/dev/null)" = failed ]; then printf '%s\n' "$out"; return; fi
+  case "$(node "$fl" verify "$NUMBER" "$VERSION" "$DIGEST" ${REPO:+"$REPO"} 2>/dev/null)" in
+    ok) printf '%s\n' "$out" ;;
+    mismatch) emit failed readback-mismatch ;;
+    *) emit failed read-failed ;;
+  esac
 }
 
 minimize_op() {
@@ -283,6 +302,7 @@ main() {
   case "$OP" in
     issue-comment) comment_op issue "$NUMBER" ;;
     pr-comment) comment_op pr "$PR" ;;
+    frozen-list) frozen_list_op ;;
     minimize) minimize_op ;;
     status) status_op ;;
     run-state) run_state_op ;;

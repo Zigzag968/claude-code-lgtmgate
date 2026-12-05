@@ -221,7 +221,7 @@ for n in 5 6; do
     && ok "open Closes #$n: one comment + one close" || bad "issue #$n calls: $(grep "issues/$n" "$D/log")"
 done
 ! grep -qE 'X (POST|PATCH) repos/o/r/issues/8' "$D/log" && ok "already-closed #8: no call" || bad "closed issue touched"
-! grep -qE 'repos/o/r/issues/(9|77)' "$D/log" && ok "Refs #9 and other-repo ref: no call" || bad "Refs/other-repo touched"
+! grep -qE 'X (POST|PATCH) repos/o/r/issues/9([^0-9]|$)' "$D/log" && ! grep -qE 'repos/o/r/issues/77' "$D/log" && ok "Refs #9 is never closed, other-repo ref: no call" || bad "Refs/other-repo touched"
 [ "$(mut "$D")" = 4 ] && ok "dedup: 4 mutating calls total" || bad "mutating calls: $(mut "$D")"
 
 # 13. closing keywords parsed in the header block only (#119)

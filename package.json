@@ -12,6 +12,7 @@
     "shellcheck": "4.1.0"
   },
   "scripts": {
-    "lint": "node scripts/audit.cjs --check"
+    "lint": "node scripts/audit.cjs --check",
+    "postinstall": "node scripts/pin-shellcheck.cjs"
   }
 }
