@@ -34,8 +34,9 @@ to `type:bug` automatically, so you never need to learn that taxonomy just to fi
 - [`gh` (GitHub CLI)](https://cli.github.com/), authenticated (`gh auth login`) — most of the
   plugin's hooks and scripts shell out to it.
 - [`jq`](https://jqlang.github.io/jq/) — required by `hooks/block-merge-unchecked.sh` and
-  `hooks/deny-destructive-git.sh` (PreToolUse gates on every Bash call); both fail closed
-  (exit 2) if `jq` is missing.
+  `hooks/deny-destructive-git.sh` (PreToolUse gates on every Bash call); if `jq` is missing, the
+  merge hook fails closed (exit 2) for a merge command only, and `deny-destructive-git.sh` refuses
+  every command of a pipeline session.
 - Node.js (no external npm packages — the JS side is stdlib-only).
 - Python 3.9+ (no external pip packages — the `backlog` plugin is stdlib-only).
 - Bash.

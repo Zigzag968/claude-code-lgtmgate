@@ -17,72 +17,22 @@
 
 **You hand a GitHub issue to agents and get back a pull request ready to merge, with its acceptance checklist proven.**
 
-1. **Launch.** You run one command: `/lgtmgate:deliver 142 "Login page shows a stale error after a successful retry"`.
-2. **Diagnose, plan, code.** In the run's own git worktree, an isolated checkout, **Theo** checks the issue is real, **Sam** writes the plan and the acceptance checklist, **Nick** writes the code and opens the pull request. A workflow drives them. A workflow is a script, so the order of the steps is deterministic.
-3. **Review and proof.** **Morgan** reviews the pull request. A checklist item is ticked only against proof, a command's output or an artifact, and a review that asks for changes sends Nick back. An item tagged `[human-gate]` is left for you: no agent can tick it.
-4. **Approve and merge.** The agents never merge. The Lead, the session you launched the run from, merges only on your explicit go-ahead.
+- **You** run one command: `/lgtmgate:deliver 142 "Login page shows a stale error after a successful retry"`.
+- **The agents** check the issue is real, write the plan, write the code and review it, in the run's own git worktree. A workflow drives them. A workflow is a script, so the order of the steps is deterministic.
+- **You get back** a pull request where each checklist item was checked against evidence, a command's output or an artifact. An item tagged `[human-gate]` is left for you: the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body.
+- **The merge stays yours.** The pipeline's agents never merge. The Lead, the session you launched the run from, merges only on your explicit go-ahead. At that moment the merge script replays the proofs: see [Proof replay at merge](#proof-replay-at-merge).
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/workflow-widget-static.png">
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/workflow-widget-dark.svg">
-  <source srcset=".github/assets/workflow-widget.svg">
-  <img src=".github/assets/workflow-widget-static.png" width="100%" alt="Time-lapse of a desktop conversation in which the Lead drives three lgtmgate runs in parallel, next to a background tasks panel that groups the agents of the run being discussed under its phases. The user sends /lgtmgate:deliver 142 and asks for #187 and #203 in parallel. On #142 the review asks for one fix, the dev agent makes it and the second review passes. #203 passes its review, then stops: a fix on main changed the same lines. The Lead keeps both changes, merges main into the pull request, re-runs the tests and relaunches the review alone. All three pull requests end ready and the Lead asks before merging. Once the user says yes, the Lead replies that every box is checked and merges them. Durations and agent counts are illustrative.">
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset=".github/assets/run-workflow-still-dark.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/run-workflow-still.svg">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/run-workflow-dark.svg">
+  <source srcset=".github/assets/run-workflow.svg">
+  <img src=".github/assets/run-workflow-still.svg" width="100%" alt="One lgtmgate run, one diagram with three paths. ADVANCE (solid dark lines, numbered): 1, You to Lead: issue to deliver, human gates, merge order; 2, Lead to Theo: run launched; 3, Theo to Sam: issue confirmed; 4, Sam to Nick: plan conforms; 5, Nick to Morgan: PR open, checks green; 6, Morgan to Lead: PR ready; 7, Lead to You: PR ready to merge; 8, Lead to merge script: merge on your order; 9, merge script to merge script: proof replay, CI green, tick, merge. CORRECT (solid red lines): Sam to Sam: plan to redo (once, then not conforming escalates); Nick to Nick: mechanical check failed (once, then preflight stuck escalates); Morgan to Nick: changes requested (up to three rounds, then review unresolved escalates); merge script to Lead: merge refused: red proof, box, verdict, list, CI, base. ESCALATE (dashed red lines): Theo to Lead: issue refuted, design decision, agent died; Sam to Lead: plan rejected, one-way door, agent died; after the redo: not conforming; Nick to Lead: no PR, agent died; after the fix: preflight stuck; Morgan to Lead: PR conflicting, agent died, human gates left; after the rounds: review unresolved; Lead to Lead: agent died, no PR, preflight stuck; Lead to You: issue refuted, plan refused, design decision, review unresolved, human gates left; merge script to Lead: human gate unticked. Agents judge, the script routes: each return of Theo, Sam, Nick and Morgan passes an if of the workflow script.">
 </picture>
 
-<sub>Time-lapse of three runs in parallel. Durations and agent counts are illustrative.</sub>
+[View the static diagram (light)](.github/assets/run-workflow-still.svg?raw=true) · [View the static diagram (dark)](.github/assets/run-workflow-still-dark.svg?raw=true)
 
-lgtmgate is a Claude Code plugin that takes a GitHub issue through to a merge-ready pull request. The merge hook and script refuse a merge while any acceptance box is unchecked, and that holds for this repo's own releases too.
-
-## How a run goes
-
-A run takes one GitHub issue. The Lead, the Claude Code session you launched the run from, creates the run's own git worktree and launches the workflow. The order of the steps and the checkpoints are scripted in `workflows/deliver-pipeline.js`; the Lead does not decide them turn by turn.
-
-```
-$ /lgtmgate:deliver 142 "Login page shows a stale error after a successful retry"
-```
-
-1. **Theo** reproduces the stale-error state, confirms it is real, hands off to Sam. Mia frames a feature in product terms, only if asked.
-2. **Sam** posts an anchored plan on issue #142: impact table, implementation steps, and an acceptance checklist Morgan can verify offline.
-   - `plan-ready`: in the default `auto` mode the run continues to Nick; with `--mode semi` (or `proceedThrough`) it stops here until you tell the Lead to continue.
-3. **Nick** implements the plan and opens a draft PR with the checklist copied into the body, unticked.
-   - `dev-done`: in `auto` the run continues to Morgan; with `--mode semi` it stops here until you tell the Lead to continue.
-4. **Morgan**, a different agent from the one that wrote the code, runs the regression guard, checks conventions and ticks each item against proof, then posts a verdict:
-   - `REQUIRED_CHANGES`: Nick fixes, Morgan reviews again. This loops until the review passes.
-   - `LGTM`: the PR is undrafted and mergeable.
-5. **You** tick any `[human-gate]` item yourself: no agent can. Then the Lead merges, on your explicit go-ahead. The merge hook and script refuse the merge while any acceptance box is unchecked.
-
-```mermaid
-flowchart LR
-    Theo["Theo<br/>diagnose"] --> Sam["Sam<br/>plan"]
-    Theo -. optional .-> Mia["Mia<br/>PM framing"] -.-> Sam
-    Sam --> Nick["Nick<br/>dev + PR"]
-    Sam -. optional .-> Audit{"Plan audit<br/>challenge"}
-    Audit -- not sound --> Sam
-    Audit -- sound --> Nick
-    Nick --> Morgan{"Morgan<br/>review"}
-    Morgan -- REQUIRED_CHANGES --> Nick
-    Morgan -- LGTM --> Merge(["PR mergeable"])
-```
-
-### Modes
-
-| Mode | Where the run stops |
-|------|---------------------|
-| `auto` (default) | Runs straight from Sam's plan to a reviewed PR, with no pause. It stops only for the causes listed below. |
-| `semi` | After Sam's plan and again after Nick opens the PR, until you tell the Lead to continue. |
-| `manual` | At every step. |
-
-Ask for another mode after the brief: `/lgtmgate:deliver 142 "<brief>" --mode semi`.
-
-What still stops an `auto` run:
-
-- a plan with one-way-door hits that is not approved (`architectureDecisionApproved:true`);
-- an `escalate` or `*-died` status;
-- `verified-untickable`;
-- a `[human-gate]` box a person must settle;
-- an explicit `proceedThrough` (honoured in every mode).
-
-Each run is an independent Claude Code `Workflow`, not a script tied to your current chat session: it survives an interrupted session and resumes where it left off, and since every run lives in its own git worktree, the Lead can have several issues running at once. See [Supervision of runs in flight](#supervision-of-runs-in-flight) for the mechanics.
+lgtmgate is a Claude Code plugin that takes a GitHub issue through to a merge-ready pull request. A diagnosis agent checks the issue is real before anyone writes a plan for it. A reviewer checks each item on the acceptance checklist against actual evidence, a command's output or an artifact, before approving. The pipeline's agents (Theo, Mia, Sam, Nick and Morgan) never merge. Merging is a separate step: the Lead, the interactive Claude session orchestrating the run, executes it on a human's explicit go-ahead, and the merge hook and script refuse it while the acceptance checklist is not settled: for a pull request linked to an issue the script replays and ticks each command box itself, and a human gate must be ticked before the merge (the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body). That holds for this repo's own releases too.
 
 ## Status
 
@@ -103,14 +53,61 @@ Each run is an independent Claude Code `Workflow`, not a script tied to your cur
 
 lgtmgate is MIT-licensed and comes with no warranty. Try it first on a disposable repository, read the commands you put in the config before a run executes them, and review each pull request before you merge it.
 
+## How it works
+
+```mermaid
+flowchart LR
+    Theo["Theo<br/>diagnose"] --> Sam["Sam<br/>plan"]
+    Theo -. optional .-> Mia["Mia<br/>PM framing"] -.-> Sam
+    Sam --> Nick["Nick<br/>dev + PR"]
+    Sam -. optional .-> Audit{"Plan audit<br/>challenge"}
+    Audit -- not sound --> Sam
+    Audit -- sound --> Nick
+    Nick --> Morgan{"Morgan<br/>review"}
+    Morgan -- REQUIRED_CHANGES --> Nick
+    Morgan -- LGTM --> Merge(["PR mergeable"])
+```
+
+Theo reproduces the reported problem before anyone touches code. Mia frames the feature in product terms, but only if asked. Sam writes the plan, anchored to files it actually read this run. Nick implements the plan and opens the PR. Morgan, a different agent than the one who wrote the code, reviews it and approves once every checklist item has evidence behind it. The PR is then mergeable: the Lead orchestrating the run merges it, never Nick or Morgan themselves. Role details are in [Agents](#agents).
+
+By default the pipeline runs in `auto` mode: it runs straight through from Sam's plan to a reviewed PR with no pause for a go-ahead. What still stops an `auto` run: a plan with one-way-door hits that is not approved (`architectureDecisionApproved:true`), an `escalate` or `*-died` status, a `[human-gate]` box a person must settle, and an explicit `proceedThrough` (honoured in every mode). To ask for another mode, add it after the brief: `/lgtmgate:deliver 142 "<brief>" --mode semi` stops after Sam's plan and again after Nick opens the PR until you tell the Lead to go ahead, and `--mode manual` stops at every step.
+
+Each run is an independent Claude Code `Workflow`, not a script tied to your current chat session: it survives an interrupted session and resumes where it left off, and since every run lives in its own git worktree, several issues can run at the same time, one session per issue (`claude -w issue-<N>`). See [Supervision of runs in flight](#supervision-of-runs-in-flight) for the mechanics.
+
+## Example
+
+```
+$ /lgtmgate:deliver 142 "Login page shows a stale error after a successful retry"
+```
+
+1. **Theo** reproduces the stale-error state, confirms it's real, hands off to Sam.
+2. **Sam** posts an anchored plan on issue #142: impact table, implementation steps, an acceptance checklist Morgan can verify offline.
+   - `plan-ready`: in the default `auto` mode the run continues to Nick; with `--mode semi` (or `proceedThrough`) it stops here and waits for your green light.
+3. **Nick** implements it and opens a draft PR with the checklist copied into the body, unticked.
+   - `dev-done`: in `auto` the run continues to Morgan; with `--mode semi` it stops here and waits for your green light.
+4. **Morgan** runs the regression guard, checks conventions, checks each box against real proof, posts a verdict:
+   - `REQUIRED_CHANGES` → Nick fixes, Morgan re-reviews. Loops until resolved.
+   - `LGTM` → PR undrafted, mergeable. The Lead merges it; Nick and Morgan never do.
+
+## Proof replay at merge
+
+For a pull request linked to an issue, `scripts/lead-merge.sh` runs the proof replay: the commands of the frozen acceptance list run again, in a fresh clone of the pushed commit merged with its base, each `change` box is also run on the old version, and the codes are posted on the pull request. In 1.6 only the merge script ticks command boxes; a `[human-gate]` box is left to the maintainer (the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body). A red or hollow proof refuses the merge and ticks nothing. Details and limits: [docs/proof-replay.md](docs/proof-replay.md).
+
+The guarantee holds on the merge path, with these limits:
+
+- A deliberate circumvention is outside it: a merge from the web or typed by a person, or a repository without the plugin.
+- A repository with no CI check at all is outside the merge path: the script waits for at least one check on the pushed commit.
+- The base is read again just before the merge, and a remaining race stays between that read and the merge. An up-to-date ruleset with a required check narrows it.
+- The replay runs the commands of the list on your machine, outside the harness sandbox, and they run the code of the pull request: review the diff, not only the list (`SECURITY.md`).
+
 ## Why lgtmgate
 
-- **lgtmgate is a complete pipeline** built on Claude Code's `Workflow` tool: fixed roles (Theo, Sam, Nick, Morgan), an acceptance checklist that only gets ticked against cited proof, a `[human-gate]` item no agent can ever tick, and a run isolated in its own git worktree, all wired together out of the box.
-- **A git hook refuses `gh pr merge`** from inside a hooked session while any acceptance box is unchecked; a box only gets checked once there's proof behind it. (This only catches the `gh` command inside a session with the hook wired in: a merge from the GitHub web UI isn't intercepted, so treat it as a speed bump, not a wall.)
-- **Once every box is checked, nothing merges automatically:** the Lead is instructed to always wait for an explicit go-ahead before running `gh pr merge`. That's a prompt-level convention the agents follow; nothing in the tooling enforces it.
-- **Review and implementation are split across two different agents** (Morgan and Nick), so neither one reviews its own work.
-- **The human maintainer stays in the loop without babysitting the run:** Sam posts the plan on the issue before Nick writes any code, so anyone watching can weigh in early. Any acceptance-checklist item tagged `[human-gate]` can never be ticked by Morgan, no matter the proof; only a human checks it. Once a person has ticked it in the PR body, the engine settles it on the next verdict; the run then no longer waits on it.
-- **The pipeline is built to need you as little as possible:** when a run goes silent, the Lead resolves it on its own first, resuming a resumable run through a bounded retry loop, and a run parked on another repo's issue un-parks itself via the `blockedBy` signal once that issue's label flips. It only escalates to you when the retries are exhausted or the decision genuinely needs a human, such as any `[human-gate]` item.
+- lgtmgate is a complete pipeline built on Claude Code's `Workflow` tool: fixed roles (Theo, Sam, Nick, Morgan), an acceptance checklist whose command boxes are replayed before they are ticked, a `[human-gate]` item the engine and the merge script never tick (an agent only with the maintainer's agreement; nothing technically prevents an edit of the pull request body), and a run isolated in its own git worktree, all wired together out of the box.
+- A git hook refuses `gh pr merge` from inside a hooked session while any acceptance box is unchecked, and sends a pull request linked to an issue through the merge script, where only the merge script ticks command boxes, after replaying them. (This only catches the `gh` command inside a session with the hook wired in: a merge from the GitHub web UI isn't intercepted, so treat it as a speed bump, not a wall.)
+- Once the review reads LGTM, nothing merges automatically: the Lead is instructed to always wait for an explicit go-ahead before running `gh pr merge`. That's a prompt-level convention the agents follow; nothing in the tooling enforces it.
+- Review and implementation are split across two different agents (Morgan and Nick), so neither one reviews its own work.
+- The human maintainer stays in the loop without babysitting the run: Sam posts the plan on the issue before Nick writes any code, so anyone watching can weigh in early. An acceptance-checklist item tagged `[human-gate]` is not ticked on Morgan's evidence: the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body. Once it is ticked in the PR body, the engine settles it on the next verdict; the run then no longer waits on it.
+- The pipeline is built to need you as little as possible: when a run goes silent, the Lead resolves it on its own first, resuming a resumable run through a bounded retry loop, and a run parked on another repo's issue un-parks itself via the `blockedBy` signal once that issue's label flips. It only escalates to you when the retries are exhausted or the decision genuinely needs a human, such as any `[human-gate]` item.
 
 ### This project matured through real use. Here's how.
 
@@ -152,7 +149,7 @@ The full key-by-key reference, including precedence rules and edge cases, is in 
 <details>
 <summary>Engineering highlights (you can reproduce every number below by running the scripts yourself)</summary>
 
-- 1048 offline test cases across 5 suites, no network or mocked API calls: `scripts/run-flow-suite.cjs` (436 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). `node scripts/count-tests.cjs` prints these counts, the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
+- 1035 offline test cases across 5 suites, no network or mocked API calls: `scripts/run-flow-suite.cjs` (423 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). `node scripts/count-tests.cjs` prints these counts, the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
 - An opt-in adversarial plan audit (`planAudit`): a separate agent can challenge Sam's plan before Nick starts coding, capped at a fixed number of rounds so a disagreement can't spawn agents indefinitely.
 - A regression guard based on a SET-DIFF: Morgan captures a baseline from the pre-change branch and diffs the exact test set the change touched, rather than re-running the whole suite on every PR.
 - Every run gets its own git worktree. Theo, Sam, Nick and Morgan work inside that same worktree so plan, code and review sit on the same frozen base, and the pipeline never touches your own working checkout.
@@ -168,7 +165,7 @@ The full key-by-key reference, including precedence rules and edge cases, is in 
 - **Nick**: implements the change and the tests Sam's plan specifies (Sam's impact table names what needs testing, not just what to build), opens a draft PR, copies the acceptance checklist into the body. (sonnet)
 - **Morgan**: impartial reviewer, running the regression guard, the convention review, the acceptance-checklist gate and CI verification, then posting a verdict. Never commits. (sonnet)
 
-The Lead (the session you launched the run from) creates a shared git worktree and launches the Workflow. The step order, checkpoints, and resume logic are scripted inside the plugin's `workflows/deliver-pipeline.js`, not decided by the Lead turn by turn: the Lead's job is to launch it and, in `semi` or `manual` mode, relay your decision to continue at each checkpoint. The agents work inside that same worktree so plan, code, and review sit on one frozen base.
+The Lead (you, or the orchestrator) creates a shared git worktree and launches the Workflow. The step order, checkpoints, and resume logic are scripted inside the plugin's `workflows/deliver-pipeline.js`, not decided by the Lead turn by turn: the Lead's job is to launch it and, in `semi` or `manual` mode, relay a go-ahead at each checkpoint. The agents work inside that same worktree so plan, code, and review sit on one frozen base.
 
 ## Install
 
@@ -187,7 +184,7 @@ Restart the session, then in your target project run `/lgtmgate:init`. It genera
 <summary>Prerequisites</summary>
 
 - **`gh` CLI, installed and authenticated** (`gh auth login`, scopes `repo` + `project`): required structurally by nearly every hook, script and agent in this pipeline.
-- **`jq`**: required by `hooks/block-merge-unchecked.sh` and `hooks/deny-destructive-git.sh` (PreToolUse gates on every Bash call); both hooks fail closed (exit 2) if `jq` is missing.
+- **`jq`**: required by `hooks/block-merge-unchecked.sh` and `hooks/deny-destructive-git.sh` (PreToolUse gates on every Bash call); if `jq` is missing, the merge hook fails closed (exit 2) for a merge command only, and `deny-destructive-git.sh` refuses every command of a pipeline session.
 - **Node.js 22.13 or newer** (`engines` in `package.json`): runs `workflows/deliver-pipeline.js`, `scripts/run-flow-suite.cjs`, and the flow suite template it loads (`templates/test-deliver-pipeline.js`, no consumer copy).
 - **Python 3.7 or newer** (`subprocess.run(capture_output=True, text=True)` in `hooks/SessionStart/inject_stub.py`): runs that hook and the inline readers of `scripts/lead-merge.sh`.
 - **`agentContext` role names**: a key of `agentContext` is `*` or one of `Mia`, `Sam`, `Nick`, `Morgan`, `Theo` (exact case); any other key stops `scripts/runtime/agent-context.cjs` with `unknown role`.
@@ -262,7 +259,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 | `minPluginVersion` | optional, default absent (no check): the oldest engine version the repo accepts, `x.y.z` or `x.y.z-pre.N` (numeric per field, a prerelease below its release). An engine below it returns `escalate` with `reason: plugin-version-too-old` before provisioning, nothing ran; an unusable value throws `Invalid minPluginVersion`. `scripts/plugin-versions.sh` lists the installed versions of the plugin (read-only) so the Lead sees a stale install before launching |
 | `oneWayDoorPaths` | optional, default `[]` (no path-based stop): the repo's own one-way-door paths. A plan whose `targetFiles` match one ends in `design-step-required` before dev. Entry styles: `dir/` prefix, glob (`*` within a segment, `**` across segments, `?`), exact path; a leading `!` excludes (wins over any match) |
 | `oneWayDoorKinds` | optional, default `[]` (no kind question, no kind stop): the change kinds, among `status`, `agent`, `hook` and `seam`, that are one-way doors in the repo. Sam is asked to announce only these (`one-way-door: <kind> — <what>`); an announced one ends the run in `design-step-required` before dev, any other word is ignored. How lgtmgate applies both keys to itself (R3): `ARCHITECTURE.md` |
-| `engineRepo` | optional, default absent = consumer; `true` only in the lgtmgate repository's own config. It turns on the engine-only rules: Sam's layer rule (the engine's own vocabulary) and Nick's R2 fixture item and `scripts/lead-merge.sh`'s R2 waiver gate (`FAIL: r2-waiver`: a valid-JSON fixture file must be present, and merge replays it offline with the runner on `origin/main`, green on the branch and red on base; skipped with a NOTE when `origin/main` has no runner yet). Any other value, or no key, is a consumer: Sam gets the neutral plan rule (smallest change, `patch-avoided:`) and Nick no R2 item |
+| `engineRepo` | optional, default absent = consumer; `true` only in the lgtmgate repository's own config. It turns on the engine-only rules: Sam's layer rule (the engine's own vocabulary) and Nick's R2 fixture item and `scripts/lead-merge.sh`'s R2 waiver gate (`FAIL: r2-waiver`: a valid-JSON fixture file must be present, and merge replays it offline with the runner on `origin/main`, green on the branch and red on base; the merge is refused when `origin/main` has no runner). Any other value, or no key, is a consumer: Sam gets the neutral plan rule (smallest change, `patch-avoided:`) and Nick no R2 item |
 | `r2Scope` | optional, engine repository only (next to `engineRepo`, absent from the consumer template): `{"issueType":"bug","paths":["workflows/"],"fixtureDir":"fixtures/incidents"}`, the one definition of the R2 scope. Dispatch (`r2Applies`, on Sam's planned targets) and the merge gate (`lm_gate_r2_waivers`, on the real diff, config read from `origin/main`) both read it: `issueType` is the `type:*` label name, `paths` the path prefixes that put a PR in scope, `fixtureDir` the folder holding `<N>-*.json`. Each field must be a non-empty string, `paths` a non-empty array of them; with `engineRepo: true` and an invalid or missing `r2Scope`, merge refuses and dispatch logs one line and skips the R2 item. Consumers never set it |
 | `projectSpecifics` | optional, default absent = off: a folder holding `shared.md`, `<role>.md` and `<role>.*.md` (e.g. `.claude/lgtmgate`), read from the base ref at launch by `scripts/runtime/agent-context.cjs`. The Lead passes the assembler output as the Workflow arg `projectSpecifics`; the engine verifies its digests and inserts each role's text in every prompt of that role, inside a `<project_specifics>` block. A project file does not replace `lgtmgate:<Role>`: it is appended to the role's prompt, the agent files are never copied or edited. `/lgtmgate:context [role]` shows what each agent will receive. |
 | `agentContext` | optional, default absent: `{"*": [paths], "<Role>": [paths]}`, extra files read from the base ref for every role (`*`, sent once, inside the shared block, so shared's recommended 2048 bytes covers them: a longer shared only warns) or for one role. Turns the same injection on with or without the folder. A listed file is plain text and takes no frontmatter; to scope rules to a lane, use a lane file `<role>.<lane>.md` in the specifics folder. |
@@ -327,7 +324,7 @@ Install it on its own: `claude plugin install backlog@zigzag-plugins --scope use
 
 ## Supervision of runs in flight
 
-Each run is a Claude Code `Workflow` (the plugin component `lgtmgate:deliver-pipeline`), launched by the Lead rather than executed as a script the session blocks on. A step that dies from an agent crash or an empty response comes back with a `resumable: true` status, and the Lead retries that exact run with `resumeFromRunId` and the same args. Moving the run forward instead, past a semi-mode checkpoint or into a different stage, means launching a fresh Workflow run with args rebuilt from the plan and PR already persisted on the issue, since `resumeFromRunId` alone replays the original call's cached inputs. Every run lives in its own git worktree, so the Lead can keep several issues in flight at once.
+Each run is a Claude Code `Workflow` (the plugin component `lgtmgate:deliver-pipeline`), launched by the Lead rather than executed as a script the session blocks on. A step that dies from an agent crash or an empty response comes back with a `resumable: true` status, and the Lead retries that exact run with `resumeFromRunId` and the same args. Moving the run forward instead, past a semi-mode checkpoint or into a different stage, means launching a fresh Workflow run with args rebuilt from the plan and PR already persisted on the issue, since `resumeFromRunId` alone replays the original call's cached inputs. Every run lives in its own git worktree, so several issues can be in flight at the same time, one session per issue (`claude -w issue-<N>`).
 
 Any orchestrator built on this plugin is expected to persist per-run state (`.pipeline/**/<id>.json`) and supervise it: a `Stop` hook watchdog detects a run that's gone silent past a configurable threshold and blocks/re-prompts instead of letting it die unnoticed, with a matching one-sided signal for a run blocked on another repo's issue. **Full mechanism, state-file schema, and the cross-repo `blockedBy` protocol: [docs/supervision.md](docs/supervision.md).**
 

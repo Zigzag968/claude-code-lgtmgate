@@ -90,6 +90,11 @@
         {
           "id": 2,
           "reason": "the unknown-locale check moved into the unit test of the renderer"
+        },
+        {
+          "id": 3,
+          "reason": "renumbered after the removal of ac:2",
+          "to": 2
         }
       ]
     },
@@ -102,8 +107,8 @@
       "verify": "VERIFY ok linesha=fe8e11e38f3cc2c95a4842d8ee52651861fff18753a63aca93056f30f86ab3bf"
     },
     "probe-753-pr-write-frozen-list-v2-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=d2574b329614e4aa3dd0992063fd490a40b51ed08224aa183c5b7045209e95d3 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok linesha=95cc11c4db9dd78db41248283861b19a5431a766cfb0ac313586b2c0b775e5a0"
+      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=eea06cb5dca9c99de1723b0bbc9e80338c966d333c8fbba072f466f8dd8fd662 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=2bc9f0423dcc630725cbb1f24642cf3cc9e2c6f3af36e1e2a2962fb4d414e1fd"
     }
   },
   "expect": {
@@ -124,22 +129,22 @@
         "label": "scout-issue-753-2",
         "includes": [
           "ac:2 of the published list (version 1) is removed or modified in your new list and has no written reason: \"the renderer rejects an unknown locale\"",
+          "ac:3 of the published list (version 1) is removed or modified in your new list and has no written reason: \"a person judges the wording\"",
           "see docs/consumer-reference.md (plan-not-conforming)"
         ]
       },
       {
         "label": "probe-753-pr-write-frozen-list-v2-r0",
         "includes": [
-          "<!-- pipeline-frozen-list:issue-753 v=2 -->",
-          "PCEtLSBwaXBlbGluZS1mcm96ZW4tbGlzdDppc3N1ZS03NTMgdj0yIC0tPgpBZ2VudCBub3RlIChub3QgZGVjaWRlZCBieSB0aGUgb3duZXIpOiB2ZXJzaW9uIDIgb2YgdGhlIGZyb3plbiBhY2NlcHRhbmNlIGxpc3Qgb2YgaXNzdWUgIzc1MywgcHVibGlzaGVkIGJ5IHRoZSBlbmdpbmUgYXQgcGxhbiBhcHByb3ZhbDsgaXQgY2hhbmdlcyBvbmx5IHRocm91Z2ggYSBuZXcgcGxhbi4KCmBgYGpzb24KewoidmVyc2lvbiI6MiwKIml0ZW1zIjpbCnsiaWQiOjEsInRleHQiOiJ0aGUgbGFiZWwgaXMgZm9ybWF0dGVkIHBlciBsb2NhbGUiLCJodW1hbkdhdGUiOmZhbHNlLCJleHBlY3RlZEV4aXQiOjAsInR5cGUiOiJjaGFuZ2UifSwKeyJpZCI6MiwidGV4dCI6ImEgcGVyc29uIGp1ZGdlcyB0aGUgd29yZGluZyIsImh1bWFuR2F0ZSI6dHJ1ZX0KXSwKInJlYXNvbnMiOlt7ImlkIjoyLCJyZWFzb24iOiJ0aGUgdW5rbm93bi1sb2NhbGUgY2hlY2sgbW92ZWQgaW50byB0aGUgdW5pdCB0ZXN0IG9mIHRoZSByZW5kZXJlciJ9XSwKImRpZmYiOnsia2VwdCI6W3siZnJvbSI6MSwidG8iOjF9LHsiZnJvbSI6MywidG8iOjJ9XSwiY2hhbmdlZCI6W3siZnJvbSI6MiwicmVhc29uIjoidGhlIHVua25vd24tbG9jYWxlIGNoZWNrIG1vdmVkIGludG8gdGhlIHVuaXQgdGVzdCBvZiB0aGUgcmVuZGVyZXIifV0sImFkZGVkIjpbXX0KfQpgYGAK"
+          "pr-write.sh",
+          "5ec564402a6632d0750d51755af6bd8dfc9dcc5cd41379830bd1c7c9f152b297"
         ]
       }
     ],
     "promptExcludes": {
       "label": "scout-issue-753-2",
       "excludes": [
-        "ac:1 of the published list",
-        "ac:3 of the published list"
+        "ac:1 of the published list"
       ]
     },
     "logsInclude": [
