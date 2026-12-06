@@ -20,7 +20,7 @@
 - **You** run one command: `/lgtmgate:deliver 142 "Login page shows a stale error after a successful retry"`.
 - **The agents** check the issue is real, write the plan, write the code and review it, in the run's own git worktree. A workflow drives them. A workflow is a script, so the order of the steps is deterministic.
 - **You get back** a pull request where each checklist item was checked against proof, a command's output or an artifact. An item tagged `[human-gate]` is left for you (see [Known limitations](#known-limitations)).
-- **The merge stays yours.** The pipeline's agents are instructed never to merge. The Lead, the session you launched the run from, merges only on your explicit go-ahead. At that moment the merge script replays the proofs: see [Proof replay at merge](#proof-replay-at-merge).
+- **The merge stays yours.** By design no agent step merges (`SECURITY.md`); the one technical gate is the merge hook, with the limits listed under [Known limitations](#known-limitations). The Lead, the session you launched the run from, merges only on your explicit go-ahead. At that moment the merge script replays the proofs (**Since 1.6**): see [Proof replay at merge](#proof-replay-at-merge).
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset=".github/assets/run-workflow-still-dark.svg">
@@ -58,7 +58,7 @@ claude plugin install lgtmgate@zigzag-plugins
 **Requirements** that stop a first run when missing:
 
 - **Claude Code 2.1.294 or later** (every run is a `Workflow`): 2.1.294 is the version this repository's tests and devcontainer pin (`.devcontainer/package.json`). Check: `claude --version`.
-- **A paid Claude plan with Workflows turned on**: dynamic workflows are available on paid plans; on Pro, turn them on from the Dynamic workflows row in `/config`. Check: `/config` shows the row switched on, and `/workflows` opens.
+- **Dynamic workflows available and turned on**: they are available on all paid plans, with Anthropic API access, and on Amazon Bedrock, Google Cloud's Agent Platform and Microsoft Foundry; on Pro, turn them on from the Dynamic workflows row in `/config`. Check: `/config` shows the row switched on, and `/workflows` opens.
 - **`gh` CLI, installed and authenticated** (`gh auth login`; scope `repo`, plus `project` when you configure `ghProject`): required structurally by nearly every hook, script and agent in this pipeline.
 - **`git`** with a `github.com` remote, or `repo` set in the config: the remote resolves the repository and feeds the session-start reminder.
 
@@ -66,8 +66,8 @@ claude plugin install lgtmgate@zigzag-plugins
 <summary>More requirements, with a check for each</summary>
 
 - **Workflows not disabled**: the `disableWorkflows` setting (in `~/.claude/settings.json`, or in your organization's managed settings), or `CLAUDE_CODE_DISABLE_WORKFLOWS=1`, turns them off. Check: `jq '.disableWorkflows' ~/.claude/settings.json` does not print `true`, and `echo "$CLAUDE_CODE_DISABLE_WORKFLOWS"` prints nothing; for an organization setting, ask your admin or look for the Dynamic workflows row in `/config`.
-- **`jq`**: the plugin's hooks read JSON with it. Without it, `hooks/block-merge-unchecked.sh` fails closed (exit 2) on a merge command only (**Since 1.6**: in 1.5.5 it refused every Bash call), and `hooks/deny-destructive-git.sh` refuses every command of a pipeline session.
-- **Node.js 22.13 or newer** (`engines` in `package.json`): runs the plugin's `.cjs` scripts, `scripts/run-flow-suite.cjs` and the flow suite template it loads (`templates/test-deliver-pipeline.js`, no consumer copy). Claude Code's own runtime runs `workflows/deliver-pipeline.js`.
+- **`jq`**: the plugin's hooks read JSON with it. Without it, `hooks/block-merge-unchecked.sh` fails closed (exit 2) on a merge command only (**Since 1.6**: in 1.5.5 it refused every Bash call), `hooks/deny-destructive-git.sh` refuses every command of a pipeline session, and **Since 1.6** `hooks/worktree-create.sh` refuses to create a worktree.
+- **Node.js**: it runs the plugin's `.cjs` scripts, `scripts/run-flow-suite.cjs` and the flow suite template it loads (`templates/test-deliver-pipeline.js`, no consumer copy); no consumer minimum is documented. 22.13 (`engines` in `package.json`, which comes from `eslint-plugin-unicorn`) is needed to run this repository's own dev tooling, which is not shipped to consumers. Claude Code's own runtime runs `workflows/deliver-pipeline.js`.
 - **Python 3.7 or newer** (`subprocess.run(capture_output=True, text=True)` in `hooks/SessionStart/inject_stub.py`): runs that hook and the inline readers of `scripts/lead-merge.sh`.
 - **`bash`** (3.2 floor, see the `bash-3.2-floor` invariant in `tests/templates/test-canonical-guards.sh`).
 
@@ -109,8 +109,8 @@ Restart Claude Code to apply. The marketplace's `lgtmgate` entry carries `ref: "
 
 For the command in the first bullet above:
 
-1. **Theo** reproduces the stale-error state, confirms it's real, hands off to Sam. Theo runs on every issue; for a feature or a chore he checks it is justified instead.
-   - **Mia** frames the feature in product terms, before Sam, only when the issue's `pm_review` box is checked.
+1. **Theo** reproduces the stale-error state, confirms it's real, hands off to Sam (who runs when: [Agents](#agents)).
+   - **Mia** (optional) frames the feature in product terms, before Sam.
 2. **Sam** posts an anchored plan on issue #142: impact table, implementation steps, an acceptance checklist Morgan can verify offline.
    - An adversarial plan audit (`planAudit`, off by default) can challenge the plan before Nick starts: if the audit finds it not sound, Sam amends it. The rounds are capped, so a disagreement cannot spawn agents indefinitely.
    - `plan-ready`: in the default `auto` mode the run continues to Nick; in `semi` and `manual` it stops here.
@@ -118,7 +118,7 @@ For the command in the first bullet above:
    - `dev-done`: only `manual` stops here.
 4. **Morgan** runs the regression guard, checks conventions, checks each box against real proof, posts a verdict:
    - `REQUIRED_CHANGES` → Nick fixes, Morgan re-reviews, up to three rounds, then the run escalates.
-   - `LGTM` → status `ready`. The Lead takes the PR out of draft (`gh pr ready`) just before the merge script, on your order. Nick and Morgan are instructed never to merge.
+   - `LGTM` → status `ready`. The Lead takes the PR out of draft (`gh pr ready`) just before the merge script, on your order.
 
 ### Modes
 
@@ -136,9 +136,9 @@ Resuming, parallel runs and the watchdog: [Supervision of runs in flight](#super
 
 ## Proof replay at merge
 
-For a pull request linked to an issue, `scripts/lead-merge.sh` runs the proof replay: the commands of the frozen acceptance list run again, in a fresh clone of the pushed commit merged with its base, each `change` box is also run on the old version, and the codes are posted on the pull request. **Since 1.6**, only the merge script ticks command boxes, and the merge hook refuses a direct `gh pr merge` of a pull request linked to an issue: it must go through this script. A `[human-gate]` box is left to the maintainer (see [Known limitations](#known-limitations)). A red or hollow proof refuses the merge and ticks nothing. Details and limits: [docs/proof-replay.md](docs/proof-replay.md).
+**Since 1.6**, for a pull request linked to an issue, `scripts/lead-merge.sh` runs the proof replay: the commands of the frozen acceptance list run again, in a fresh clone of the pushed commit merged with its base, each `change` box is also run on the old version, and the codes are posted on the pull request. Only the merge script ticks command boxes, and the merge hook refuses a direct `gh pr merge` of a pull request linked to an issue: it must go through this script. A red or hollow proof refuses the merge and ticks nothing. Details and limits: [docs/proof-replay.md](docs/proof-replay.md).
 
-For a pull request not linked to an issue, the merge hook refuses `gh pr merge` while any acceptance box is open. This repository merges its own pull requests through the same script.
+For a pull request not linked to an issue, the merge hook refuses `gh pr merge` while any acceptance box is open. This repository merges its own pull requests through the same script. For every pull request, the script refuses to merge while a `[human-gate]` box is unchecked: a person ticks it in the pull request body (see [Known limitations](#known-limitations)).
 
 The guarantee holds on the merge path, with these limits:
 
@@ -149,7 +149,7 @@ The guarantee holds on the merge path, with these limits:
 
 ## Known limitations
 
-- The merge hook refuses `gh pr merge` only inside a session where it is wired in, and does not parse a merge hidden in a wrapper (`bash -c`, `eval`, `env`, `xargs`); a merge from the GitHub web UI is not intercepted.
+- The merge hook refuses `gh pr merge` only inside a session where it is wired in, and does not parse a merge hidden in a wrapper (`bash -c`, `eval`, `env`, `xargs`); a merge from the GitHub web UI is not intercepted. Treat the hook as a speed bump, not a wall.
 - The Lead waiting for a go-ahead before merging is a prompt-level convention; nothing in the tooling enforces it.
 - An acceptance-checklist item tagged `[human-gate]` is not ticked on Morgan's proof: the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body. Once it is ticked in the PR body, the engine settles it on the next verdict; the run then no longer waits on it.
 - Probe evals run locally and are not part of CI: in `.github/workflows/guards.yml` the eval results and canary runs report SKIP.
@@ -162,8 +162,8 @@ The guarantee holds on the merge path, with these limits:
 
 Open Claude Code issues this repository works around:
 
-- [anthropics/claude-code#96640](https://github.com/anthropics/claude-code/issues/96640): a Workflow launched mid-turn can relay a stale chat message to every agent; the `Stop` hook watchdog detects it when the run's state file carries a `runId`, and the Lead re-checks a surprising verdict ([docs/supervision.md](docs/supervision.md)).
-- [anthropics/claude-code#95369](https://github.com/anthropics/claude-code/issues/95369): the harness relays chat into subagents and demotes the computed task; same detection and re-check ([docs/supervision.md](docs/supervision.md)).
+- [anthropics/claude-code#96640](https://github.com/anthropics/claude-code/issues/96640): a Workflow launched mid-turn can relay a stale chat message to every agent. The Lead makes `Workflow` the first tool call of a turn (`skills/deliver/SKILL.md`, section 4), and the engine opens every agent prompt with a request pin that tells the agent to ignore an unrelated relayed message. The `Stop` hook watchdog also detects it when the run's state file carries a `runId` ([docs/supervision.md](docs/supervision.md)).
+- [anthropics/claude-code#95369](https://github.com/anthropics/claude-code/issues/95369): the harness relays chat into subagents and demotes the computed task; the same `Stop` hook detection applies ([docs/supervision.md](docs/supervision.md)).
 
 ## Agents
 
@@ -177,14 +177,14 @@ The Lead (you, or the orchestrator) creates a shared git worktree and launches t
 
 ## Why lgtmgate
 
-- lgtmgate is a complete pipeline built on Claude Code's `Workflow` tool: fixed roles (Theo, Sam, Nick, Morgan), an acceptance checklist whose command boxes are replayed before they are ticked, a `[human-gate]` item no script ticks, and a run isolated in its own git worktree, all wired together out of the box.
+- lgtmgate is a complete pipeline built on Claude Code's `Workflow` tool: fixed roles (Theo, Sam, Nick, Morgan), an acceptance checklist whose command boxes are replayed before they are ticked (**Since 1.6**), a `[human-gate]` item no script ticks, and a run isolated in its own git worktree, all wired together out of the box.
 - Review and implementation are split across two different agents (Morgan and Nick), so neither one reviews its own work.
 - The human maintainer stays in the loop without babysitting the run: Sam posts the plan on the issue before Nick writes any code, so anyone watching can weigh in early.
 - [Guardrails that came from real use](docs/guardrails-from-real-use.md): most of them exist because a real run hit a real problem.
 
 ## Supervision of runs in flight
 
-Each run is an independent Claude Code `Workflow` (the plugin component `lgtmgate:deliver-pipeline`), launched by the Lead rather than executed as a script the session blocks on. A step that dies from an agent crash or an empty response comes back with a `resumable: true` status, and the Lead retries that exact run with `resumeFromRunId` and the same args. Moving the run forward instead, past a semi-mode checkpoint or into a different stage, means launching a fresh Workflow run with args rebuilt from the plan and PR already persisted on the issue, since `resumeFromRunId` alone replays the original call's cached inputs. Every run lives in its own git worktree, so several issues can be in flight at the same time, one session per issue (`claude -w issue-<N>`; **Since 1.6**, a `WorktreeCreate` hook creates the worktree).
+Each run is an independent Claude Code `Workflow` (the plugin component `lgtmgate:deliver-pipeline`), launched by the Lead rather than executed as a script the session blocks on. A step that dies from an agent crash or an empty response comes back with a `resumable: true` status, and the Lead retries that exact run with `resumeFromRunId` and the same args. Moving the run forward instead, past a semi-mode checkpoint or into a different stage, means launching a fresh Workflow run with args rebuilt from the plan and PR already persisted on the issue, since `resumeFromRunId` alone replays the original call's cached inputs. Several issues can be in flight at the same time, one session per issue (`claude -w issue-<N>`; **Since 1.6**, a `WorktreeCreate` hook creates the worktree described under [Agents](#agents)).
 
 The pipeline is built to need you as little as possible. A `resumable` run is resumed by the Lead, bounded to 2 or 3 different attempts; a run silent past the threshold is marked blocked and escalated to you. A run blocked on another repo's issue is read by a read-only probe (`templates/blocked-by-check.sh`), which reports `resolved` once that issue's label flips; the orchestrator then unblocks the run. A decision that needs a human, such as any `[human-gate]` item, also comes to you.
 
@@ -215,12 +215,12 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 |------------|----------|
 | `commands.{build,test,format}` | exact commands Nick/Morgan run |
 | `baseBranch`, `branchPrefix` | branching for the shared worktree + PR target; `baseBranch` absent becomes `develop` in the engine, so `/lgtmgate:init` always writes it |
-| `worktreeRoot` | where the Lead creates the shared worktree (logical/versioned default); precedence `$LGTMGATE_WORKTREE_ROOT` > `.claude/pipeline.config.local.json` (gitignored) > this value > worktreePath's parent dir for the Dev-phase prompt context. Only an absolute value counts: a relative one is ignored and the parent directory of the worktree is used. `/deliver` itself still needs a root set, by any of the three layers, to CREATE the worktree |
+| `worktreeRoot` | where the Lead creates the shared worktree (logical/versioned default); precedence `$LGTMGATE_WORKTREE_ROOT` > `.claude/pipeline.config.local.json` (gitignored) > this value > worktreePath's parent dir for the Dev-phase prompt context. Only an absolute value counts: a relative winning value is not used, the lookup stops at that layer and the parent directory of the worktree is used. `/deliver` itself still needs a root set, by any of the three layers, to CREATE the worktree |
 | `ciChecks` | check-run names (as `gh pr checks` prints them, matrix suffix included) Morgan must see green before LGTM; a name GitHub does not report keeps the run from `ready`; unset or empty, the ready gate counts every check the PR head reports and, when it reports none, Morgan's own CI report decides (her prompt then names every check the PR head reports); also what `scripts/lead-merge.sh` waits on at merge time when the base branch has no required status checks (unset or empty: every reported check) |
 | `regressionGuard.{testGlob,testFnPattern,baselineCmd}` | Morgan's regression guard: `baselineCmd` is the exact baseline-capture command run for the SET-DIFF (empty: any failing or erroring test fails check 3); `testGlob` and `testFnPattern` are read by the engine and reach no prompt today |
 | `ghProject` | optional GH Project "Pipeline Status" updates |
 | `planAudit` | adversarial plan-soundness audit before Dev, default `false`; worst case per plan phase is `maxAuditRounds × maxPlanAttempts` scout spawns (4 by default), the same number of plan checks and `maxAuditRounds` audits |
-| `branchOverride` (arg, else `config.branchOverride`) | exact branch name used verbatim instead of `<branchPrefix>issue-<N>` (numbered slices); chars limited to `[A-Za-z0-9._/-]`; skips the config-prefix reconcile. A top-level `branchPrefix` arg that differs from the config is ignored (config wins) and logs a warning + trace `branch-prefix-arg-ignored`; a config.branchPrefix absent or blank falls back to the default prefix and traces `branch-prefix-fallback-default` (no trace when `branchOverride` is set) |
+| `branchOverride` (arg, else `config.branchOverride`) | exact branch name used verbatim instead of `<branchPrefix>issue-<N>` (numbered slices, or any branch you must force); chars limited to `[A-Za-z0-9._/-]`; skips the config-prefix reconcile. A top-level `branchPrefix` arg that differs from the config is ignored (config wins) and logs a warning + trace `branch-prefix-arg-ignored`; a config.branchPrefix absent or blank falls back to the default prefix and traces `branch-prefix-fallback-default` (no trace when `branchOverride` is set) |
 | `planFreshness` | plan-freshness check before Dev: `advisory` (default) warns Nick + traces `plan-stale:<n>` when a plan-declared target file moved on `origin/<baseBranch>`; `gate` escalates before Nick is spawned; `off` skips the probe entirely |
 | `minPluginVersion` | optional, default absent (no check): the oldest engine version the repo accepts, `x.y.z` or `x.y.z-pre.N` (numeric per field, a prerelease below its release). An engine below it returns `escalate` with `reason: plugin-version-too-old` before provisioning, nothing ran; an unusable value throws `Invalid minPluginVersion`. `scripts/plugin-versions.sh` lists the installed versions of the plugin (read-only) so the Lead sees a stale install before launching |
 | `oneWayDoorPaths` | optional, default `[]` (no path-based stop): the repo's own one-way-door paths. A plan whose `targetFiles` match one ends in `design-step-required` before dev. Entry styles: `dir/` prefix, glob (`*` within a segment, `**` across segments, `?`), exact path; a leading `!` excludes (wins over any match) |
@@ -256,7 +256,7 @@ constraints.
 Every value in `.claude/pipeline.config.json` reaches an
 agent as command text or as authoritative instruction: `commands.build`, `commands.test`,
 `commands.format`, `regressionGuard.baselineCmd`, `baseBranch`, `branchPrefix`,
-`preflight.envNote`, `stack`, `repo` and the `ciChecks` names are all interpolated raw into strings an agent is instructed to run or
+`preflight.envNote`, `stack`, `repo`, `worktreeRoot` (its only check is that it is absolute) and the `ciChecks` names are all interpolated raw into strings an agent is instructed to run or
 treat as authoritative, with no quoting or validation, except `provision.extraLinks`, the only one of
 these keys with a path and metacharacter guard in code (`safeLinkPath` in
 `workflows/deliver-pipeline.js`). A pull request touching only `pipeline.config.json` is therefore
@@ -265,13 +265,13 @@ script itself. The `.claude/lgtmgate/*.md` files read from the base, and the fil
 
 ## Local overrides and environment variables
 
-- `.claude/pipeline.config.local.json` is a per-machine file, never versioned (your `.gitignore` keeps it out of git, as `/lgtmgate:init` asks, or the clone's exclude file when `scripts/runtime/agent-context.cjs --accept-oversize` writes it), read from the clone's main tree by every worktree. The workflow reads only `worktreeRoot` from it; the `worktree-create` hook also reads `baseBranch` and `branchPrefix` from it first; `specifics.acceptOversize` is read and written there by `scripts/runtime/agent-context.cjs --accept-oversize`.
+- `.claude/pipeline.config.local.json` is a per-machine file, never versioned (your `.gitignore` keeps it out of git, as `/lgtmgate:init` asks, or the clone's exclude file when `scripts/runtime/agent-context.cjs --accept-oversize` writes it), read from the clone's main tree by every worktree. The workflow reads only `worktreeRoot` from it; the `worktree-create` hook (**Since 1.6**) also reads `baseBranch` and `branchPrefix` from it first; `specifics.acceptOversize` is read and written there by `scripts/runtime/agent-context.cjs --accept-oversize`.
 - Precedence for the worktree root: environment variable, then the local file, then the versioned `.claude/pipeline.config.json`, then the parent directory of the worktree.
 
 | Variable | Read by | Default | Effect |
 |----------|---------|---------|--------|
-| `LGTMGATE_WORKTREE_ROOT` | the Lead at launch, the engine when `process` exists (`resolveWorktreeRoot`), `hooks/lib-worktree-root.sh` (every hook that sources it), `scripts/cleanup-worktree.sh`, `scripts/worktree-inventory.sh`, `scripts/doctor.cjs` | unset | absolute worktree root that wins over both config files; a relative value is ignored |
-| `LGTMGATE_TEMPLATES` | set by `scripts/runtime/probe-run.cjs` for the command it runs (read by the probe commands of `frozen-list.cjs`, `session-root.cjs` and `plan-digest.cjs`) | set by the gate | the plugin `templates` directory of the running probe-run, so a probe command carries no plugin path; never set it by hand |
+| `LGTMGATE_WORKTREE_ROOT` | the Lead at launch, the engine when `process` exists (`resolveWorktreeRoot`), `hooks/lib-worktree-root.sh` (every hook that sources it), `scripts/cleanup-worktree.sh`, `scripts/worktree-inventory.sh`, `scripts/doctor.cjs` | unset | absolute worktree root that wins over both config files; a relative value is not used and does not fall through to the config files: the parent directory of the worktree is used (the hooks only from a linked worktree) |
+| `LGTMGATE_TEMPLATES` | set by `scripts/runtime/probe-run.cjs` for the command it runs (read by the probe commands of `session-root.cjs` and, **Since 1.6**, `frozen-list.cjs` and `plan-digest.cjs`) | set by the gate | the plugin `templates` directory of the running probe-run, so a probe command carries no plugin path; never set it by hand |
 | `LGTMGATE_CONFIG_FILE` | `templates/gh-pipeline-status.sh` | `<repo root>/.claude/pipeline.config.json` | the config file the board-status script reads |
 | `LEAD_MERGE_POLL_MAX` | `scripts/lead-merge.sh` | 30 | number of polls while waiting for the checks of the pushed sha |
 | `LEAD_MERGE_POLL_SLEEP` | `scripts/lead-merge.sh` | 10 | seconds between two polls |
@@ -282,7 +282,7 @@ script itself. The `.claude/lgtmgate/*.md` files read from the base, and the fil
 ## Engineering highlights
 
 - 1035 offline test cases across 5 suites: `scripts/run-flow-suite.cjs` (423 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). You can reproduce every number by running `node scripts/count-tests.cjs`; the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
-- A regression guard based on a SET-DIFF: Morgan captures the failing-test set on the base branch, runs the suite on the branch, and diffs the two sets by test name, so a test that fails only on the branch is the regression.
+- A regression guard based on a SET-DIFF, when `regressionGuard.baselineCmd` is set: Morgan captures the failing-test set on the base branch, runs the suite on the branch, and diffs the two sets by test name, so a test that fails only on the branch is the regression. Without `baselineCmd`, any failing or erroring test blocks.
 
 ## This repo is also a marketplace: the backlog plugin
 
