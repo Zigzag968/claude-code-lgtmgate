@@ -119,8 +119,10 @@ at the second occurrence of such an edit.
   posts the codes as a comment; any refusal ticks nothing and merges nothing (`docs/consumer-reference.md`, Proof
   replay refusals). Only the merge script ticks command boxes; a human gate stays a person's.
 - **Verdict, not ticks (P-10).** Every merge needs the latest sha-bearing review marker to read LGTM
-  on the head, read by script from the first non-blank line after the marker (`LGTM`, or the squash
-  note's `Ready to merge`). A later `REQUIRED_CHANGES` or `REGRESSION_DETECTED` refuses, whatever the
+  on the head, read by script from the first non-blank line after the marker and any
+  leading attribution lines (a line starting `Agent note` or `Lead note`, Markdown decoration aside):
+  `LGTM`, or the squash note's `Ready to merge`. A blocking word written in a skipped line still
+  refuses. A later `REQUIRED_CHANGES` or `REGRESSION_DETECTED` refuses, whatever the
   ticks of the body say. The review-freshness check of the head (P-11: the script's own base merge and
   bump commits do not count as a head change) stays as delivered.
 - **The latest list wins (P-12).** A pull request linked to an issue needs that issue's frozen
@@ -161,7 +163,7 @@ at the second occurrence of such an edit.
   Limit written: a query string on the merge path (`pulls/5/merge?x=y`) is not read as the merge path; the hook sees no merge there.
   Limit written: the hook has a timeout (30 s, `hooks/plugin-hooks.json`); a hook that runs past it is not a refusal, so a merge whose reads take longer than that is outside the guarantee.
   Limit written: a hook crash (any exit code other than 0 or 2) lets the call through.
-  The verdict line: `Ready to merge` counts only as the start of the first line (`Not ready to merge` reads as unknown).
+  The verdict line (after the marker and the leading attribution lines): `Ready to merge` counts only as its start (`Not ready to merge` reads as unknown).
 
 ## Autonomy in unsupervised sessions (hard rule)
 

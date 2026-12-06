@@ -2,8 +2,8 @@
 # Merge preconditions of scripts/lead-merge.sh (#755): the verdict on the head, the link of a pull request to its issue, the frozen
 # acceptance list. Every case runs the real script (scripts/lib/list-gates.sh, scripts/lib/list-check.cjs) against the fake gh of
 # tests/scripts/lib/lead-merge-fixture.sh; the list comments are served per issue ($D/issues/<n>.comments).
-# Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready contract edited-newer absent link-forced link-rule
-#   exception own-copy replay-keys carry fixture-box one-source published-branch. With a section name only that section runs, and the
+# Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready verdict-attribution contract edited-newer absent
+#   link-forced link-rule exception own-copy replay-keys carry fixture-box one-source published-branch. With a section name only that section runs, and the
 #   run FAILS when the name matches no section (a typo can never read as green). Offline, bash 3.2 compatible.
 # Trailer: [test-lead-merge-list] passed=<n> failed=<n>
 set -u
@@ -110,6 +110,61 @@ PY
   refused "verdict-not-ready: 'Not ready to merge: fix the tests' refuses as unknown" "'unknown', not LGTM"
   vcase vn-control "**Ready to merge** (re-attested)"
   merged "verdict-not-ready: control, '**Ready to merge** (re-attested)' still merges"
+fi
+
+if sect verdict-attribution; then
+  acase() { # <name> <line>...: a review whose lines after the marker are <line>..., run through the real script
+    local name="$1"; shift
+    D="$(setup "$name")"; H="$(head_of "$D")"
+    python3 - "$D/comments.json" "$H" "$@" <<'PY'
+import json, sys
+body = "\n".join(["<!-- pipeline-review-round pr=7 sha=%s -->" % sys.argv[2]] + sys.argv[3:])
+json.dump([{"id": 1, "created_at": "2026-01-01T00:00:00Z", "body": body}], open(sys.argv[1], "w"))
+PY
+    : > "$D/comments.keep"; run "$D" "$BASE/plain.md"; rc=$?
+  }
+  LM_BRANCH=""
+  NOTE='Agent note (not decided by the owner): review stage of the delivery pipeline.'
+  SHORT='Agent note (not decided by the owner)'
+  READY='✅ **Ready to merge**'
+  CHANGES='⚠️ **Changes requested**'
+  acase va-issue "$NOTE" "" "$READY"
+  merged "verdict-attribution: the attribution layout of the issue merges"
+  acase va-short "$SHORT" "" "$READY"
+  merged "verdict-attribution: the short attribution layout merges"
+  acase va-decorated '> **Lead note** (not decided by the owner)' '_Agent note_: x' '### Agent note' '- Lead note: y' '`agent note` z' "" "$READY"
+  merged "verdict-attribution: several decorated attribution lines are skipped"
+  acase va-changes "$NOTE" "" "$CHANGES"
+  refused "verdict-attribution: an attributed 'Changes requested' refuses" "'changes', not LGTM"
+  acase va-note-changes 'Agent note: changes requested' "" 'LGTM'
+  refused "verdict-attribution: 'changes requested' in a skipped line blocks a later LGTM" "'changes', not LGTM"
+  acase va-note-required 'Lead note: required_changes' "" 'Ready to merge'
+  refused "verdict-attribution: 'required_changes' in a skipped line blocks a later Ready to merge" "'changes', not LGTM"
+  acase va-note-regression "$SHORT" 'Lead note: regression_detected' "" 'LGTM'
+  refused "verdict-attribution: 'regression_detected' in a second note blocks a later LGTM" "'regression', not LGTM"
+  acase va-alone "$SHORT"
+  refused "verdict-attribution: a note alone refuses as unknown" "'unknown', not LGTM"
+  acase va-inside 'Agent note: ready to merge, LGTM'
+  refused "verdict-attribution: an LGTM inside an attribution line never counts" "'unknown', not LGTM"
+  acase va-notes 'Agent notes: x' "" 'LGTM'
+  refused "verdict-attribution: 'Agent notes' is not an attribution line" "'unknown', not LGTM"
+  acase va-notready "$SHORT" "" 'Not ready to merge'
+  refused "verdict-attribution: a note then 'Not ready to merge' refuses" "'unknown', not LGTM"
+  # the latest marker decides: an older LGTM never outlives a newer attributed refusal
+  D="$(setup va-latest)"; H="$(head_of "$D")"
+  python3 - "$D/comments.json" "$H" "$SHORT" "$CHANGES" <<'PY'
+import json, sys
+marker = "<!-- pipeline-review-round pr=7 sha=%s -->" % sys.argv[2]
+bodies = [marker + "\nLGTM", "\n".join([marker, sys.argv[3], "", sys.argv[4]])]
+json.dump([{"id": i, "created_at": "2026-01-0%dT00:00:00Z" % i, "body": b} for i, b in enumerate(bodies, 1)], open(sys.argv[1], "w"))
+PY
+  : > "$D/comments.keep"; run "$D" "$BASE/plain.md"; rc=$?
+  refused "verdict-attribution: a newer attributed 'Changes requested' wins over an older LGTM" "'changes', not LGTM"
+  # the marker must stay the first line: a note above it makes the comment no review at all
+  # shellcheck source=../../scripts/lib/review-check.sh
+  . "$ROOT/scripts/lib/review-check.sh"
+  got="$(printf '[{"body":"%s\\n<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM"}]\n' "$SHORT" "$H" | review_verdict_state 7 2>&1)"
+  [ "$got" = none ] && ok "verdict-attribution: a note above the marker reads none" || bad "verdict-attribution: note above the marker ($got)"
 fi
 
 if sect contract; then
