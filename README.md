@@ -20,7 +20,7 @@
 - **You** run one command: `/lgtmgate:deliver 142 "Login page shows a stale error after a successful retry"`.
 - **The agents** check the issue is real, write the plan, write the code and review it, in the run's own git worktree. A workflow drives them. A workflow is a script, so the order of the steps is deterministic.
 - **You get back** a pull request where each checklist item was checked against proof, a command's output or an artifact. An item tagged `[human-gate]` is left for you (see [Known limitations](#known-limitations)).
-- **The merge stays yours.** By design no agent step merges (`SECURITY.md`); the one technical gate against a direct merge is the merge hook, with the limits listed under [Known limitations](#known-limitations). The Lead, the session you launched the run from, merges only on your explicit go-ahead. At that moment the merge script replays the proofs (**Since 1.6**): see [Proof replay at merge](#proof-replay-at-merge).
+- **The merge stays yours.** By design no agent step merges (`SECURITY.md`); the one technical gate against a direct merge is the merge hook, with the limits listed under [Known limitations](#known-limitations). The Lead, the session you launched the run from, merges only on your explicit go-ahead. At that moment the merge script replays the proofs (**Since 1.6**), for a pull request linked to an issue: see [Proof replay at merge](#proof-replay-at-merge).
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset=".github/assets/run-workflow-still-dark.svg">
@@ -111,7 +111,7 @@ For the command in the first bullet above:
 
 1. **Theo** reproduces the stale-error state, confirms it's real, hands off to Sam (who runs when: [Agents](#agents)).
    - **Mia** (optional) frames the feature in product terms, before Sam.
-2. **Sam** posts an anchored plan on issue #142: impact table, implementation steps, an acceptance checklist Morgan can verify offline.
+2. **Sam** posts an anchored plan on issue #142: impact table, implementation steps, an acceptance checklist Morgan can verify.
    - An adversarial plan audit (`planAudit`, off by default) can challenge the plan before Nick starts: if the audit finds it not sound, Sam amends it. The rounds are capped, so a disagreement cannot spawn agents indefinitely.
    - `plan-ready`: in the default `auto` mode the run continues to Nick; in `semi` and `manual` it stops here.
 3. **Nick** implements it and opens a draft PR with the checklist copied into the body, unticked.
@@ -144,12 +144,12 @@ The guarantee holds on the merge path, with these limits:
 
 - A deliberate circumvention is outside it: a merge from the web or typed by a person, or a repository without the plugin (see the first limitation under [Known limitations](#known-limitations)).
 - A repository with no CI check at all cannot merge through the script: it waits for at least one check on the pushed commit and refuses to merge when none is reported.
-- The base is read again just before the merge, and a remaining race stays between that read and the merge. An up-to-date ruleset with a required check narrows it.
-- The replay runs the commands of the list on your machine, outside the harness sandbox, and they run the code of the pull request: review the diff, not only the list (`SECURITY.md`).
+- **Since 1.6**, for a linked pull request: the base is read again just before the merge, and a remaining race stays between that read and the merge. An up-to-date ruleset with a required check narrows it.
+- **Since 1.6**: the replay runs the commands of the list on your machine, outside the harness sandbox, and they run the code of the pull request: review the diff, not only the list (`SECURITY.md`).
 
 ## Known limitations
 
-- The merge hook refuses `gh pr merge` only inside a session where it is wired in, and does not parse a merge hidden in a wrapper (`bash -c`, `eval`, `env`, `xargs`); a merge from the GitHub web UI is not intercepted. Treat the hook as a speed bump, not a wall.
+- The merge hook refuses `gh pr merge` only inside a session where it is wired in, and does not parse a merge hidden in a wrapper (`bash -c`, `eval`, `env`, `xargs`) (**Since 1.6**: in 1.5.5 the hook searched the whole command text, so a wrapper did not hide a `gh pr merge`); a merge from the GitHub web UI is not intercepted. Treat the hook as a speed bump, not a wall.
 - The Lead waiting for a go-ahead before merging is a prompt-level convention; nothing in the tooling enforces it.
 - An acceptance-checklist item tagged `[human-gate]` is not ticked on Morgan's proof: the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body. Once it is ticked in the PR body, the engine settles it on the next verdict; the run then no longer waits on it.
 - Probe evals run locally and are not part of CI: in `.github/workflows/guards.yml` the eval results and canary runs report SKIP.
