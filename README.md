@@ -173,7 +173,7 @@ Open Claude Code issues this repository works around:
 - **Nick**: implements the change and the tests Sam's plan specifies (Sam's impact table names what needs testing, not just what to build), opens a draft PR, copies the acceptance checklist into the body. (sonnet)
 - **Morgan**: impartial reviewer, running the regression guard, the convention review, the acceptance-checklist gate and CI verification, then posting a verdict. Never commits. (sonnet)
 
-The Lead (you, or the orchestrator) creates a shared git worktree and launches the Workflow. The step order, checkpoints, and resume logic are scripted inside the plugin's `workflows/deliver-pipeline.js`, not decided by the Lead turn by turn: the Lead's job is to launch it and, in `semi` or `manual` mode, relay a go-ahead at each checkpoint. Theo, Sam, Nick and Morgan work inside that same worktree, cut from the fetched base branch, so plan, code and review sit on one frozen base.
+The Lead (you, or the orchestrator) creates a shared git worktree and launches the Workflow. The step order, checkpoints, and resume logic are scripted inside the plugin's `workflows/deliver-pipeline.js`, not decided by the Lead turn by turn: the Lead's job is to launch it and, in `semi` or `manual` mode, relay your decision to continue at each checkpoint. Theo, Sam, Nick and Morgan work inside that same worktree, cut from the fetched base branch, so plan, code and review sit on one frozen base.
 
 ## Why lgtmgate
 
