@@ -186,7 +186,7 @@ check "[631] an interrupt records nothing" "$ok"
 fresh
 mk "$P3" lgtmgate:Morgan "echo ok" | run_hook
 [ "$(rec_lines)" = "0" ] && ok=1 || ok=0
-check "[631] a command without the cd prefix whose cwd is not the project directory records nothing" "$ok"
+check "[631] a command without the cd prefix whose cwd is not an absolute path records nothing" "$ok"
 fresh
 rm "$D/.pipeline/review-nonce"
 mk "$P3" lgtmgate:Morgan "$(box_cmd 'echo ok')" | run_hook
@@ -220,7 +220,8 @@ mk "$P3" lgtmgate:Morgan "$(box_cmd 'echo ok')" | PATH="$NOJQ" CLAUDE_PLUGIN_DAT
 check "[631] no jq on PATH records nothing" "$ok"
 
 # ---- [662] the bare form: the CLI refuses the cd prefix, the reviewer runs the command from the worktree
-# withcwd <dir|-> sets the payload cwd (- deletes it); run_pd <dir> runs the hook with CLAUDE_PROJECT_DIR set to it
+# withcwd <dir|-> sets the payload cwd (- deletes it); run_pd <dir> runs the hook with the session's launch directory
+# (CLAUDE_PROJECT_DIR) set to it, which the hook does not read
 withcwd() { if [ "$1" = "-" ]; then jq -c 'del(.cwd)'; else jq -c --arg d "$1" '.cwd = $d'; fi; }
 run_pd() { CLAUDE_PROJECT_DIR="$1" CLAUDE_PLUGIN_DATA="$CPD" bash "$HOOK"; }
 key_of() { printf '%s' "$1" | shasum -a 256 | cut -c1-16; }
@@ -238,7 +239,7 @@ check "[662] prefixed call is still recorded under the same key" "$ok"
 fresh
 mk "$P3" lgtmgate:Morgan "$BARE" | withcwd "$D/" | run_pd "$D//"
 [ "$(rec_lines)" = "1" ] && [ "$(jq -r '.key' "$REC")" = "$(key_of "$(box_cmd "$BARE")")" ] && ok=1 || ok=0
-check "[662] bare call with a trailing slash on cwd and on CLAUDE_PROJECT_DIR gets the same key" "$ok"
+check "[662] bare call with a trailing slash on cwd gets the same key" "$ok"
 fresh
 D="$(mktemp -d "$WORK/o'b.XXXXXX")"
 mkdir -p "$D/.pipeline"; printf '%s\n' "$NONCE" > "$D/.pipeline/review-nonce"
@@ -268,24 +269,32 @@ mk "$P3" lgtmgate:Morgan "cd 'oops && $BARE" | withcwd "$D" | run_pd "$D"
 check "[662] malformed cd with cwd as the worktree records nothing and does not fall back to the bare branch" "$ok"
 fresh
 D2="$(mktemp -d "$WORK/wt2.XXXXXX")"
-mkdir -p "$D2/.pipeline"; printf '%s\n' "$NONCE" > "$D2/.pipeline/review-nonce"
 mk "$P3" lgtmgate:Morgan "$BARE" | withcwd "$D2" | (cd "$D" && run_pd "$D")
 [ "$(rec_lines)" = "0" ] && ok=1 || ok=0
-check "[662] hook run from the worktree with a payload cwd elsewhere records nothing" "$ok"
+check "[662] hook run from the worktree with a payload cwd that holds no nonce records nothing" "$ok"
 fresh
 mk "$P2" lgtmgate:Morgan "$BARE" "$ISOLATION" | withcwd "$D" | run_pd "$D"
 [ "$(rec_lines)" = "0" ] && ok=1 || ok=0
 check "[662] PostToolUseFailure carrying the worktree isolation message records nothing" "$ok"
 fresh
 mk "$P3" lgtmgate:Morgan "$BARE" | withcwd "$D" | env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_DATA="$CPD" bash "$HOOK"
-[ "$(rec_lines)" = "0" ] && ok=1 || ok=0
-check "[662] CLAUDE_PROJECT_DIR absent records nothing" "$ok"
+[ "$(rec_lines)" = "1" ] && [ "$(jq -r '.key' "$REC")" = "$(key_of "$(box_cmd "$BARE")")" ] && ok=1 || ok=0
+check "[667] CLAUDE_PROJECT_DIR absent: the bare git box is recorded under the key of the cd line" "$ok"
 fresh
-D2="$(mktemp -d "$WORK/wt2.XXXXXX")"
-mkdir -p "$D2/.pipeline"; printf '%s\n' "$NONCE" > "$D2/.pipeline/review-nonce"
-mk "$P3" lgtmgate:Morgan "$BARE" | withcwd "$D" | run_pd "$D2"
+LEAD="$(mktemp -d "$WORK/lead.XXXXXX")"
+mk "$P3" lgtmgate:Morgan "$BARE" | withcwd "$D" | run_pd "$LEAD"
+[ "$(rec_lines)" = "1" ] && [ "$(jq -r '.key' "$REC")" = "$(key_of "$(box_cmd "$BARE")")" ] && ok=1 || ok=0
+check "[667] outside: bare git box with the session started elsewhere is recorded under the key of the cd line" "$ok"
+fresh
+LEAD="$(mktemp -d "$WORK/lead.XXXXXX")"
+mk "$P3" lgtmgate:Morgan "$(box_cmd "$BARE")" | withcwd "$LEAD" | run_pd "$LEAD"
+[ "$(rec_lines)" = "1" ] && [ "$(jq -r '.key' "$REC")" = "$(key_of "$(box_cmd "$BARE")")" ] && ok=1 || ok=0
+check "[667] outside: cd line of the git box run from the session directory is recorded under the same key" "$ok"
+fresh
+LEAD="$(mktemp -d "$WORK/lead.XXXXXX")"
+mk "$P3" lgtmgate:Morgan "$BARE" | withcwd "$LEAD" | run_pd "$LEAD"
 [ "$(rec_lines)" = "0" ] && ok=1 || ok=0
-check "[662] CLAUDE_PROJECT_DIR different records nothing" "$ok"
+check "[667] outside: bare git box run from the session directory, which holds no nonce, records nothing" "$ok"
 fresh
 mk "$P3" lgtmgate:Morgan "$BARE" | withcwd "$D" | run_pd "$D"
 [ "$(rec_lines)" = "1" ] && ok=1 || ok=0
