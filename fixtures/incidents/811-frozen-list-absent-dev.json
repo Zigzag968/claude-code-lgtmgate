@@ -1,0 +1,43 @@
+{
+  "name": "811-frozen-list-absent-dev",
+  "note": "Issue 811. A launch at entryStage dev on a linked branch with no published list went on and the merge refused the pull request later; the launch now throws frozen-list-absent before any Nick or Morgan call. The issue-795 arguments are reused so every cmd= digest stays valid.",
+  "args": {
+    "pluginRoot": "_",
+    "issue": 795,
+    "brief": "_",
+    "worktreePath": "/wt/root/issue-795",
+    "config": {},
+    "mode": "auto",
+    "entryStage": "dev",
+    "planText": "## Plan\n1. write report.txt\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `ls -l report.txt` shows a file\n- [ ] <!-- ac:2 --> [human-gate] the maintainer confirms the report reads well\n\n## Proof log\n```\n- [ ] <!-- ac:1 --> `ls -l report.txt` shows a file\n```\n"
+  },
+  "calls": {
+    "probe-795-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=dc3e556a33de82f91e3d3c086e61b607988b397e0c834aee0aa7848c6b3354d4 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=dc3e556a33de82f91e3d3c086e61b607988b397e0c834aee0aa7848c6b3354d4 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-795-lines-config-project-recheck-r0": {
+      "line": "PROBE name=lines exit=0 sha=209bf7c018a5733f7991a3cb09f07e5d2bce2233977d4a3c96a19850595b5430 cmd=44ceab4f6de385c0a51d236e74609bb80dbaa1f4e4aee6385dbc304f104ebba9 json={\"lines\":[]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=209bf7c018a5733f7991a3cb09f07e5d2bce2233977d4a3c96a19850595b5430 cmd=44ceab4f6de385c0a51d236e74609bb80dbaa1f4e4aee6385dbc304f104ebba9 json={\"lines\":[]}"
+    },
+    "probe-795-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=df70c44d40d7d0dfa302aadd6fc5a8b3ef14fa8ca16cf9856f73932abae06a33 cmd=bea77369f9357ac99a7061ccc64e6c442ad44b7123b2485a3c6f4db0e1311fee json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=df70c44d40d7d0dfa302aadd6fc5a8b3ef14fa8ca16cf9856f73932abae06a33 cmd=bea77369f9357ac99a7061ccc64e6c442ad44b7123b2485a3c6f4db0e1311fee json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-795-lines-frozen-list-resume-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=e27e0ae2d9e1a0dc66849bfb0c98dacd64140f0bea5b5034d6eb3d2c791f4e09 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=58b6cc7f8294afd6f3c66cab3a84bc3666d0210154e4fe6b880885340a8c548b"
+    },
+    "probe-795-preflight-already-done-r0": {
+      "line": "PROBE name=preflight exit=0 sha=a0350b905a12c8539835966258bf4e77b2ac7a6e555d53eb245209e8e73a8305 cmd=39317557b5cafd75f772aff62ee6cceb983144719cae2b4dd78c3cbe66e81a9a json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=a0350b905a12c8539835966258bf4e77b2ac7a6e555d53eb245209e8e73a8305 cmd=39317557b5cafd75f772aff62ee6cceb983144719cae2b4dd78c3cbe66e81a9a json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}"
+    }
+  },
+  "expect": {
+    "throws": "frozen-list-absent",
+    "callLabelsAbsent": [
+      "nick-",
+      "morgan-"
+    ]
+  }
+}
