@@ -4028,6 +4028,7 @@ if (after('plan', entryStage)) {
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
       samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
       if (itemEntries && contractAbsent(itemEntries, sam.plan)) {
+        trace.push(`plan-proof-commands-absent:${planPass}`)
         log('Plan gate: the items carry commands but the plan carries no `proof-command` line, so no box is bound and the run proves its boxes as today (DEBT(#638))')
       }
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
