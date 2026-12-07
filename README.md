@@ -92,7 +92,7 @@ $ /lgtmgate:deliver 142 "Login page shows a stale error after a successful retry
 
 ## Proof replay at merge
 
-For a pull request linked to an issue, `scripts/lead-merge.sh` runs the proof replay: the commands of the frozen acceptance list run again, in a fresh clone of the pushed commit merged with its base, each `change` box is also run on the old version, and the codes are posted on the pull request. In 1.6 only the merge script ticks command boxes; a `[human-gate]` box is left to the maintainer (the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body). A red or hollow proof refuses the merge and ticks nothing. Details and limits: [docs/proof-replay.md](docs/proof-replay.md).
+For a pull request linked to an issue, `scripts/lead-merge.sh` runs the proof replay: the commands of the frozen acceptance list run again, in a fresh clone of the pushed commit merged with its base, each `change` box is also run on the old version, and the codes are posted on the pull request. In 1.6 only the merge script ticks command boxes; a `[human-gate]` box is left to the maintainer (the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body). A red or hollow proof refuses the merge and ticks nothing. When a green replay record on the pull request already proved the same base, list, replay keys and tree, the script merges on it and replays nothing. Details and limits: [docs/proof-replay.md](docs/proof-replay.md).
 
 The guarantee holds on the merge path, with these limits:
 
