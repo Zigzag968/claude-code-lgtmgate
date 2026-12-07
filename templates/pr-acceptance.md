@@ -92,7 +92,7 @@ when a plan is approved, and it changes only through a new plan — never throug
 relaunch or an edit of the PR description; a run reads the latest published version back. A new plan
 that removes or modifies a box gives a written reason for each such box (`listChangeReasons`), refused
 by script otherwise; adding a box needs none. If the scope changes mid-PR, Sam writes a new plan and
-the checklist follows it (Nick syncs the body). A checklist that contradicts the diff blocks the merge —
+the checklist follows it (the engine writes the new list into the pull request description before the review; a human gate unchanged in the list keeps its tick). A checklist that contradicts the diff blocks the merge —
 a stale criterion is a defect, not a detail.
 
 ### Human gates and the declared limit

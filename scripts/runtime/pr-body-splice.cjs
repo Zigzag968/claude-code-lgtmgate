@@ -147,14 +147,24 @@ function upsertDecisionLog(body, entries) {
 const ACCEPTANCE_START = '<!-- acceptance:start -->'
 const ACCEPTANCE_END = '<!-- acceptance:end -->'
 // Pure. Replaces the acceptance-block CONTENTS (between the LAST unfenced marker pair) with `checklist`
-// (the verbatim `- [ ] ...` lines Sam returns for an amendment round), joined with the line break the body uses.
+// (the rendered `- [ ] ...` lines of the list), joined with the line break the body uses.
 // Returns null — NEVER appends — when `checklist` is empty/blank or either marker is missing from `body`.
+// A checklist with id boxes (#808): the body is returned unchanged when its id lines already read the same; else the block is
+// rewritten by tickAcceptanceBlock, so a human gate whose id and text did not change keeps the state the body has, every other
+// box restarts open and the other lines of the block are kept. It ticks no box the body did not tick.
 function spliceAcceptanceBlock(body, checklist) {
   const list = String(checklist ?? '').trim()
   if (!list) return null
   const source = String(body ?? '')
   const span = acceptanceSpan(source)
   if (span === null) return null
+  const next = acceptanceBoxes(list).textById
+  if (next.size > 0) {
+    const current = acceptanceBoxes(source.slice(span.from, span.to)).textById
+    const same = (id) => current.get(id) === next.get(id)
+    if (current.size === next.size && [...next.keys()].every(same)) return source
+    return tickAcceptanceBlock(source, list, [], [...next.keys()].filter((id) => same(id) && next.get(id).startsWith('[human-gate]')))
+  }
   return source.slice(0, span.from) + span.eol + list.split('\r\n').join('\n').split('\n').join(span.eol) + span.eol + source.slice(span.to)
 }
 // The fence a line leaves open after `fence` (the fence open before it, '' for none): a line opening with 3+ backticks or
@@ -196,9 +206,11 @@ function acceptanceSpan(source) {
 // The lines of the acceptance block text `text` (what acceptanceSpan delimits: it opens and closes with a line break):
 // { checkedById: Map id -> ticked, for each `- [ ]` / `- [x]` line carrying a well-formed `<!-- ac:N -->` comment (an id
 // box, the one kind of line the engine renders), foreign: every other line of the block, verbatim and in order (a box
-// without an id, an `exception:` line, prose, a blank line, a fenced example and what it holds) }. String operations only.
+// without an id, an `exception:` line, prose, a blank line, a fenced example and what it holds), textById: Map id -> the text
+// of that id box after its comment, the visible `**ac:N**` token dropped, trimmed (#808) }. String operations only.
 function acceptanceBoxes(text) {
   const checkedById = new Map()
+  const textById = new Map()
   const foreign = []
   const all = String(text).split('\n')
   if (all.length > 0 && all[0].split('\r').join('') === '') all.shift()
@@ -217,12 +229,18 @@ function acceptanceBoxes(text) {
       if (rest.startsWith('<!-- ac:')) {
         const end = rest.indexOf('-->')
         const digits = end > 0 ? rest.slice(8, end).trim() : ''
-        if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) { checkedById.set(Number(digits), ticked); continue }
+        if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) {
+          const label = rest.slice(end + 3).trim()
+          const token = `**ac:${Number(digits)}** `
+          checkedById.set(Number(digits), ticked)
+          textById.set(Number(digits), label.startsWith(token) ? label.slice(token.length).trim() : label)
+          continue
+        }
       }
     }
     foreign.push(l)
   }
-  return { checkedById, foreign }
+  return { checkedById, foreign, textById }
 }
 // The ids of the boxes of the acceptance block of `body` that are ticked, ascending (the LAST unfenced marker pair);
 // [] when there is no block. Pure.
