@@ -256,7 +256,7 @@ lm_gate_parent_close() {
     refs="$({ printf '%s\0' "$body"; git log -z --format=%B $lm_tips "^origin/$LM_BASE"; } \
       | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?' all "$REPO")" || die "cannot parse closing references"
   else
-    refs="$(printf '%s\n' "$body" | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?' header "$REPO")" || die "cannot parse closing references"
+    refs="$(printf '%s\n' "$body" | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?' header)" || die "cannot parse closing references"
   fi
   refs=" $(printf '%s\n' "$refs" | sed -E 's/^0+([0-9])/\1/' | tr '\n' ' ') "
   for n in $refs; do

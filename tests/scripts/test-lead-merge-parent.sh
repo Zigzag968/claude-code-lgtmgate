@@ -5,7 +5,9 @@
 # a parent with no open child and a parent whose only open child is its own pipeline follow-up merge; an unreadable list refuses, a 404
 # is skipped. Plus (review round 1): a closing keyword outside the header on a non-default base is not counted as an exemption (the
 # parent still refuses); an already-closed named issue is never refused even with an open sub-issue; a closing keyword outside the
-# header on a non-default base closes nothing, so it is not gated at all (no wrongful refusal).
+# header on a non-default base closes nothing, so it is not gated at all (no wrongful refusal). Plus (review #817, finding 1): on a
+# non-default base, an `owner/repo#N` (or full URL) header reference must not count as a real close either — step 8 itself only
+# recognises `#N` there — so it neither exempts a named child nor is itself gated.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -42,6 +44,11 @@ printf 'Refs #10\n\n## What this ships\n- Fixes #20 also\n<!-- acceptance:start 
 # refuse the PR either.
 printf 'Closes #11, Refs #10\n\n## What this ships\n- Also fixes #5 regression\n<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -->\n' \
   > "$BASE/already-closed.md"
+# review #817, finding 1: an `owner/repo#N` reference in the header, on a non-default base. GitHub never auto-closes it there (the
+# default branch is required for any auto-close) and step 8 itself only recognises bare `#N`, so it must count neither as a real
+# close (it must not exempt a named sibling) nor be gated itself (naming a parent nothing would really close).
+body "$BASE/nondefault-url-covers.md" 'Closes #10, Closes o/r#11'
+body "$BASE/nondefault-url-named.md" 'Closes #11, Closes o/r#10'
 # non-default base: develop pushed from the same initial commit as main, so lead-merge.sh can fetch and merge it like any base.
 push_develop() { ( cd "$D/work" && git push -q origin main:develop ) >/dev/null 2>&1; }
 
@@ -122,6 +129,25 @@ push_develop
 RUN_ENV="FAKE_BASE=develop" run "$D" "$BASE/nondefault-refs-only.md"; rc=$?
 [ "$rc" -eq 0 ] && merged && ok "non-default base: a non-header keyword closes nothing, not gated" \
   || bad "non-default base no-close (rc=$rc): $(tail -4 "$D/out")"
+
+# k. on a non-default base, an `owner/repo#N` header reference must not count as a real close (review #817, finding 1): the parent
+# named by the bare `#N` form stays uncovered and the PR is still refused
+repo nondefault-url-covers
+push_develop
+printf '[%s]\n' "$(kid 11 open)" > "$D/issues/10.children"
+RUN_ENV="FAKE_BASE=develop" run "$D" "$BASE/nondefault-url-covers.md"; rc=$?
+refused "$rc" 'PR #7 closes #10, which still has open sub-issues: #11; write Refs #10 instead' \
+  && ok "non-default base: owner/repo#N in the header does not exempt the parent, still refused" \
+  || bad "non-default base url-form exemption (rc=$rc): $(tail -4 "$D/out")"
+
+# l. mirror of k: the owner/repo#N form names a parent that nothing would really close there, so it must not be gated either; #10's
+# own sub-issues are made unreadable to prove they are never even queried (a read failure there would otherwise refuse)
+repo nondefault-url-named
+push_develop
+: > "$D/issues/10.children.fail"
+RUN_ENV="FAKE_BASE=develop" run "$D" "$BASE/nondefault-url-named.md"; rc=$?
+[ "$rc" -eq 0 ] && merged && ok "non-default base: owner/repo#N names a parent that is not gated, merges" \
+  || bad "non-default base url-form mirror (rc=$rc): $(tail -4 "$D/out")"
 
 echo "[lead-merge-parent test] passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
