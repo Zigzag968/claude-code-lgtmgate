@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.57', cutFrom: 'a67d066' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.58', cutFrom: '2e7c3fc' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -912,11 +912,19 @@ function withR2Item(items, text) {
   if (!items || items.some((item) => item.text === text)) return items
   return [...items, { id: items.length + 1, text, humanGate: false, expectedExit: 0, type: 'change' }]
 }
+// #809 — the items minus the engine's own fixture box (that text, no command): a box Sam wrote with that text carries a command and stays.
+function withoutR2Item(items, text) {
+  return items.filter((item) => !(item.text === text && !item.command))
+}
+// The text of the engine's fixture box of one issue.
+function fixtureItemText(fixtureDirectory, issueNumber) {
+  return `fixture \`${fixtureDirectory}/${issueNumber}-*.json\` present, replayed red on base and green on the branch by \`scripts/run-offline.cjs\``
+}
 // #727 — the R2 item text for a scope, an issue type, an issue number and the plan targets; null when R2 does not apply.
 function r2ItemTextFor(scope, kind, issueNumber, targets) {
   if (!scope || kind !== scope.issueType) return null
   if (!(targets || []).some((p) => scope.paths.some((q) => String(p).startsWith(q)))) return null
-  return `fixture \`${scope.fixtureDir}/${issueNumber}-*.json\` present, replayed red on base and green on the branch by \`scripts/run-offline.cjs\``
+  return fixtureItemText(scope.fixtureDir, issueNumber)
 }
 // With ids the line is the checkbox prefix, the machine id comment, then (visible, default) the id as bold text for the
 // human reader, then the tag. The comment stays first: every id reader requires it right after the checkbox prefix.
@@ -4004,6 +4012,10 @@ if (after('plan', entryStage)) {
   if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(), issue, planPath, trace })
   const frozenPrevious = frozenRead.list
   if (frozenPrevious) publishedListInherited = true
+  // #809: Sam is shown, and owes reasons for, her own boxes only; the engine's fixture box is not hers. The version number,
+  // the `unchanged` comparison and the published diff keep the full list.
+  const planFixtureScope = r2ScopeOf(config)
+  const frozenOwnBoxes = frozenPrevious && planFixtureScope ? { ...frozenPrevious, items: withoutR2Item(frozenPrevious.items, fixtureItemText(planFixtureScope.fixtureDir, issue)) } : frozenPrevious
   let sam = null
   let planPass = 0
   let auditRound = 0
@@ -4025,7 +4037,7 @@ if (after('plan', entryStage)) {
 
       sam = await callAgentSafe(
         'sam',
-        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenPrevious) }),
+        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenOwnBoxes) }),
         { agentType: 'Sam', phase: planPhase, schema: SAM, label: `scout-issue-${issue}-${planPass}`, model: scoutModel },
         planPass,
       )
@@ -4057,7 +4069,7 @@ if (after('plan', entryStage)) {
       }
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
       // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
-      const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenPrevious, samAcceptanceItems, sam.listChangeReasons) : []
+      const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenOwnBoxes, samAcceptanceItems, sam.listChangeReasons) : []
       const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues)
       if (listIssues.length > 0) {
         trace.push(`frozen-list-reasons-refused:${planPass}`)
@@ -4228,6 +4240,13 @@ if (after('plan', entryStage)) {
     })
   }
 
+  // #809: the engine's fixture box joins the items BEFORE they are published, so the list and the PR body hold the same boxes.
+  const planFixtureText = r2ItemTextFor(planFixtureScope, issueType, issue, safePlanTargets(sam.targetFiles))
+  if (planFixtureText !== null && samAcceptanceItems) {
+    samAcceptanceItems = withR2Item(samAcceptanceItems, planFixtureText)
+    acceptanceBlock = renderChecklist(samAcceptanceItems)
+  }
+
   // #753: the plan is approved here (every gate above passed): publish the list as the next version when it differs from the
   // latest one. Only this plan-stage exit writes it (never an amendment, a resume or the dev stage). #798: the command carries no
   // list body: pr-write.sh renders it from Sam's files, compares it to `--digest`, posts and reads back; two failures stop the run.
@@ -4238,7 +4257,8 @@ if (after('plan', entryStage)) {
     if (!unchanged) {
       const diff = diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons)
       const body = renderFrozenList({ issue, version, items: samAcceptanceItems, reasons: sam.listChangeReasons, diff, expectedBranchName })
-      const publish = ['--number', issue, '--version', version, '--digest', sha256Hex(body.trimEnd()), '--branch', expectedBranchName]
+      const publish = ['--number', issue, '--version', version, '--digest', sha256Hex(body.trimEnd()), '--branch', expectedBranchName,
+        ...(planFixtureText !== null ? ['--fixture-dir', planFixtureScope.fixtureDir] : [])]
       let written = null
       for (let attempt = 0; attempt < 2 && (!written || written.result === 'failed'); attempt++) {
         written = await prWrite('frozen-list', `frozen-list-v${version}`, attempt, publish)
