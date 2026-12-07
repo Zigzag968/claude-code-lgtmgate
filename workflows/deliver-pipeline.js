@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.56', cutFrom: '6520d90' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.57', cutFrom: 'a67d066' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3367,6 +3367,11 @@ function frozenListUnread() {
     reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
   }
 }
+function frozenListAbsent() {
+  return {
+    reason: `frozen-list-absent: issue #${issue} has no published acceptance list and the branch ${expectedBranchName} is linked to it, so its pull request could not merge; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-absent)`,
+  }
+}
 // Plan gate of the contract (#631): clears the pins, then -> the issues (a plan with no proof-command line has none).
 async function checkProofLines(items, returnedPlan) {
   planDigestPinned = null
@@ -4284,13 +4289,16 @@ if (samPlan === null && (after('dev', entryStage) || after('review', entryStage)
 // #182 — a resume at entryStage dev/review ran no Plan stage in this process: Sam's items are rebuilt from the
 // `<!-- ac:N -->` lines of `planText` (simulate included: the arg alone decides), so Nick still gets the rendered block
 // and Morgan is still asked for `boxes` by id. A plan without ids keeps today's legacy path (items null, block '').
+let linkedListAbsent = false
 if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'review')) {
   samAcceptanceItems = itemsFromPlan(planText)
   // #753: the latest published version of the list wins over whatever planText carries (a relaunch never changes the list).
-  // Nothing published (a run that predates the list): planText decides, as before. Unreadable: nothing runs (#798).
+  // Nothing published on a linked branch is refused (#811, after the already-done guard, so a done issue still answers
+  // already-done); on an unlinked branch planText decides. Unreadable: nothing runs (#798).
   const publishedRead = await readFrozenList('frozen-list-resume')
   if (publishedRead.unread) throw new Error(frozenListUnread().reason)
   const publishedList = publishedRead.list
+  linkedListAbsent = !simulate && !publishedList && expectedBranchName === `${branchPrefix}issue-${issue}`
   if (publishedList) {
     if (JSON.stringify(samAcceptanceItems) !== JSON.stringify(publishedList.items.map(({ id, text, humanGate }) => ({ id, text, humanGate })))) {
       log(`Resume at entryStage='${entryStage}': the published list (version ${publishedList.version}) wins over the boxes of planText.`)
@@ -4380,6 +4388,7 @@ if (entryStage === 'dev' || entryStage === 'review') {
     }
   }
 }
+if (linkedListAbsent) throw new Error(frozenListAbsent().reason)
 
 // #208 — a launch entering at dev|review skips Theo and Sam, so the plan-phase design-step stops never ran in this
 // process: the one the entry can still see is the one-way door announced in `planText`, read by the same parser and
