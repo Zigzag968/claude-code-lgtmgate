@@ -43,7 +43,8 @@
 #       hash differently -> failed/block-mismatch, nothing written.
 #       read the body, splice (scripts/runtime/pr-body-splice.cjs), unchanged -> skipped/unchanged; acceptance
 #       markers absent -> failed/no-markers (never appends); write; re-read; guard (>= 90 % of the pre
-#       length and both acceptance markers) else restore the pre body -> failed/guard-failed-restored.
+#       length, or of the spliced length in acceptance mode where a new list may be shorter (#808), and both
+#       acceptance markers) else restore the pre body -> failed/guard-failed-restored.
 #       --mode tick (#183): --text is the rendered checklist (every box open, `<!-- ac:N -->` ids); the acceptance
 #       block is re-spliced from it with the ids of --ids ticked `[x]`, the ids of --keep (human gates) keeping the
 #       state the body has and every other id open. --ids/--keep are comma-separated digits (may be empty).
@@ -289,6 +290,8 @@ body_splice_op() {
   gh pr edit "$PR" ${REPO:+-R "$REPO"} --body-file ".pipeline/pr-body-$PR.md" >/dev/null 2>&1 || { emit failed write-failed; return; }
   gh pr view "$PR" ${REPO:+-R "$REPO"} --json body -q .body > ".pipeline/pr-body-$PR.post.md" 2>"$ERRF"
   post_len="$(wc -c < ".pipeline/pr-body-$PR.post.md" | tr -d ' ')"
+  # #808: a new acceptance list may be shorter than the old one, so that write is judged against the spliced body
+  if [ "$MODE" = "acceptance" ]; then pre_len="$(wc -c < ".pipeline/pr-body-$PR.md" | tr -d ' ')"; fi
   if node "$SD/pr-body-splice.cjs" guard "$pre_len" ".pipeline/pr-body-$PR.post.md" >/dev/null 2>&1; then
     emit written "" "$post_len"
   else

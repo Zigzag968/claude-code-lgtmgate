@@ -99,6 +99,10 @@
     "probe-123-lines-frozen-list-resume-r0": {
       "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false}]}\"]}",
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false}]}\"]}"
+    },
+    "probe-123-pr-write-list-sync-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=e3fc5f3caee32c829c1570f16c1e26e78d3a3068641aea5a6f9bb8138cc7ff34 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=e3fc5f3caee32c829c1570f16c1e26e78d3a3068641aea5a6f9bb8138cc7ff34 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
     }
   },
   "expect": {
@@ -114,6 +118,8 @@
       "probe:preflight:haiku",
       "branch-check-reconciled",
       "probe:git-rev-list-count:haiku",
+      "probe:pr-write:haiku",
+      "acceptance-synced:0",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "probe:pr-write:haiku",
@@ -130,6 +136,7 @@
       "probe-123-pr-write-run-state-review-r0",
       "probe-123-preflight-branch-r0",
       "probe-123-git-rev-list-count-worktree-behind-42-r0",
+      "probe-123-pr-write-list-sync-r0",
       "preflight-123-42-0",
       "probe-123-pr-state-window-start-r0",
       "morgan-pr-123-42-r0",
