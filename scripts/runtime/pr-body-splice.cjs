@@ -28,8 +28,8 @@
 //   node pr-body-splice.cjs entries <bodyFile|->
 //       prints the round lines (`- round ...`, trimmed) of the real decision-log block as ONE JSON array line; [] with no
 //       block; `-` reads the body from stdin. Exit 0.
-//   node pr-body-splice.cjs guard <preLen> <postFile>
-//       exit 0 = bodyWriteGuardOk (>= 90 % of the pre length and both acceptance markers), 1 = not ok.
+//   node pr-body-splice.cjs guard <refLen> <postFile>
+//       exit 0 = bodyWriteGuardOk (>= 90 % of the reference length pr-write.sh gives and both acceptance markers), 1 = not ok.
 // No network, no regex outside the block.
 
 const fs = require('fs')
