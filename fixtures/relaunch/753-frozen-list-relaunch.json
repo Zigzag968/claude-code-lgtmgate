@@ -276,6 +276,10 @@
         "probe-753-lines-frozen-list-resume-r0": {
           "line": "PROBE name=lines exit=0 sha=06ae76f0f1b66853a9ddcbcee89477fe1738721deb08bb6beff51a4ae851a25f cmd=ce3401cef9c264b2f52807d61f5d60f9d641e86313e42fcb836208d9917e5d55 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
           "verify": "VERIFY ok linesha=fe8e11e38f3cc2c95a4842d8ee52651861fff18753a63aca93056f30f86ab3bf"
+        },
+        "probe-753-pr-write-list-sync-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=26299cbb17b893bcfd3760e71829da1dde54e9e285bca78bb4a662afd58cacec json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=26299cbb17b893bcfd3760e71829da1dde54e9e285bca78bb4a662afd58cacec json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
         }
       },
       "expect": {
@@ -311,6 +315,8 @@
           "probe:pr-write:haiku",
           "probe:preflight:haiku",
           "probe:git-rev-list-count:haiku",
+          "probe:pr-write:haiku",
+          "acceptance-synced:0",
           "probe:pr-state:haiku",
           "probe:pr-state:haiku",
           "boxes-missing:1",
