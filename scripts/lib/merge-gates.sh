@@ -3,6 +3,7 @@
 # bash 3.2 safe. Defines functions only; no side effect on source.
 #   lm_gate_declared_exceptions   validates the `exception:` lines of the acceptance block; sets the global $exc_lines
 #   lm_gate_r2_waivers            needs $exc_lines (empty: no exception declared); refuses an R2 fixture neither present nor waived by name
+#   lm_gate_parent_close          refuses a closing keyword on an issue that still has open sub-issues (1b2b, #656)
 #   lm_gate_self_reference        refuses when the PR changes scripts/lead-merge.sh or scripts/lib/ and the running copy is not the PR's (needs $LM_ARGS, $SCRIPT_DIR)
 # Both take (body, pr_head[, tmp dir]), read the globals PR, REPO, WORKFLOW and use die(), issue_refs() of the main script;
 # lm_gate_declared_exceptions runs first and resets $lm_tips. $LM_BASE is the base branch of the PR (diffs, runner, base workflow),
@@ -235,5 +236,27 @@ EOP
       if [ "$covered" -eq 1 ]; then r2_replay_tip "$t" "$fx" "$lm_tmp"; continue; fi
       r2_fail "issue #$n is type:$r2_type and the PR changes ${r2_paths[*]} but adds or modifies no valid (non-empty JSON) $r2_dir/$n-*.json; add the fixture (replayed red on base, green on the branch) or declare the waiver with 'exception: <what, naming $r2_dir/$n-> — <why> — #M' in the acceptance block (#M an open tech-debt issue, DEBT(#M) marker in the diff)"
     done
+  done
+}
+
+# lm_gate_parent_close <body> <pr_head> <tmp dir> (#656): a closing keyword (PR body or a commit message of the PR, the places GitHub
+# itself reads) must not name an issue that still has open sub-issues, unless this PR closes them too or they are that issue's own
+# pipeline follow-ups (same rule as openSubIssues of scripts/runtime/preflight.sh). A number that does not exist (404) is skipped.
+parent_fail() { echo "FAIL: parent-close: $*; see docs/consumer-reference.md (parent-close)" >&2; die "PR #$PR refused; nothing bumped, nothing merged"; }
+lm_gate_parent_close() {
+  local body="$1" pr_head="$2" tmp="$3" refs n kids k left filter
+  lm_sync_head "$pr_head"
+  refs="$({ printf '%s\0' "$body"; git log -z --format=%B $lm_tips "^origin/$LM_BASE"; } \
+    | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?' all "$REPO")" || die "cannot parse closing references"
+  refs=" $(printf '%s\n' "$refs" | sed -E 's/^0+([0-9])/\1/' | tr '\n' ' ') "
+  for n in $refs; do
+    filter=".[] | select(.state == \"open\") | select((.body // \"\") | contains(\"pipeline-followup:issue-$n:\") | not) | .number"
+    if ! kids="$(gh api "repos/$REPO/issues/$n/sub_issues" --paginate --jq "$filter" 2>"$tmp/parent.err")"; then
+      if grep -qF 'HTTP 404' "$tmp/parent.err"; then continue; fi
+      parent_fail "cannot read the sub-issues of #$n"
+    fi
+    left=""
+    for k in $kids; do case "$refs" in *" $k "*) ;; *) left="$left #$k" ;; esac; done
+    [ -z "$left" ] || parent_fail "PR #$PR closes #$n, which still has open sub-issues:$left; write Refs #$n instead"
   done
 }

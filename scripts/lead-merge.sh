@@ -27,6 +27,9 @@
 #      BUILD line the bump commit writes is not a change) must add or modify `fixtures/incidents/<N>-*.json` holding valid
 #      JSON, unless a valid `exception:` line (1b) naming `fixtures/incidents/<N>-` declares the waiver. Every issue found is checked; a gh error reading one
 #      refuses. Otherwise one `FAIL: r2-waiver: <reason>` line and exit before any fetch-merge, bump, push, checks or merge.
+#   1b2b. parent close (#656): a closing keyword (PR body or a commit message of the PR) naming an issue that still has open
+#      sub-issues this PR does not close (that issue's own pipeline follow-ups apart) refuses with one `FAIL: parent-close:` line, before
+#      any fetch-merge, bump, push, checks or merge.
 #   1b3. self-reference (#455): a PR whose judged tip (1b) changes scripts/lead-merge.sh or a file of scripts/lib/ must be merged
 #      by the PR's own copy of them (content compared with the running $SCRIPT_DIR); otherwise one `FAIL: self-reference` line
 #      naming the command to run from the PR worktree, and exit before any tick, fetch-merge, bump, push, checks or merge.
@@ -202,6 +205,10 @@ lm_gate_declared_exceptions "$body" "$pr_head"
 # --- 1b2. R2 waivers must be declared (#174) -----------------------------------
 # Rule and scope: scripts/lib/merge-gates.sh (lm_gate_r2_waivers).
 lm_gate_r2_waivers "$body" "$pr_head" "$lm_tmp"
+
+# --- 1b2b. no closing keyword on an issue with open sub-issues (#656) ----------
+# Rule: scripts/lib/merge-gates.sh (lm_gate_parent_close).
+lm_gate_parent_close "$body" "$pr_head" "$lm_tmp"
 
 # --- 1b3. self-reference (#455) ---
 # Rule: scripts/lib/merge-gates.sh (lm_gate_self_reference).
