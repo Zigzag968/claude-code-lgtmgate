@@ -240,14 +240,24 @@ EOP
 }
 
 # lm_gate_parent_close <body> <pr_head> <tmp dir> (#656): a closing keyword (PR body or a commit message of the PR, the places GitHub
-# itself reads) must not name an issue that still has open sub-issues, unless this PR closes them too or they are that issue's own
-# pipeline follow-ups (same rule as openSubIssues of scripts/runtime/preflight.sh). A number that does not exist (404) is skipped.
+# itself reads) must not name an issue that still has open sub-issues, unless this PR closes them too, they are that issue's own
+# pipeline follow-ups (same rule as openSubIssues of scripts/runtime/preflight.sh), or the named issue is itself not open (nothing
+# would close it, an open sub-issue of its own or not). The issue's own state is read ONLY once an open, uncovered sub-issue is
+# otherwise found (never unconditionally: the existing "no issue call" cases of lead-merge-gate-cases.sh, run before any merge
+# outcome is known, refuse a bare `issues/<n>` read that is not actually needed). A number that does not exist (404) is skipped.
+# The set of "will really close" refs is the header block (step 8, scripts/lead-merge.sh, closes regardless of base) plus, ONLY
+# when the PR's base is the repository's default branch, every other closing keyword of the body and of a commit message of the
+# PR (the only case GitHub itself auto-closes those too).
 parent_fail() { echo "FAIL: parent-close: $*; see docs/consumer-reference.md (parent-close)" >&2; die "PR #$PR refused; nothing bumped, nothing merged"; }
 lm_gate_parent_close() {
-  local body="$1" pr_head="$2" tmp="$3" refs n kids k left filter
+  local body="$1" pr_head="$2" tmp="$3" refs n kids k left filter state
   lm_sync_head "$pr_head"
-  refs="$({ printf '%s\0' "$body"; git log -z --format=%B $lm_tips "^origin/$LM_BASE"; } \
-    | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?' all "$REPO")" || die "cannot parse closing references"
+  if [ "$LM_BASE" = "$LM_DEFAULT" ]; then
+    refs="$({ printf '%s\0' "$body"; git log -z --format=%B $lm_tips "^origin/$LM_BASE"; } \
+      | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?' all "$REPO")" || die "cannot parse closing references"
+  else
+    refs="$(printf '%s\n' "$body" | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?' header "$REPO")" || die "cannot parse closing references"
+  fi
   refs=" $(printf '%s\n' "$refs" | sed -E 's/^0+([0-9])/\1/' | tr '\n' ' ') "
   for n in $refs; do
     filter=".[] | select(.state == \"open\") | select((.body // \"\") | contains(\"pipeline-followup:issue-$n:\") | not) | .number"
@@ -257,6 +267,12 @@ lm_gate_parent_close() {
     fi
     left=""
     for k in $kids; do case "$refs" in *" $k "*) ;; *) left="$left #$k" ;; esac; done
-    [ -z "$left" ] || parent_fail "PR #$PR closes #$n, which still has open sub-issues:$left; write Refs #$n instead"
+    [ -n "$left" ] || continue
+    if ! state="$(gh api "repos/$REPO/issues/$n" --jq .state 2>"$tmp/parent-state.err")"; then
+      if grep -qF 'HTTP 404' "$tmp/parent-state.err"; then continue; fi
+      parent_fail "cannot read the state of #$n"
+    fi
+    [ "$state" = "open" ] || continue
+    parent_fail "PR #$PR closes #$n, which still has open sub-issues:$left; write Refs #$n instead"
   done
 }
