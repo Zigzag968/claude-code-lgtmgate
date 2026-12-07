@@ -203,6 +203,107 @@ ok9="false"
 assert_case "#313 a path starting with a dash is rejected" "$ok9" \
   "src exit=$exit9a rejected=$rej9a, dst exit=$exit9b rejected=$rej9b (want 2, true)"
 
+# --- #814 a provisioned link leaves the worktree clean for the real lead-merge and cleanup --------
+#
+# The user's own git ignore files are switched off: a global `.venv` rule would hide the defect.
+
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+BASE="$(mktemp -d -p "$FIXTURE_ROOT" "provision-merge.XXXXXX")"
+# shellcheck source=tests/scripts/lib/lead-merge-fixture.sh
+. "$ROOT/tests/scripts/lib/lead-merge-fixture.sh"
+mkdir -p "$BASE/xdg"
+export GIT_CONFIG_GLOBAL=/dev/null XDG_CONFIG_HOME="$BASE/xdg"
+printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -->\n' > "$BASE/good.md"
+
+# link_setup <name>: lead-merge fixture whose feat/x ignores `.venv/` only and lives in a linked worktree
+# $d/wtroot/wt, with the main tree's .venv provisioned into it; prints the fixture dir
+link_setup() {
+  local d
+  d="$(setup "$1")"
+  ( cd "$d/work" && printf '.venv/\n' > .gitignore && git add .gitignore && git commit -qm ignore \
+    && git push -q origin feat/x && git checkout -q main ) >/dev/null 2>&1
+  mkdir -p "$d/wtroot" "$d/work/.venv"
+  : > "$d/work/.venv/keep"
+  git -C "$d/work" worktree add -q "$d/wtroot/wt" feat/x
+  PROVISION_ENV_SYMLINK=forbidden bash "$PROVISION" "$d/wtroot/wt" .venv .venv >/dev/null 2>&1
+  echo "$d"
+}
+link_merge() { RUN_CWD="$1/wtroot/wt" LGTMGATE_WORKTREE_ROOT="$1/wtroot" run "$1" "$BASE/good.md"; }
+
+d10="$(link_setup merge)"
+link_merge "$d10"
+exit10=$?
+link10="$(bool test -L "$d10/wtroot/wt/.venv")"
+merged10="$(bool grep -q '^gh pr merge ' "$d10/log")"
+ok10="false"
+[ "$exit10" -eq 0 ] && [ "$link10" = "true" ] && [ "$merged10" = "true" ] && ok10="true"
+assert_case "#814 lead-merge merges a worktree whose only untracked entry is the provisioned link" "$ok10" \
+  "exit=$exit10 (want 0), link=$link10, merge_call=$merged10"
+
+d11="$(link_setup cleanup)"
+RUN_FLAGS="--cleanup"
+link_merge "$d11"
+exit11=$?
+RUN_FLAGS=""
+gone11="$(bool test ! -e "$d11/wtroot/wt")"
+removed11="$(bool grep -q 'lead-merge: REMOVED ' "$d11/out")"
+kept11="$(bool test -f "$d11/work/.venv/keep")"
+ok11="false"
+[ "$exit11" -eq 0 ] && [ "$gone11" = "true" ] && [ "$removed11" = "true" ] && [ "$kept11" = "true" ] && ok11="true"
+assert_case "#814 cleanup removes a worktree holding the provisioned link, main tree content kept" "$ok11" \
+  "exit=$exit11 (want 0), gone=$gone11, removed_line=$removed11, main_venv_kept=$kept11"
+
+d12="$(link_setup other)"
+: > "$d12/wtroot/wt/other.txt"
+link_merge "$d12"
+exit12=$?
+unclean12="$(bool grep -q 'working tree not clean' "$d12/out")"
+out12c="$(PATH="$BASE/bin:$PATH" FAKE_LOG="$d12/log" LGTMGATE_WORKTREE_ROOT="$d12/wtroot" \
+  bash "$ROOT/scripts/cleanup-worktree.sh" "$d12/wtroot/wt" 2>&1)"
+exit12c=$?
+dirty12="$(bool bash -c 'printf "%s" "$1" | grep -q "class dirty"' _ "$out12c")"
+pair12="$(new_git_pair)"
+main12="${pair12% *}"; wt12="${pair12#* }"
+mkdir -p "$main12/nested/dir"
+bash "$PROVISION" "$wt12" "nested/dir" "linked/dir" >/dev/null 2>&1
+: > "$wt12/linked/real"
+sibling12="$(bool test -n "$(git -C "$wt12" status --porcelain)")"
+ok12="false"
+[ "$exit12" -ne 0 ] && [ "$unclean12" = "true" ] && [ "$exit12c" -eq 1 ] && [ "$dirty12" = "true" ] \
+  && [ "$sibling12" = "true" ] && ok12="true"
+assert_case "#814 another untracked file still blocks the merge and the cleanup" "$ok12" \
+  "merge exit=$exit12 not_clean=$unclean12, cleanup exit=$exit12c dirty=$dirty12, file beside a nested link seen=$sibling12"
+
+# twice on the same worktree: one line
+d13="$(link_setup once)"
+PROVISION_ENV_SYMLINK=forbidden bash "$PROVISION" "$d13/wtroot/wt" .venv .venv >/dev/null 2>&1
+count13="$(command grep -cxF '/.venv' "$d13/work/.git/info/exclude")"
+# an ignore rule that already matches the link: no line
+pair13a="$(new_git_pair)"
+main13a="${pair13a% *}"; wt13a="${pair13a#* }"
+mkdir -p "$main13a/.venv"
+printf '.venv\n' > "$wt13a/.gitignore"
+bash "$PROVISION" "$wt13a" ".venv" ".venv" >/dev/null 2>&1
+ignored13="$(bool bash -c '! grep -qxF "/.venv" "$1"' _ "$main13a/.git/info/exclude")"
+# a nested dst and the implicit .env link: clean tree, also with an exclude file lacking its final newline
+pair13b="$(new_git_pair)"
+main13b="${pair13b% *}"; wt13b="${pair13b#* }"
+mkdir -p "$main13b/nested/dir" "$main13b/.git/info"
+echo "SECRET=1" > "$main13b/.env"
+printf 'keep-me' > "$main13b/.git/info/exclude"
+bash "$PROVISION" "$wt13b" "nested/dir" "linked/dir" >/dev/null 2>&1
+clean13="$(bool test -z "$(git -C "$wt13b" status --porcelain 2>&1)")"
+newline13="$(bool command grep -qxF 'keep-me' "$main13b/.git/info/exclude")"
+# a dst outside the allowed alphabet: warned, never written
+out13c="$(bash "$PROVISION" "$wt13b" "nested/dir" "a*" 2>&1)"
+warned13="$(bool bash -c 'printf "%s" "$1" | grep -qF "WARN link not excluded from git: a*"' _ "$out13c")"
+noglob13="$(bool bash -c '! grep -qF "a*" "$1"' _ "$main13b/.git/info/exclude")"
+ok13="false"
+[ "$count13" = "1" ] && [ "$ignored13" = "true" ] && [ "$clean13" = "true" ] && [ "$newline13" = "true" ] \
+  && [ "$warned13" = "true" ] && [ "$noglob13" = "true" ] && ok13="true"
+assert_case "#814 one exclude entry per unmatched link, none for an ignored or disallowed dst" "$ok13" \
+  "lines=$count13 (want 1), ignored_adds_none=$ignored13, nested_and_env_clean=$clean13, prior_line_kept=$newline13, warned=$warned13, glob_not_written=$noglob13"
+
 # --- summary -------------------------------------------------------------
 
 status="ok"
