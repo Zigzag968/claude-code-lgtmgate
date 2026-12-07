@@ -149,6 +149,8 @@ jobs:
         run: bash tests/scripts/test-lead-merge-list.sh
       - name: lead-merge proof replay test
         run: bash tests/scripts/test-proof-replay.sh
+      - name: replay record test
+        run: bash tests/scripts/test-replay-record.sh
       - name: review record informative test
         run: bash tests/scripts/test-review-informative.sh
       - name: marker spelling parity test
