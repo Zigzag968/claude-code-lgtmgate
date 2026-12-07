@@ -1,0 +1,38 @@
+{
+  "name": "808-splice-keeps-gate-tick",
+  "blocks": [
+    "prBodySplice"
+  ],
+  "cases": [
+    {
+      "fn": "spliceAcceptanceBlock",
+      "args": [
+        "Closes #808\n\n<!-- acceptance:start -->\n- [ ] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [x] <!-- ac:2 --> **ac:2** [human-gate] a person judges the wording\n- [x] <!-- ac:3 --> **ac:3** [human-gate] a person judges the layout\nexception: fixture waived — no incident — #1\n<!-- acceptance:end -->\n\ntail\n",
+        "- [ ] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [ ] <!-- ac:2 --> **ac:2** [human-gate] a person judges the wording\n- [ ] <!-- ac:3 --> **ac:3** [human-gate] a person judges the layout on a narrow screen"
+      ],
+      "expect": {
+        "returns": "Closes #808\n\n<!-- acceptance:start -->\n- [ ] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [x] <!-- ac:2 --> **ac:2** [human-gate] a person judges the wording\n- [ ] <!-- ac:3 --> **ac:3** [human-gate] a person judges the layout on a narrow screen\nexception: fixture waived — no incident — #1\n<!-- acceptance:end -->\n\ntail\n"
+      }
+    },
+    {
+      "fn": "spliceAcceptanceBlock",
+      "args": [
+        "Closes #808\n\n<!-- acceptance:start -->\n- [ ] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [x] <!-- ac:2 --> **ac:2** [human-gate] a person judges the wording\n- [x] <!-- ac:3 --> **ac:3** [human-gate] a person judges the layout\nexception: fixture waived — no incident — #1\n<!-- acceptance:end -->\n\ntail\n",
+        "- [ ] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [ ] <!-- ac:2 --> **ac:2** [human-gate] a person judges the layout\n- [ ] <!-- ac:3 --> **ac:3** [human-gate] a person judges the wording"
+      ],
+      "expect": {
+        "returns": "Closes #808\n\n<!-- acceptance:start -->\n- [ ] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [ ] <!-- ac:2 --> **ac:2** [human-gate] a person judges the layout\n- [ ] <!-- ac:3 --> **ac:3** [human-gate] a person judges the wording\nexception: fixture waived — no incident — #1\n<!-- acceptance:end -->\n\ntail\n"
+      }
+    },
+    {
+      "fn": "spliceAcceptanceBlock",
+      "args": [
+        "Closes #808\n\n<!-- acceptance:start -->\n- [x] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [x] <!-- ac:2 --> **ac:2** [human-gate] a person judges the wording\n- [x] <!-- ac:3 --> **ac:3** [human-gate] a person judges the layout\nexception: fixture waived — no incident — #1\n<!-- acceptance:end -->\n\ntail\n",
+        "- [ ] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [ ] <!-- ac:2 --> **ac:2** [human-gate] a person judges the wording\n- [ ] <!-- ac:3 --> **ac:3** [human-gate] a person judges the layout"
+      ],
+      "expect": {
+        "returns": "Closes #808\n\n<!-- acceptance:start -->\n- [x] <!-- ac:1 --> **ac:1** the label is formatted per locale\n- [x] <!-- ac:2 --> **ac:2** [human-gate] a person judges the wording\n- [x] <!-- ac:3 --> **ac:3** [human-gate] a person judges the layout\nexception: fixture waived — no incident — #1\n<!-- acceptance:end -->\n\ntail\n"
+      }
+    }
+  ]
+}
