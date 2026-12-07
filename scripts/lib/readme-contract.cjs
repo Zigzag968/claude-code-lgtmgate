@@ -1,14 +1,16 @@
 'use strict'
 // readme-contract.cjs — the rule behind the `readme-contract` guard (#159). stdlib only, reads files, never git.
-// README.md keeps its status and limitations sections, its dynamic badges, a row for every configuration key,
-// every environment variable the scripts read, and the test numbers the suites report.
+// README.md keeps its status and limitations sections, its dynamic badges, the test numbers the suites report and a link
+// to docs/configuration.md; that page keeps a row for every configuration key and every environment variable the scripts read.
 
 const fs = require('fs')
 const path = require('path')
 const { extractConfig } = require('./consumer-reference.cjs')
 const countTests = require('./count-tests.cjs')
 
-const SECTIONS = ['Status', 'Known limitations', 'Use at your own risk', 'Local overrides and environment variables']
+const SECTIONS = ['Status', 'Known limitations', 'Use at your own risk']
+const CONFIG_DOC = 'docs/configuration.md'
+const CONFIG_LINK = /\]\(docs\/configuration\.md(?:#[^)\s]*)?\)/
 const ENV_SECTION = 'Local overrides and environment variables'
 const BADGES = [
   'actions/workflows/guards.yml/badge.svg',
@@ -27,8 +29,8 @@ const FAIL = 'FAIL: readme-contract:'
 const readOr = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
 
 // Text of the `## <title>` section, up to the next `## ` heading; null when absent.
-function section(readme, title) {
-  const lines = readme.split('\n')
+function section(markdown, title) {
+  const lines = markdown.split('\n')
   const at = lines.findIndex((line) => line.replace(/\s+$/, '') === `## ${title}`)
   if (at === -1) return null
   const next = lines.findIndex((line, index) => index > at && /^## /.test(line))
@@ -36,9 +38,9 @@ function section(readme, title) {
 }
 
 // Config keys documented: the leading identifier of every code span in the first cell of every table row.
-function documentedKeys(readme) {
+function documentedKeys(markdown) {
   const keys = new Set()
-  for (const line of readme.split('\n')) {
+  for (const line of markdown.split('\n')) {
     if (!line.startsWith('|')) continue
     const first = line.replace(/^\|/, '').split(/(?<!\\)\|/)[0]
     for (const span of first.matchAll(/`([^`]+)`/g)) {
@@ -94,6 +96,25 @@ function countProblems(readme, counts) {
   return found
 }
 
+// The reference half of the contract: README.md links to CONFIG_DOC, and CONFIG_DOC documents every key and variable.
+function referenceProblems(root, readme) {
+  const found = []
+  if (!CONFIG_LINK.test(readme)) found.push(`${FAIL} README.md has no link to ${CONFIG_DOC}`)
+  const text = readOr(path.join(root, CONFIG_DOC))
+  if (text === null) return [...found, `${FAIL} ${CONFIG_DOC} is missing`]
+  const documented = documentedKeys(text)
+  const required = new Map(extractConfig(root).map((key) => [key, 'workflows/deliver-pipeline.js']))
+  const template = readOr(path.join(root, 'templates/pipeline.config.template.json'))
+  if (template !== null) {
+    try { for (const key of Object.keys(JSON.parse(template))) if (!required.has(key)) required.set(key, 'top-level key of templates/pipeline.config.template.json') } catch (_) { found.push(`${FAIL} templates/pipeline.config.template.json is not valid JSON`) }
+  }
+  for (const [key, source] of required) if (!documented.has(key)) found.push(`${FAIL} the configuration table of ${CONFIG_DOC} has no row for config key '${key}' (${source})`)
+  const environmentText = section(text, ENV_SECTION)
+  if (environmentText === null) found.push(`${FAIL} ${CONFIG_DOC} has no section '## ${ENV_SECTION}'`)
+  for (const [name, file] of environmentNames(root)) if (!(environmentText || '').includes('`' + name + '`')) found.push(`${FAIL} the section '${ENV_SECTION}' of ${CONFIG_DOC} does not document environment variable ${name} (read in ${file})`)
+  return found
+}
+
 // problems(root, countsFile) -> FAIL messages (empty when clean). countsFile: JSON map label -> count; absent, the suites run.
 function problems(root, countsFile) {
   const readme = readOr(path.join(root, 'README.md'))
@@ -106,15 +127,7 @@ function problems(root, countsFile) {
   for (const match of readme.matchAll(/img\.shields\.io\/badge\/[^)\s"]*/g)) {
     if (/\d/.test(match[0])) found.push(`${FAIL} hand-written number in badge URL: ${match[0]}`)
   }
-  const documented = documentedKeys(readme)
-  const required = new Map(extractConfig(root).map((key) => [key, 'workflows/deliver-pipeline.js']))
-  const template = readOr(path.join(root, 'templates/pipeline.config.template.json'))
-  if (template !== null) {
-    try { for (const key of Object.keys(JSON.parse(template))) if (!required.has(key)) required.set(key, 'top-level key of templates/pipeline.config.template.json') } catch (_) { found.push(`${FAIL} templates/pipeline.config.template.json is not valid JSON`) }
-  }
-  for (const [key, source] of required) if (!documented.has(key)) found.push(`${FAIL} the configuration table has no row for config key '${key}' (${source})`)
-  const environmentText = section(readme, ENV_SECTION) || ''
-  for (const [name, file] of environmentNames(root)) if (!environmentText.includes('`' + name + '`')) found.push(`${FAIL} the section '${ENV_SECTION}' does not document environment variable ${name} (read in ${file})`)
+  found.push(...referenceProblems(root, readme))
   let counts
   try {
     counts = countsFile ? JSON.parse(fs.readFileSync(countsFile, 'utf8')) : countTests.countAll(root).counts

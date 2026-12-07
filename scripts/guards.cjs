@@ -76,9 +76,9 @@
 //      remedy in docs/consumer-reference.md, or a name in scripts/consumer-reference-baseline.json; a row for a name the code no longer
 //      emits, an empty remedy, a baseline name that is gone or already has a row, and a baseline name absent from origin/main's baseline
 //      each FAIL. The rule lives in scripts/lib/consumer-reference.cjs.
-//   readme-contract (#159): README.md keeps its Status, Known limitations, Use at your own risk and environment-variable sections, its dynamic badges
-//      (no number typed in a badge URL), a row for every config key and a documented variable for every override the code reads, and the test numbers
-//      the suites report (scripts/count-tests.cjs). The rule lives in scripts/lib/readme-contract.cjs.
+//   readme-contract (#159): README.md keeps its Status, Known limitations and Use at your own risk sections, its dynamic badges (no number typed
+//      in a badge URL), the test numbers the suites report (scripts/count-tests.cjs) and a link to docs/configuration.md; that page keeps a row for
+//      every config key and, in its environment-variable section, every override the code reads. The rule lives in scripts/lib/readme-contract.cjs.
 //
 // Env (test seams, all optional)
 //   GUARDS_ONLY            comma list among r1,wired,guard-steps,version,parity,budgets,instructions,status,phases,init-stubs,audit,consumer-reference,canary-step,readme-contract,launch-bytes (default: all)
@@ -577,7 +577,7 @@ function checkCanaryStep() {
 function checkReadmeContract() {
   const found = readmeContract.problems(ROOT, process.env.GUARDS_TEST_COUNTS)
   if (found.length) { for (const problem of found) bad(problem); return }
-  out('PASS: readme-contract: README.md keeps its sections, dynamic badges, config rows, environment variables and test counts')
+  out('PASS: readme-contract: README.md keeps its sections, dynamic badges, test counts and configuration link; docs/configuration.md keeps the config rows and environment variables')
 }
 
 const CHECKS = { r1: checkR1, wired: checkWired, 'guard-steps': checkGuardSteps, version: checkVersion, parity: checkSamParity, budgets: checkDocumentBudgets, instructions: checkInstructionsWired, status: checkStatusTable, phases: checkPhaseTitles, 'init-stubs': checkInitStubs, audit: checkAudit, 'consumer-reference': checkConsumerReference, 'canary-step': checkCanaryStep, 'readme-contract': checkReadmeContract, 'launch-bytes': () => { failed += require('./lib/launch-bytes.cjs').run(ROOT, out) } }

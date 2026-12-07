@@ -136,7 +136,7 @@ to consult — no separate file to keep in sync.
 
 **`config.preflight.envNote` is TRUSTED-OPERATOR input, injected unescaped ahead of the hard
 preflight checks** — same exposure class as `commands.test` / `regressionGuard.baselineCmd` (see
-README.md's "How it stays generic" trust warning for the full enumeration). A PR touching only
+the trust warning in `docs/configuration.md` for the full enumeration). A PR touching only
 `pipeline.config.json` is a code-review surface, not inert data.
 
 **Enforcement is mechanical since the public switch (2026-09-29).** `.github/workflows/guards.yml`
