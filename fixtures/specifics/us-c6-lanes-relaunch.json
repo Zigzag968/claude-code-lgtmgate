@@ -284,6 +284,7 @@
           "probe:pr-write:haiku",
           "lanes:ios",
           "probe:lines:haiku",
+          "plan-proof-commands-absent:1",
           "lanes:theo=ios,paths=-",
           "probe:pr-write:haiku",
           "probe:lines:haiku",
