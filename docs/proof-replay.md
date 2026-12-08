@@ -105,6 +105,7 @@ What is not cleaned: the tools found on `PATH`, the caches under the real `HOME`
 - A pull request already out of draft stays out when the ready replay refuses (#831).
 - With an open human gate the ready replay does not read the verdict, a blocking one included; the pull request stays in draft.
 - A head pushed between the ready replay's second read of the head and the undraft is not seen; that head lacks the status.
+- A red after a green on the same head keeps the success status `lgtmgate/proof-replay`: the merge replays (`record-red`), but a required status does not block the Merge button on it.
 
 ## What the review record does and does not say
 
