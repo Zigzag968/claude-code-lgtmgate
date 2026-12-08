@@ -7,7 +7,7 @@
 //   node proof-replay.cjs config < config.json     the replay settings of a pipeline.config.json, defaults applied; rc 1 names a wrong type
 //   node proof-replay.cjs run <list.json> <settings.json> <base> <base-sha> <sha> <results.json>   (cwd: a checkout whose origin is cloned)
 //        rc 0 every box passed; rc 1 a proof refusal, rc 3 an environment refusal, each printed on stdout as `<name><TAB><cause>`
-//        optional flags after the results file (#822): `--source <dir>` clones from that folder (its commit need not be on origin);
+//        optional flags after the results file (#822): `--source <dir>` fetches <sha> from that folder (it need not be on origin);
 //        `--all-reds` runs every box and prints one line per refused box instead of stopping at the first; `--before <command>` runs in
 //        the clone after replayPrepare and before the first box, a failure being the refusal `ready-audit`
 //   node proof-replay.cjs ids <list.json> <gates|fixture|proven> [results.json]   a comma list of ids
@@ -136,11 +136,10 @@ function makeClone(run) {
   state.workFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-replay-'))
   const folders = { tree: path.join(state.workFolder, 'tree'), temporary: path.join(state.workFolder, 'tmp'), log: path.join(state.workFolder, 'output.log') }
   fs.mkdirSync(folders.temporary)
-  gitOrRefuse(process.cwd(), ['clone', '--quiet', '--no-checkout', run.flags.source || url, folders.tree], 'replay-clone', 'git clone of origin failed')
-  if (run.flags.source) gitOrRefuse(folders.tree, ['remote', 'set-url', 'origin', url], 'replay-clone', 'the origin URL cannot be set')
-  // A clone of `--source` holds that folder's branches under origin/*: every head of the real origin replaces them (#822).
-  const heads = run.flags.source ? ['--prune', 'origin', '+refs/heads/*:refs/remotes/origin/*'] : ['origin', `+refs/heads/${run.base}:refs/remotes/origin/${run.base}`]
-  gitOrRefuse(folders.tree, ['fetch', '--quiet', ...heads], 'replay-clone', `origin/${run.base} cannot be fetched`)
+  gitOrRefuse(process.cwd(), ['clone', '--quiet', '--no-checkout', url, folders.tree], 'replay-clone', 'git clone of origin failed')
+  // `--source` brings only a commit that origin does not hold: every ref a box may read stays that of a clone of origin (#822).
+  if (run.flags.source) gitOrRefuse(folders.tree, ['fetch', '--quiet', '--no-tags', run.flags.source, run.sha], 'replay-clone', `the commit ${run.sha} cannot be fetched from the source folder`)
+  gitOrRefuse(folders.tree, ['fetch', '--quiet', 'origin', `+refs/heads/${run.base}:refs/remotes/origin/${run.base}`], 'replay-clone', `origin/${run.base} cannot be fetched`)
   gitOrRefuse(folders.tree, ['checkout', '--quiet', '--detach', run.sha], 'replay-clone', `the pushed SHA ${run.sha} cannot be checked out`)
   return folders
 }

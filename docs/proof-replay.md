@@ -52,7 +52,7 @@ Any doubt, an unreadable input included, replays. The refusal names are in [cons
 2. Clone the local repository into a temporary folder, point its `origin` at the repository and check out the PR head.
 3. Pre-checks, which write nothing: review freshness, the verdict and the frozen list, the link to an issue, open boxes without id, declared exceptions, R2 waivers, the replay keys and body boxes, the base merged into the head, the fixture box.
 4. Untick the command boxes.
-5. On the merged commit: `replayPrepare`, the audit of the merged tree when the repository holds one, every command box, then the old version. Every refused box is reported, not only the first.
+5. On the merged commit, in a fresh clone of `origin` to which only that commit is added (branches and tags are those the merge replay sees): `replayPrepare`, the audit of the merged tree when the repository holds one, every command box, then the old version. Every refused box is reported, not only the first.
 6. A red posts one record and changes nothing else.
 7. On green, in this order: the PR head is read again, the record is posted, the proven boxes are ticked, the commit status `lgtmgate/proof-replay` is set on the PR head, the pull request is taken out of draft.
 
@@ -106,6 +106,7 @@ What is not cleaned: the tools found on `PATH`, the caches under the real `HOME`
 - With an open human gate the ready replay does not read the verdict, a blocking one included; the pull request stays in draft.
 - A head pushed between the ready replay's second read of the head and the undraft is not seen; that head lacks the status.
 - A red after a green on the same head keeps the success status `lgtmgate/proof-replay`: the merge replays (`record-red`), but a required status does not block the Merge button on it.
+- In the ready replay `origin/<head branch>` is the pull request head, not the commit that carries the base merge (nothing is pushed); in the merge replay it is the commit replayed.
 
 ## What the review record does and does not say
 

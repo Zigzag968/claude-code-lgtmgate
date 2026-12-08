@@ -78,6 +78,23 @@ green_origin_refs() {
   ( cd "$D/work" && git checkout -q -b local-only ) >/dev/null 2>&1
   qrun
   expect_ready "green: a branch only the checkout holds is not an origin branch"
+  green_clone_refs
+}
+
+# The other refs a box may read are those of a clone of origin too: the local default branch, origin/HEAD and the tags.
+green_clone_refs() {
+  qsetup refs-default 'non-regression|0|! git diff --name-only main...HEAD | grep -qF f.txt'; rmain base.txt moved; qrun
+  expect_ready_refusal "green: the bare default branch name resolves, so a box refuting the change is red" 'ready-replay: REFUSED replay-red: box ac:2' 1
+  qsetup refs-origin-head 'non-regression|0|git diff --quiet origin/HEAD -- f.txt'; qrun
+  expect_ready_refusal "green: origin/HEAD is the default branch, not the pull request head" 'ready-replay: REFUSED replay-red: box ac:2' 1
+  qsetup refs-local-tag 'non-regression|1|git rev-parse --verify --quiet refs/tags/local-only'
+  ( cd "$D/work" && git tag local-only ) >/dev/null 2>&1
+  qrun
+  expect_ready "green: a tag only the checkout holds is absent"
+  qsetup refs-origin-tag 'non-regression|0|git rev-parse --verify --quiet refs/tags/origin-only'
+  git --git-dir="$D/origin.git" tag origin-only main
+  qrun
+  expect_ready "green: a tag only origin holds is present"
 }
 
 # git exports GIT_DIR and its family to hooks and aliases; the script must not act on that repository.
