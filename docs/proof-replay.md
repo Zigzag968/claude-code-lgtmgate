@@ -27,7 +27,7 @@ A replay comment whose verdict states a proof outcome starts with one machine li
 
 - `sha`: the commit proved. `base`: the base tip merged into it. `tree`: the git tree of `sha`. `list`: the frozen list version.
 - `keys`: the first 16 hex digits of the sha256 of the JSON array of `replayPrepare`, `replayEnv`, `replayTimeout` and `testPaths`, defaults applied.
-- `sandbox`: `no` when the replay ran outside the harness sandbox.
+- `sandbox`: `no` when the replay ran outside the harness sandbox, `yes` inside it (the ready replay only).
 - `verdict`: `green`; `red` (`replay-red`, `replay-timeout`, `replay-fixture`); `proof-wrong` (`replay-hollow`). `red`: the refused box ids, or `none`.
 - `fixture`: `proven`, `waived`, `none` or `unproven`.
 
@@ -46,9 +46,9 @@ Any doubt, an unreadable input included, replays. The refusal names are in [cons
 
 ## Ready replay
 
-`scripts/ready-replay.sh <N> [-R owner/repo]` replays the same list before the pull request is ready for review. It runs in one call, outside the harness sandbox, from a checkout of the repository. It pushes and merges nothing and does not write that checkout.
+`scripts/ready-replay.sh <N> [-R owner/repo]` replays the same list before the pull request is ready for review. It runs from a checkout of the repository, inside a harness sandbox or outside it, and stays where it is started. It pushes and merges nothing and does not write that checkout. Without `--slice` it runs to its end in one call.
 
-1. Refuse inside a sandbox; the pull request must be open.
+1. The pull request must be open.
 2. Clone the local repository into a temporary folder, point its `origin` at the repository and check out the PR head.
 3. Pre-checks, which write nothing: review freshness, the verdict and the frozen list, the link to an issue, open boxes without id, declared exceptions, R2 waivers, the replay keys and body boxes, the base merged into the head, the fixture box.
 4. Untick the command boxes.
@@ -60,20 +60,36 @@ When a human gate is unticked at the start, the verdict and the gates are not ch
 
 In its record, `sha` is the pull request head, `base` is the base tip merged with it and `tree` is the tree of that merge, so `scripts/lead-merge.sh` reads it by the rules above.
 
-Exit codes: 0 green; 1 a refusal (a proof or a pre-check); 3 the environment or a failed write. The names are in [consumer-reference.md](consumer-reference.md) (Ready replay, Proof replay refusals).
+Exit codes: 0 green; 1 a refusal (a proof or a pre-check); 3 the environment or a failed write; 4 a slice ended, run the same call again. The names are in [consumer-reference.md](consumer-reference.md) (Ready replay, Proof replay refusals).
 
 The status `lgtmgate/proof-replay` is set by this script and by the merge script on the commit it pushes. Requiring it on GitHub is optional; once required it also blocks the Merge button.
+
+### In a sandbox
+
+The record says `sandbox=yes`, which the merge refuses to reuse for a list with an inverted box (`record-sandbox`); `scripts/lead-merge.sh` itself still refuses to run inside a sandbox (`replay-sandbox`). The variables the sandbox injects reach git and the commands (Environment of the commands). Every line the script prints goes to standard output with each injected value of 12 characters or more, and each proxy password, replaced by `[NAME_OF_THE_VARIABLE]`.
+
+### In slices
+
+`--slice <seconds>` (1 to 540) is for a caller whose call is capped at 10 minutes; give that call a timeout of 600 s. The clone and the exit code of each finished step (`replayPrepare`, the audit, each run of each box) are kept in `${TMPDIR:-/tmp}/ready-replay-slice.<owner>.<repo>.<pr>`.
+
+- A step cut by the end of the slice ends the call with exit 4 and `ready-replay: PAUSED replay-resume:`; nothing is posted, ticked or set. The same call again runs the cut step on a clean tree (ignored files stay, except when the cut step is `replayPrepare`) and goes on.
+- The replay keeps the base it started with, also when the base moved between two calls. A new PR head, list or replay keys start again from zero.
+- A step that does not finish within a whole slice refuses (`replay-slice`).
+- One replay at a time per folder (`replay-lock`). The folder is removed when the replay concludes (green, red or refusal).
 
 ## Exit classes
 
 - Exit 1: a red proof (`replay-red`, `replay-hollow`, `replay-timeout`, `replay-fixture`), a body box the list does not hold (`replay-body`) or a moved base (`base-moved`).
-- Exit 3: the environment (`replay-sandbox`, `replay-config`, `replay-disk`, `replay-network`, `replay-clone`, `replay-prepare`, `replay-write`). No retry.
+- Exit 3: the environment (`replay-sandbox`, `replay-config`, `replay-disk`, `replay-network`, `replay-clone`, `replay-prepare`, `replay-write`, and for a sliced ready replay `replay-slice`, `replay-lock`). No retry.
+- Exit 4 (sliced ready replay only): `replay-resume`, not a refusal.
 
 On any refusal nothing is ticked and nothing is merged.
 
 ## Environment of the commands
 
 Only these variables of the launching session reach a command: `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR`, `SSH_AUTH_SOCK`, plus the names listed in `replayEnv`. `TMPDIR` is a folder of the replay.
+
+Inside a sandbox (ready replay), these reach the commands too: `SANDBOX_RUNTIME`; the certificate variables `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `PIP_CERT`, `GIT_SSL_CAINFO`, `AWS_CA_BUNDLE`, `CARGO_HTTP_CAINFO`, `DENO_CERT`, `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`, `NIX_SSL_CERT_FILE`; the proxy variables `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY`, `FTP_PROXY`, `RSYNC_PROXY`, `GRPC_PROXY`, `http_proxy`, `https_proxy`, `no_proxy`, `all_proxy`, `ftp_proxy`, `grpc_proxy`, `DOCKER_HTTP_PROXY`, `DOCKER_HTTPS_PROXY`, `CLOUDSDK_PROXY_ADDRESS`, `CLOUDSDK_PROXY_PORT`, `CLOUDSDK_PROXY_TYPE`, `CLOUDSDK_PROXY_USERNAME`, `CLOUDSDK_PROXY_PASSWORD`; and `GIT_SSH_COMMAND`, `SRT_SSH_PROXY_COMMAND`, `GIT_CONFIG_PARAMETERS`.
 
 What is not cleaned: the tools found on `PATH`, the caches under the real `HOME`, the credentials those give access to, and the files a box leaves in the clone for the next box.
 
@@ -107,6 +123,13 @@ What is not cleaned: the tools found on `PATH`, the caches under the real `HOME`
 - A head pushed between the ready replay's second read of the head and the undraft is not seen; that head lacks the status.
 - A red after a green on the same head keeps the success status `lgtmgate/proof-replay`: the merge replays (`record-red`), but a required status does not block the Merge button on it.
 - In the ready replay `origin/<head branch>` is the pull request head, not the commit that carries the base merge (nothing is pushed); in the merge replay it is the commit replayed.
+- In a sandbox, a command of the pull request receives the proxy credentials and the credential helper setting of the sandbox, as every command of that session does.
+- In a sandbox, a box that needs a host outside the sandbox allow-list reads as red.
+- The redaction sees whole values and proxy passwords only: a transformed or partial value is not replaced.
+- With `--slice`, the pre-checks and the fixture replay run again at each call and are not cut; a step longer than a slice needs the run without `--slice`.
+- With `--slice`, the branches and tags of the kept clone are those read at the first call.
+- With `--slice`, the folder stays when a pause is never resumed, its state is not authenticated (a command of the pull request could write it) and its step logs hold raw output until the replay concludes.
+- With `--slice`, a lock whose process id was reused by another process reads as held.
 
 ## What the review record does and does not say
 

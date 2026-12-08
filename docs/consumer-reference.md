@@ -233,7 +233,7 @@ Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <rem
 
 | name | raised at | what the user sees | remedy |
 |---|---|---|---|
-| `replay-sandbox` | `lm_replay_preflight` of `scripts/lib/proof-replay.sh` | Exit 3: `SANDBOX_RUNTIME` is set, the run is inside the harness sandbox; nothing is pushed. `scripts/ready-replay.sh` refuses the same way, before it reads anything | Run `scripts/lead-merge.sh <N>` (or `scripts/ready-replay.sh <N>`) from a terminal, or from a Bash call the maintainer lets run outside the sandbox. |
+| `replay-sandbox` | `lm_replay_preflight` of `scripts/lib/proof-replay.sh` | Exit 3, `scripts/lead-merge.sh` only (the ready replay runs inside a sandbox): `SANDBOX_RUNTIME` is set, the run is inside the harness sandbox; nothing is pushed | Run `scripts/lead-merge.sh <N>` from a terminal, or from a Bash call the maintainer lets run outside the sandbox. |
 | `replay-config` | `lm_replay_preflight` of `scripts/lib/proof-replay.sh` | Exit 3: a replay key of the default branch has a wrong type, or `r2Scope` is invalid | Fix the key in `.claude/pipeline.config.json` on the default branch, then run `scripts/lead-merge.sh <N>` again. |
 | `replay-disk` | `checkDisk` of `scripts/lib/proof-replay.cjs` | Exit 3: less than 2 GiB free where `TMPDIR` points, or `df` cannot be read | Free the space, then run `scripts/lead-merge.sh <N>` again. |
 | `replay-network` | `makeClone` of `scripts/lib/proof-replay.cjs` and `lm_replay_base_moved` | Exit 3: `origin` cannot be reached | Check the network and the git credentials, then run `scripts/lead-merge.sh <N>` again. |
@@ -250,7 +250,7 @@ Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <rem
 
 ## Ready replay
 
-Printed by `scripts/ready-replay.sh <N>` as `ready-replay: REFUSED <name>: <cause>; <remedy>` (`docs/proof-replay.md`, Ready replay). It also prints the refusals of the proof replay above and of the merge list (`ready-replay: FAIL: list-check:`). Exit 1 is a refusal, exit 3 the environment or a failed write; the pull request is not taken out of draft.
+Printed by `scripts/ready-replay.sh <N>` as `ready-replay: REFUSED <name>: <cause>; <remedy>` (`docs/proof-replay.md`, Ready replay). It also prints the refusals of the proof replay above and of the merge list (`ready-replay: FAIL: list-check:`). Exit 1 is a refusal, exit 3 the environment or a failed write, exit 4 a pause of a sliced run (`ready-replay: PAUSED`); in all three the pull request is not taken out of draft.
 
 | name | raised at | what the user sees | remedy |
 |---|---|---|---|
@@ -259,6 +259,9 @@ Printed by `scripts/ready-replay.sh <N>` as `ready-replay: REFUSED <name>: <caus
 | `ready-unlinked` | `rr_review_and_list` of `scripts/ready-replay.sh` | Exit 1: the pull request is not linked to an issue, so there is no frozen list to replay | Name the branch `<branchPrefix>issue-<N>` or publish the list of its issue; an unlinked pull request is taken out of draft by hand. |
 | `ready-audit` | `runBefore` of `scripts/lib/proof-replay.cjs` | Exit 1: the audit (`GUARDS_ONLY=audit node scripts/guards.cjs`, in a repository that holds it) fails on the merged tree, before the first box; the command boxes stay unticked and no record is posted | Fix the findings in the branch, never raise the baseline, then run `scripts/ready-replay.sh <N>` again. |
 | `ready-head-moved` | `rr_green` of `scripts/ready-replay.sh` | Exit 1: the PR head moved while the boxes ran; no record, tick or status is written | Get the new head reviewed, then run `scripts/ready-replay.sh <N>` again. |
+| `replay-slice` | `endSlice` of `scripts/lib/proof-replay.cjs` | Exit 3, `--slice` only: a step started at the beginning of a slice and did not finish before its end | Make the step shorter than the slice, or run `scripts/ready-replay.sh <N>` without `--slice` from a call with no 10 minute cap. |
+| `replay-resume` | `rr_run` of `scripts/ready-replay.sh` | Exit 4, `--slice` only: `PAUSED replay-resume: <n> steps done`; not a refusal, nothing is posted, ticked or set | Run the command the line names again. |
+| `replay-lock` | `resumeClone` of `scripts/lib/proof-replay.cjs` | Exit 3, `--slice` only: another process is replaying in the folder of this pull request | Wait for it to end, or remove the folder the line names when no replay runs, then run `scripts/ready-replay.sh <N>` again. |
 
 ## Replay record
 

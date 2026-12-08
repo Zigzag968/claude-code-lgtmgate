@@ -189,8 +189,6 @@ case_ready_prechecks() {
 pc_refusals() {
   qsetup pc-verdict; qverdict REQUIRED_CHANGES; qrun
   expect_refused_before "prechecks: a verdict that is not LGTM" "the latest review verdict of PR #7 is 'changes', not LGTM" 1
-  qsetup pc-sandbox; RUN_ENV=SANDBOX_RUNTIME=1 qrun
-  expect_refused_before "prechecks: a sandbox" 'ready-replay: REFUSED replay-sandbox:' 3
   qsetup pc-closed; FAKE_OPEN_STATE=closed qrun
   expect_refused_before "prechecks: a closed pull request" 'ready-replay: REFUSED ready-closed:' 1
   qsetup pc-idless; rbody x '- [ ] a box without id'; qrun
