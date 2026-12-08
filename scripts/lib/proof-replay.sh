@@ -29,6 +29,8 @@ LM_RECORD_TREE=""
 LM_GATES_OPEN=""
 # Set by scripts/ready-replay.sh only (#830): it runs inside a harness sandbox. Emptied here, so an inherited variable never opens the merge.
 LM_SANDBOX_ACCEPTED=""
+# Set by scripts/ready-replay.sh --token only (#823): the file its result line is built from. Emptied here, like the one above.
+LM_REPLAY_NAMES=""
 
 lm_replay_remedy() {
   case "$1" in
@@ -57,6 +59,7 @@ lm_replay_remedy() {
 
 # lm_replay_say <name> <cause>: the one refusal line
 lm_replay_say() {
+  [ -z "$LM_REPLAY_NAMES" ] || printf '%s\n' "$1" >> "$LM_REPLAY_NAMES"
   echo "${LM_PREFIX:-lead-merge}: REFUSED $1: $2; $(lm_replay_remedy "$1"), then run ${LM_RERUN:-scripts/lead-merge.sh} $PR again; see docs/consumer-reference.md ($1)" >&2
 }
 
