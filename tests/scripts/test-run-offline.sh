@@ -149,6 +149,10 @@ JS
 out=$(node "$TMP/cmdofprompt.cjs" 2>&1)
 [ "$out" = '{"b64":true,"quoted":true}' ] && ok "commandOfPrompt returns the original command from the b64 line (token then flags) and from the quoted line ($out)" || bad "commandOfPrompt: $out"
 
+# #846: the prompt assertions read the decoded --cmd-b64 command, so promptExcludes is never vacuous on an encoded write
+node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/846-list-sync-quoted-command.json","utf8"));f.expect.promptExcludes={label:f.expect.promptExcludes.label,excludes:["pr-write.sh"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-excludes.json"
+if out=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$TMP/b64-excludes.json" 2>&1); then bad "promptExcludes on a decoded command exited 0: $out"; else case "$out" in *'prompt holds "pr-write.sh"'*) ok "promptExcludes reads the decoded --cmd-b64 command (#846)";; *) bad "decoded promptExcludes: $out";; esac; fi
+
 # Two-run fixtures (#185): runs[] replays each run against its own calls; carry hands run N-1's result to run N; phases and
 # callLabelsAbsent are the relaunch assertions. mk2.cjs derives mutants of the committed relaunch fixture.
 cat > "$TMP/mk2.cjs" <<'JS'
