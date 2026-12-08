@@ -146,6 +146,24 @@ text")"
   OUT="$(GH_EDIT_TRUNCATE=1 run_pw body-splice --pr 9 --mode decision-log --text "$DL")"
   ok=0; [ "$(res "$OUT")" = "failed/guard-failed-restored" ] && [ "$(cat "$PWD_/body.md")" = "$PRE_BODY" ] && ok=1
   check "pr-write.sh body-splice: a lossy write trips the guard and the pre body is restored" "$ok"
+  # [808] a new list shorter than the old one is a normal re-plan: the guard judges the write against the spliced body
+  LONG_BODY='Closes #1
+<!-- acceptance:start -->
+- [x] <!-- ac:1 --> **ac:1** [human-gate] a person judges the wording
+- [ ] <!-- ac:2 --> **ac:2** [human-gate] a person judges the layout
+- [ ] <!-- ac:3 --> **ac:3** [human-gate] a person judges the colours of every screen on a narrow device, in both themes
+<!-- acceptance:end -->'
+  SHORT_LIST='- [ ] <!-- ac:1 --> **ac:1** [human-gate] a person judges the wording
+- [ ] <!-- ac:2 --> **ac:2** [human-gate] a person judges the layout'
+  printf '%s\n' "$LONG_BODY" > "$PWD_/body.md"
+  OUT="$(run_pw body-splice --pr 9 --mode acceptance --text "$SHORT_LIST")"
+  ok=0; [ "$(res "$OUT")" = "written/-" ] && ! grep -q 'ac:3' "$PWD_/body.md" && grep -qF -- '- [x] <!-- ac:1 --> ' "$PWD_/body.md" && ok=1
+  check "[808] pr-write.sh body-splice: a shorter acceptance list is written, the unchanged gate keeps its tick" "$ok"
+  printf '%s\n' "$LONG_BODY" > "$PWD_/body.md"
+  rm -f "$PWD_/body.md.trunc" # the stub truncates the first edit only: reset it
+  OUT="$(GH_EDIT_TRUNCATE=1 run_pw body-splice --pr 9 --mode acceptance --text "$SHORT_LIST")"
+  ok=0; [ "$(res "$OUT")" = "failed/guard-failed-restored" ] && [ "$(cat "$PWD_/body.md")" = "$LONG_BODY" ] && ok=1
+  check "[808] pr-write.sh body-splice: a lossy write of a shorter acceptance list still trips the guard" "$ok"
   printf '%s\n' "$PRE_BODY" > "$PWD_/body.md"
   OUT="$(run_pw body-splice --pr 9 --mode decision-log --text "$DL" --expect-digest 000000000000)"
   ok=0; [ "$(res "$OUT")" = "failed/stale-read" ] && [ "$(no_call 'pr edit')" = 1 ] && [ "$(cat "$PWD_/body.md")" = "$PRE_BODY" ] && ok=1

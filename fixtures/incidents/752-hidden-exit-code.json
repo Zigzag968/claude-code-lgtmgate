@@ -116,8 +116,8 @@
       "verify": "VERIFY ok linesha=56c79b08c2148d983c45f8d9c29b0417ed166b52aba222f215ded187d3df1dbf"
     },
     "probe-752-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=4374bf356906a06d3d7e7f570cda6134480be41b784b097561038f678f10e4fd json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=ec152dfd655be3a4257bde74774ee2cc41324c8566b276ed0c451bbbacb24665"
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=ee1cd4d1fed61a5153b92cb450b1abb46fdbec688f246df22b1fe03e2cab3695 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=16b7027c3269ea6903738f804012c7c4c88c11e15603d6fd9c0ad3bb914dd769"
     }
   },
   "expect": {
@@ -129,7 +129,9 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
+      "plan-proof-commands-absent:1",
       "acceptance-items-refused:1",
+      "plan-proof-commands-absent:2",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:pr-write:haiku"

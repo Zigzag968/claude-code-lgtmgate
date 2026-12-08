@@ -89,6 +89,7 @@ dev() {
 
   # openSubIssues: open sub-issue numbers of the epic (as strings). The run's own follow-up (body marker
   # pipeline-followup:issue-<N>:, trailing colon so 8 never matches 83) is not a child left uncovered (#685).
+  # Every page is read (#730); a failed page leaves null, never a partial list.
   if [ -n "$ISSUE" ]; then
     repo="$REPO"
     if [ -z "$repo" ] && [ -n "$WORKTREE" ]; then
@@ -97,9 +98,9 @@ dev() {
     if [ -n "$repo" ] && total="$(gh issue view "$ISSUE" -R "$repo" --json subIssuesSummary --jq '.subIssuesSummary.total // 0' 2>/dev/null)"; then
       if [ "$total" = "0" ]; then
         subs="[]"
-      elif raw="$(gh api "repos/$repo/issues/$ISSUE/sub_issues" 2>/dev/null)" \
-        && out="$(printf '%s' "$raw" | jq -c --arg m "pipeline-followup:issue-$ISSUE:" \
-          '[.[] | select(.state=="open") | select(((.body // "") | contains($m)) | not) | .number | tostring]' 2>/dev/null)"; then
+      elif raw="$(gh api --paginate "repos/$repo/issues/$ISSUE/sub_issues?per_page=100" 2>/dev/null)" \
+        && out="$(printf '%s' "$raw" | jq -sc --arg m "pipeline-followup:issue-$ISSUE:" \
+          'if length == 0 then error("empty listing") else [.[][] | select(.state=="open") | select(((.body // "") | contains($m)) | not) | .number | tostring] end' 2>/dev/null)"; then
         subs="$out"
       fi
     fi

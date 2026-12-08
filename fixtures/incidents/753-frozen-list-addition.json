@@ -88,8 +88,8 @@
       "verify": "VERIFY ok linesha=fe8e11e38f3cc2c95a4842d8ee52651861fff18753a63aca93056f30f86ab3bf"
     },
     "probe-753-pr-write-frozen-list-v2-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=3790a7043b192f46eccb5b21077d8a7a131e2ca83a64ce9aa3ed2aa006466a04 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok linesha=0c7b8ebb07c3bfc2ff5ef97d5747671ca1db23c79bb54ec6457e55a5215c6bc0"
+      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=8abf0ade4804063a3ee8ad627c11902a9920f16a1aa0f4612787f10ed79409a5 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=9628fef33cb92a665205b3af71e1ab77ac3d28cbd9d50a6b3222a4a6c4ed10dd"
     }
   },
   "expect": {
@@ -100,8 +100,8 @@
     "promptIncludes": {
       "label": "probe-753-pr-write-frozen-list-v2-r0",
       "includes": [
-        "<!-- pipeline-frozen-list:issue-753 v=2 -->",
-        "PCEtLSBwaXBlbGluZS1mcm96ZW4tbGlzdDppc3N1ZS03NTMgdj0yIC0tPgpBZ2VudCBub3RlIChub3QgZGVjaWRlZCBieSB0aGUgb3duZXIpOiB2ZXJzaW9uIDIgb2YgdGhlIGZyb3plbiBhY2NlcHRhbmNlIGxpc3Qgb2YgaXNzdWUgIzc1MywgcHVibGlzaGVkIGJ5IHRoZSBlbmdpbmUgYXQgcGxhbiBhcHByb3ZhbDsgaXQgY2hhbmdlcyBvbmx5IHRocm91Z2ggYSBuZXcgcGxhbi4KCmBgYGpzb24KewoidmVyc2lvbiI6MiwKIml0ZW1zIjpbCnsiaWQiOjEsInRleHQiOiJ0aGUgbGFiZWwgaXMgZm9ybWF0dGVkIHBlciBsb2NhbGUiLCJodW1hbkdhdGUiOmZhbHNlLCJleHBlY3RlZEV4aXQiOjAsInR5cGUiOiJjaGFuZ2UifSwKeyJpZCI6MiwidGV4dCI6InRoZSByZW5kZXJlciByZWplY3RzIGFuIHVua25vd24gbG9jYWxlIiwiaHVtYW5HYXRlIjpmYWxzZSwiZXhwZWN0ZWRFeGl0IjowLCJ0eXBlIjoiY2hhbmdlIn0sCnsiaWQiOjMsInRleHQiOiJhIHBlcnNvbiBqdWRnZXMgdGhlIHdvcmRpbmciLCJodW1hbkdhdGUiOnRydWV9LAp7ImlkIjo0LCJ0ZXh0IjoidGhlIGRlZmF1bHQgbG9jYWxlIGlzIHVuY2hhbmdlZCIsImh1bWFuR2F0ZSI6ZmFsc2UsImV4cGVjdGVkRXhpdCI6MCwidHlwZSI6Im5vbi1yZWdyZXNzaW9uIn0KXSwKInJlYXNvbnMiOltdLAoiZGlmZiI6eyJrZXB0IjpbeyJmcm9tIjoxLCJ0byI6MX0seyJmcm9tIjoyLCJ0byI6Mn0seyJmcm9tIjozLCJ0byI6M31dLCJjaGFuZ2VkIjpbXSwiYWRkZWQiOls0XX0KfQpgYGAK"
+        "pr-write.sh",
+        "45f79a6790e74264bac61cefb508b991d31b85a4a0be3df4478930fd2741097c"
       ]
     },
     "trace": [
@@ -111,6 +111,7 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
+      "plan-proof-commands-absent:1",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:pr-write:haiku"

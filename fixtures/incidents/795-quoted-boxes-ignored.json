@@ -1,0 +1,117 @@
+{
+  "name": "795-quoted-boxes-ignored",
+  "note": "Issue 795. A relaunch at entryStage review whose plan quotes a box inside a code fence (a proof log): the base engine saw two differing checklists, kept no items, could not tell that the only open box is a human gate and spent a developer round with nothing to do. The fenced line is now a quote: ready-pending-human.",
+  "args": {
+    "pluginRoot": "_",
+    "issue": 795,
+    "brief": "_",
+    "worktreePath": "/wt/root/issue-795",
+    "config": {},
+    "mode": "auto",
+    "entryStage": "review",
+    "planText": "## Plan\n1. write report.txt\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `ls -l report.txt` shows a file\n- [ ] <!-- ac:2 --> [human-gate] the maintainer confirms the report reads well\n\n## Proof log\n```\n- [ ] <!-- ac:1 --> `ls -l report.txt` shows a file\n```\n",
+    "prNumber": 42,
+    "branchOverride": "report-795"
+  },
+  "calls": {
+    "probe-795-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=dc3e556a33de82f91e3d3c086e61b607988b397e0c834aee0aa7848c6b3354d4 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=dc3e556a33de82f91e3d3c086e61b607988b397e0c834aee0aa7848c6b3354d4 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-795-lines-config-project-recheck-r0": {
+      "line": "PROBE name=lines exit=0 sha=209bf7c018a5733f7991a3cb09f07e5d2bce2233977d4a3c96a19850595b5430 cmd=44ceab4f6de385c0a51d236e74609bb80dbaa1f4e4aee6385dbc304f104ebba9 json={\"lines\":[]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=209bf7c018a5733f7991a3cb09f07e5d2bce2233977d4a3c96a19850595b5430 cmd=44ceab4f6de385c0a51d236e74609bb80dbaa1f4e4aee6385dbc304f104ebba9 json={\"lines\":[]}"
+    },
+    "probe-795-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=df70c44d40d7d0dfa302aadd6fc5a8b3ef14fa8ca16cf9856f73932abae06a33 cmd=bea77369f9357ac99a7061ccc64e6c442ad44b7123b2485a3c6f4db0e1311fee json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=df70c44d40d7d0dfa302aadd6fc5a8b3ef14fa8ca16cf9856f73932abae06a33 cmd=bea77369f9357ac99a7061ccc64e6c442ad44b7123b2485a3c6f4db0e1311fee json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-795-preflight-already-done-r0": {
+      "line": "PROBE name=preflight exit=0 sha=a0350b905a12c8539835966258bf4e77b2ac7a6e555d53eb245209e8e73a8305 cmd=79fc59d6b25f5d139da2aba2236e179b4279e082f45228abaa31d5a1605f600a json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=a0350b905a12c8539835966258bf4e77b2ac7a6e555d53eb245209e8e73a8305 cmd=79fc59d6b25f5d139da2aba2236e179b4279e082f45228abaa31d5a1605f600a json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}"
+    },
+    "probe-795-pr-write-run-state-review-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=88f2b82c0ca3321187f854a28473fd9c3dc8de9638ad0e324e1f0986507e4526 cmd=cffc1cf124ee2589bcdcb97c929f2340e63b7a385515a270ba9fa0a29b517de4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=88f2b82c0ca3321187f854a28473fd9c3dc8de9638ad0e324e1f0986507e4526 cmd=cffc1cf124ee2589bcdcb97c929f2340e63b7a385515a270ba9fa0a29b517de4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-795-preflight-branch-r0": {
+      "line": "PROBE name=preflight exit=0 sha=83c45cea0e8123d0f95f791b59aea8d5ea4b113b42e04454791f068d5fe635d3 cmd=ffed778a7cce00a015dff015ffbc88309b3206a2327cf1dc332ebb972f9bf3c9 json={\"mode\":\"branch\",\"headRef\":\"report-795\",\"branchPrefix\":\"\"}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=83c45cea0e8123d0f95f791b59aea8d5ea4b113b42e04454791f068d5fe635d3 cmd=ffed778a7cce00a015dff015ffbc88309b3206a2327cf1dc332ebb972f9bf3c9 json={\"mode\":\"branch\",\"headRef\":\"report-795\",\"branchPrefix\":\"\"}"
+    },
+    "probe-795-git-rev-list-count-worktree-behind-42-r0": {
+      "line": "PROBE name=git-rev-list-count exit=0 sha=b2a3f297f6c0e5cffebeb9ce3c42f49e905d537abd4f7225609db8864c78ce1b cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}",
+      "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=b2a3f297f6c0e5cffebeb9ce3c42f49e905d537abd4f7225609db8864c78ce1b cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
+    },
+    "preflight-795-42-0": {
+      "pass": true,
+      "issues": [
+        "pre-existing failure: tests.test_a::test_old_1",
+        "pre-existing failure: tests.test_a::test_old_2"
+      ],
+      "failedChecks": [],
+      "testCommandRun": "_"
+    },
+    "probe-795-pr-state-window-start-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=e8b14053c801f89be9ba557800eca3795e44c21de10a003ad7203ca1af25954e cmd=726ef3a57c6daf60e393ba881eb0361edae0521b5fbcd328f13750346349aebc json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"report-795\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=e8b14053c801f89be9ba557800eca3795e44c21de10a003ad7203ca1af25954e cmd=726ef3a57c6daf60e393ba881eb0361edae0521b5fbcd328f13750346349aebc json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"report-795\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+    },
+    "morgan-pr-795-42-r0": {
+      "verdict": "REQUIRED_CHANGES",
+      "ciGreen": true,
+      "items": [
+        "- [ ] <!-- ac:2 --> [human-gate] the maintainer confirms the report reads well"
+      ],
+      "boxes": [
+        {
+          "id": 1,
+          "proven": true,
+          "proof": "ls -l report.txt: -rw-r--r--"
+        },
+        {
+          "id": 2,
+          "proven": false,
+          "proof": ""
+        }
+      ],
+      "artifactProofs": []
+    },
+    "probe-795-pr-state-window-end-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=e8b14053c801f89be9ba557800eca3795e44c21de10a003ad7203ca1af25954e cmd=4c343bce9b98cec947ec7676daf2546dc3d2d9870c690290f17655e99c1c0cb5 json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"report-795\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=e8b14053c801f89be9ba557800eca3795e44c21de10a003ad7203ca1af25954e cmd=4c343bce9b98cec947ec7676daf2546dc3d2d9870c690290f17655e99c1c0cb5 json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"report-795\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+    },
+    "probe-795-pr-write-decision-log-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=bceded21ba57b9cfc453e7da11a73debde0ced8d37b44de6a92fe7b6e699d2c5 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=4d02dcb879d2d6895c9aac2eb460349d64c323abd771acfb7a2fdf8717b33515"
+    },
+    "probe-795-lines-frozen-list-resume-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=e27e0ae2d9e1a0dc66849bfb0c98dacd64140f0bea5b5034d6eb3d2c791f4e09 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=58b6cc7f8294afd6f3c66cab3a84bc3666d0210154e4fe6b880885340a8c548b"
+    },
+    "probe-795-pr-write-run-state-ready-pending-human-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=28f0e47cdf6551e99c72996376d0187498801f7724a11f29733542aeba7aab2d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok linesha=a3ebb80f66e031cc5eaf3043b5e1cadd98982e6dc59f8929fa1cc7c896c10e65"
+    }
+  },
+  "expect": {
+    "status": "ready-pending-human",
+    "callLabelsAbsent": [
+      "nick-"
+    ],
+    "callLabels": [
+      "probe-795-lines-plugin-version-r0",
+      "probe-795-lines-config-project-recheck-r0",
+      "probe-795-provision-provision-r0",
+      "probe-795-lines-frozen-list-resume-r0",
+      "probe-795-preflight-already-done-r0",
+      "probe-795-pr-write-run-state-review-r0",
+      "probe-795-preflight-branch-r0",
+      "probe-795-git-rev-list-count-worktree-behind-42-r0",
+      "preflight-795-42-0",
+      "probe-795-pr-state-window-start-r0",
+      "morgan-pr-795-42-r0",
+      "probe-795-pr-state-window-end-r0",
+      "probe-795-pr-write-decision-log-r0",
+      "probe-795-pr-write-run-state-ready-pending-human-r0"
+    ]
+  }
+}

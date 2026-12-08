@@ -29,7 +29,9 @@ before it is committed, and the `no-private-refs` invariant scans the whole trac
 ```
 
 `expect` keys: `status` (required), `reason` (exact), `trace` (PREFIX match on `result.trace`), `logsInclude`
-(substrings of the log), `throws` (the run must throw an error containing it, instead of `status`) and two opt-in
+(substrings of the log), `throws` (the run must throw an error containing it, instead of `status`; no `agent()` call is
+allowed before it, unless the fixture also sets `callLabelsAbsent`: a refusal after reads, where calls are allowed, none may
+start with a listed prefix and an unanswered one fails the fixture) and two opt-in
 exactness keys that change no fixture that does not set them: `traceExact: true` (the trace must have exactly as many
 entries as `trace`) and `callLabels` (the ordered labels of the `agent()` calls, exact equality). Two more opt-in keys:
 `phases` (the ordered `phase()` titles of the run, exact equality) and `callLabelsAbsent` (a non-empty list of label
