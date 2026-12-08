@@ -338,6 +338,14 @@
     "probe-257-pr-write-frozen-list-v1-r0": {
       "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=cfdf1f821b8c4393efbfaed3c4a804df3f571046c040b5b44ac1d91dd5145335 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
       "verify": "VERIFY ok linesha=04011286c74ed3365524a07281407beebe446f2c8b13ace8a0cb595560927fda"
+    },
+    "probe-257-lines-replay-token-r0": {
+      "line": "PROBE name=lines exit=0 sha=567389cca7ecd6656a7b527a82deb683c5aacbc074dc979e8794a957b1db43bc cmd=9073239d8e24011e38833d55c9a603e2c371e938f9255c5a98449da9ce0cd8b4 json={\"lines\":[\"2026-10-04T12:00:00Z\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=567389cca7ecd6656a7b527a82deb683c5aacbc074dc979e8794a957b1db43bc cmd=9073239d8e24011e38833d55c9a603e2c371e938f9255c5a98449da9ce0cd8b4 json={\"lines\":[\"2026-10-04T12:00:00Z\"]}"
+    },
+    "probe-257-lines-ready-replay-r1": {
+      "line": "PROBE name=lines exit=0 sha=3d767d5306d414dd019be062460dbe9baab49dfdb454df25cb5447b24f62599f cmd=764250d38c3f0bdf2f5f5e43b7fd7882dde180c0f59111c51d74760d9e860130 json={\"lines\":[\"REPLAY 2026-10-04T12:00:00Z.1 0 no 0 -\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=3d767d5306d414dd019be062460dbe9baab49dfdb454df25cb5447b24f62599f cmd=764250d38c3f0bdf2f5f5e43b7fd7882dde180c0f59111c51d74760d9e860130 json={\"lines\":[\"REPLAY 2026-10-04T12:00:00Z.1 0 no 0 -\"]}"
     }
   },
   "expect": {
@@ -362,6 +370,9 @@
       "probe:pr-state:haiku",
       "acceptance-open-lgtm:0",
       "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "replay:green",
       "probe:pr-write:haiku"
     ],
     "traceExact": true,
@@ -391,6 +402,8 @@
       "morgan-pr-257-206-r0",
       "probe-257-pr-state-window-end-r0",
       "probe-257-pr-write-decision-log-r0",
+      "probe-257-lines-replay-token-r0",
+      "probe-257-lines-ready-replay-r1",
       "probe-257-pr-write-run-state-ready-pending-human-r0"
     ]
   }

@@ -164,6 +164,10 @@
         "probe-753-lines-frozen-list-resume-r0": {
           "line": "PROBE name=lines exit=0 sha=06ae76f0f1b66853a9ddcbcee89477fe1738721deb08bb6beff51a4ae851a25f cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
           "verify": "VERIFY ok linesha=160b0dd18ebd480361daa928794aa3119f1a8a7a957eb6c1e819f00bfd9142b5"
+        },
+        "probe-753-pr-write-redraft-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=1a5dd55e3cefc5af1f6cb825f266efbf421c33ae24fb266f18ad5a3c6ee7f231 cmd=c83995637c6d3d661e104cd0184b6134737b12e82963cba9bc6fc2b31bfb5560 json={\"op\":\"redraft\",\"result\":\"skipped\",\"reason\":\"no-pr\",\"bytes\":null}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=1a5dd55e3cefc5af1f6cb825f266efbf421c33ae24fb266f18ad5a3c6ee7f231 cmd=c83995637c6d3d661e104cd0184b6134737b12e82963cba9bc6fc2b31bfb5560 json={\"op\":\"redraft\",\"result\":\"skipped\",\"reason\":\"no-pr\",\"bytes\":null}"
         }
       },
       "expect": {
@@ -199,6 +203,7 @@
           "probe:preflight:haiku",
           "probe:pr-write:haiku",
           "probe:preflight:haiku",
+          "probe:pr-write:haiku",
           "probe:preflight:haiku",
           "probe:lines:haiku",
           "probe:pr-write:haiku"
