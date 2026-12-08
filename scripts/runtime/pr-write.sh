@@ -19,12 +19,12 @@
 # Ops:
 #   issue-comment --number N --marker M --body B
 #       read the issue's comments; one starting with M -> skipped/marker-present; else gh issue comment.
-#   frozen-list --number N --version K --digest D --branch B
+#   frozen-list --number N --version K --digest D --branch B [--fixture-dir F]
 #       (#798) publish one version of the frozen acceptance list. No list body on the command line: templates/frozen-list.cjs
 #       renders it to .pipeline/frozen-list-N-vK.md (else failed/render-failed); its digest must equal D (64 lowercase hex, the
 #       engine's) else failed/digest-mismatch, nothing written; posted as issue-comment does (version marker, same skip); the
 #       published comment is then read back by digest, after a skipped/marker-present too: failed/readback-mismatch or
-#       failed/read-failed, else the line of the post.
+#       failed/read-failed, else the line of the post. --fixture-dir F (#809): the renderer appends the engine's fixture box of F.
 #   pr-comment --pr N --marker M --body B
 #       same, on the PR.
 #   minimize --id ID
@@ -43,7 +43,8 @@
 #       hash differently -> failed/block-mismatch, nothing written.
 #       read the body, splice (scripts/runtime/pr-body-splice.cjs), unchanged -> skipped/unchanged; acceptance
 #       markers absent -> failed/no-markers (never appends); write; re-read; guard (>= 90 % of the pre
-#       length and both acceptance markers) else restore the pre body -> failed/guard-failed-restored.
+#       length, or of the spliced length in acceptance mode where a new list may be shorter (#808), and both
+#       acceptance markers) else restore the pre body -> failed/guard-failed-restored.
 #       --mode tick (#183): --text is the rendered checklist (every box open, `<!-- ac:N -->` ids); the acceptance
 #       block is re-spliced from it with the ids of --ids ticked `[x]`, the ids of --keep (human gates) keeping the
 #       state the body has and every other id open. --ids/--keep are comma-separated digits (may be empty).
@@ -70,7 +71,7 @@
 OP="${1:-}"
 [ $# -ge 1 ] && shift
 
-WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; VERSION=""; DIGEST=""; BRANCH=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; EXPECT_BLOCK=""; IDS=""; KEEP=""; RSTATUS=""
+WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; VERSION=""; DIGEST=""; BRANCH=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; EXPECT_BLOCK=""; IDS=""; KEEP=""; RSTATUS=""; FIXTURE_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) WORKTREE="${2:-}" ;;
@@ -82,6 +83,7 @@ while [ $# -gt 0 ]; do
     --version) VERSION="${2:-}" ;;
     --digest) DIGEST="${2:-}" ;;
     --branch) BRANCH="${2:-}" ;;
+    --fixture-dir) FIXTURE_DIR="${2:-}" ;;
     --id) ID="${2:-}" ;;
     --issue) ISSUE="${2:-}" ;;
     --project-number) PROJECT_NUMBER="${2:-}" ;;
@@ -163,7 +165,7 @@ frozen_list_op() {
   fl="$SD/../../templates/frozen-list.cjs"
   if ! is_num "$NUMBER" || ! is_num "$VERSION" || ! is_hex64 "$DIGEST" || [ -z "$BRANCH" ]; then emit failed bad-args; return; fi
   file=".pipeline/frozen-list-$NUMBER-v$VERSION.md"
-  node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" ${REPO:+"$REPO"} >/dev/null 2>&1 || { emit failed render-failed; return; }
+  node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" "$REPO" "$FIXTURE_DIR" >/dev/null 2>&1 || { emit failed render-failed; return; }
   [ "$(node "$fl" digest "$file" 2>/dev/null)" = "$DIGEST" ] || { emit failed digest-mismatch; return; }
   MARKER="<!-- pipeline-frozen-list:issue-$NUMBER v=$VERSION -->"
   BODY="$(cat "$file")"
@@ -288,6 +290,8 @@ body_splice_op() {
   gh pr edit "$PR" ${REPO:+-R "$REPO"} --body-file ".pipeline/pr-body-$PR.md" >/dev/null 2>&1 || { emit failed write-failed; return; }
   gh pr view "$PR" ${REPO:+-R "$REPO"} --json body -q .body > ".pipeline/pr-body-$PR.post.md" 2>"$ERRF"
   post_len="$(wc -c < ".pipeline/pr-body-$PR.post.md" | tr -d ' ')"
+  # #808: a new acceptance list may be shorter than the old one, so that write is judged against the spliced body
+  if [ "$MODE" = "acceptance" ]; then pre_len="$(wc -c < ".pipeline/pr-body-$PR.md" | tr -d ' ')"; fi
   if node "$SD/pr-body-splice.cjs" guard "$pre_len" ".pipeline/pr-body-$PR.post.md" >/dev/null 2>&1; then
     emit written "" "$post_len"
   else

@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.54', cutFrom: '64668d9' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.61', cutFrom: '95a91bc' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -558,6 +558,7 @@ let samAcceptanceItems = null  // populated by Sam (#182) — her validated, num
 let acceptanceBlock = ''       // renderChecklist(samAcceptanceItems): the lines Nick pastes and Morgan quotes;
                                 // '' when samAcceptanceItems is null, so a legacy run's prompts stay byte-identical.
 let r2ItemText = null          // #661 — the R2 fixture item text when r2Applies (set in the Dev stage), else null; an amendment re-adds it.
+let publishedListInherited = false // #808 — the list comes from an earlier plan: the PR description may hold an older one.
 
 // ---------------------------------------------------------------------------
 // Stage helpers
@@ -719,14 +720,24 @@ function upsertDecisionLog(body, entries) {
 const ACCEPTANCE_START = '<!-- acceptance:start -->'
 const ACCEPTANCE_END = '<!-- acceptance:end -->'
 // Pure. Replaces the acceptance-block CONTENTS (between the LAST unfenced marker pair) with `checklist`
-// (the verbatim `- [ ] ...` lines Sam returns for an amendment round), joined with the line break the body uses.
+// (the rendered `- [ ] ...` lines of the list), joined with the line break the body uses.
 // Returns null — NEVER appends — when `checklist` is empty/blank or either marker is missing from `body`.
+// A checklist with id boxes (#808): the body is returned unchanged when its id lines already read the same; else the block is
+// rewritten by tickAcceptanceBlock, so a human gate whose id and text did not change keeps the state the body has, every other
+// box restarts open and the other lines of the block are kept. It ticks no box the body did not tick.
 function spliceAcceptanceBlock(body, checklist) {
   const list = String(checklist ?? '').trim()
   if (!list) return null
   const source = String(body ?? '')
   const span = acceptanceSpan(source)
   if (span === null) return null
+  const next = acceptanceBoxes(list).textById
+  if (next.size > 0) {
+    const current = acceptanceBoxes(source.slice(span.from, span.to)).textById
+    const same = (id) => current.get(id) === next.get(id)
+    if (current.size === next.size && [...next.keys()].every(same)) return source
+    return tickAcceptanceBlock(source, list, [], [...next.keys()].filter((id) => same(id) && next.get(id).startsWith('[human-gate]')))
+  }
   return source.slice(0, span.from) + span.eol + list.split('\r\n').join('\n').split('\n').join(span.eol) + span.eol + source.slice(span.to)
 }
 // The fence a line leaves open after `fence` (the fence open before it, '' for none): a line opening with 3+ backticks or
@@ -768,9 +779,11 @@ function acceptanceSpan(source) {
 // The lines of the acceptance block text `text` (what acceptanceSpan delimits: it opens and closes with a line break):
 // { checkedById: Map id -> ticked, for each `- [ ]` / `- [x]` line carrying a well-formed `<!-- ac:N -->` comment (an id
 // box, the one kind of line the engine renders), foreign: every other line of the block, verbatim and in order (a box
-// without an id, an `exception:` line, prose, a blank line, a fenced example and what it holds) }. String operations only.
+// without an id, an `exception:` line, prose, a blank line, a fenced example and what it holds), textById: Map id -> the text
+// of that id box after its comment, the visible `**ac:N**` token dropped, trimmed (#808) }. String operations only.
 function acceptanceBoxes(text) {
   const checkedById = new Map()
+  const textById = new Map()
   const foreign = []
   const all = String(text).split('\n')
   if (all.length > 0 && all[0].split('\r').join('') === '') all.shift()
@@ -789,12 +802,18 @@ function acceptanceBoxes(text) {
       if (rest.startsWith('<!-- ac:')) {
         const end = rest.indexOf('-->')
         const digits = end > 0 ? rest.slice(8, end).trim() : ''
-        if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) { checkedById.set(Number(digits), ticked); continue }
+        if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) {
+          const label = rest.slice(end + 3).trim()
+          const token = `**ac:${Number(digits)}** `
+          checkedById.set(Number(digits), ticked)
+          textById.set(Number(digits), label.startsWith(token) ? label.slice(token.length).trim() : label)
+          continue
+        }
       }
     }
     foreign.push(l)
   }
-  return { checkedById, foreign }
+  return { checkedById, foreign, textById }
 }
 // The ids of the boxes of the acceptance block of `body` that are ticked, ascending (the LAST unfenced marker pair);
 // [] when there is no block. Pure.
@@ -893,11 +912,19 @@ function withR2Item(items, text) {
   if (!items || items.some((item) => item.text === text)) return items
   return [...items, { id: items.length + 1, text, humanGate: false, expectedExit: 0, type: 'change' }]
 }
+// #809 — the items minus the engine's own fixture box (that text, no command): a box Sam wrote with that text carries a command and stays.
+function withoutR2Item(items, text) {
+  return items.filter((item) => !(item.text === text && !item.command))
+}
+// The text of the engine's fixture box of one issue.
+function fixtureItemText(fixtureDirectory, issueNumber) {
+  return `fixture \`${fixtureDirectory}/${issueNumber}-*.json\` present, replayed red on base and green on the branch by \`scripts/run-offline.cjs\``
+}
 // #727 — the R2 item text for a scope, an issue type, an issue number and the plan targets; null when R2 does not apply.
 function r2ItemTextFor(scope, kind, issueNumber, targets) {
   if (!scope || kind !== scope.issueType) return null
   if (!(targets || []).some((p) => scope.paths.some((q) => String(p).startsWith(q)))) return null
-  return `fixture \`${scope.fixtureDir}/${issueNumber}-*.json\` present, replayed red on base and green on the branch by \`scripts/run-offline.cjs\``
+  return fixtureItemText(scope.fixtureDir, issueNumber)
 }
 // With ids the line is the checkbox prefix, the machine id comment, then (visible, default) the id as bold text for the
 // human reader, then the tag. The comment stays first: every id reader requires it right after the checkbox prefix.
@@ -3360,6 +3387,11 @@ function frozenListUnread() {
     reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
   }
 }
+function frozenListAbsent() {
+  return {
+    reason: `frozen-list-absent: issue #${issue} has no published acceptance list and the branch ${expectedBranchName} is linked to it, so its pull request could not merge; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-absent)`,
+  }
+}
 // Plan gate of the contract (#631): clears the pins, then -> the issues (a plan with no proof-command line has none).
 async function checkProofLines(items, returnedPlan) {
   planDigestPinned = null
@@ -3865,23 +3897,40 @@ const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can
 // --- planCheckPrompt:start --- (pure & self-contained — keep extractable by the flow suite)
 // The plan-check judge's input (#727): the plan text, then the criteria. The verdict is the judge's (haiku); a test pins what reaches it.
 // One line per non-gate box: its id, type, expected exit code and command, which the plan text does not carry (P-29).
-function boxFormLines(entries) {
+// `skipIds` (#808): the boxes unchanged since the published list, which are not judged again.
+function boxFormLines(entries, skipIds = []) {
   const lines = []
   ;(Array.isArray(entries) ? entries : []).forEach((entry, index) => {
-    if (!entry || entry.humanGate === true) return
+    if (!entry || entry.humanGate === true || skipIds.includes(index + 1)) return
     lines.push(`- box ac:${index + 1}: type=${entry.type} expectedExit=${entry.expectedExit} command=${JSON.stringify(entry.command)}`)
   })
   return lines
 }
-function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries) {
-  const boxes = boxFormLines(entries)
+// #808: a human gate is judged on its text alone, so the text of an accepted one is not sent: its checklist line (no id
+// comment, or its own) is replaced in the judge's copy of the plan. String operations only.
+function hideAcceptedGates(plan, entries, accepted) {
+  const gates = accepted.ids.filter((id) => entries?.[id - 1]?.humanGate === true)
+  const tag = '[human-gate]'
+  return String(plan).split('\n').map((line) => {
+    const t = line.trim()
+    if (!t.startsWith('- [ ]') || !t.includes(tag)) return line
+    const text = t.slice(t.indexOf(tag) + tag.length).trim()
+    const id = gates.find((one) => String(entries[one - 1].text).trim() === text && (!t.includes('<!-- ac:') || t.includes(`<!-- ac:${one} -->`)))
+    return id === undefined ? line : `- [ ] <!-- ac:${id} --> (unchanged since published list version ${accepted.version}: accepted then, not under review)`
+  }).join('\n')
+}
+// `accepted` (#808): { version, ids } of the boxes identical to the latest published list, or null.
+function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries, accepted) {
+  const kept = accepted && accepted.ids.length > 0 ? accepted : null
+  const boxes = boxFormLines(entries, kept ? kept.ids : [])
   return `You are a cheap, binary conformance gate on Sam's plan for issue #${issueNumber} — verify it against the plan text below (authoritative; do NOT re-read the issue from GitHub).\n\n` +
-    `PLAN:\n${plan}\n\n` +
+    `PLAN:\n${kept ? hideAcceptedGates(plan, entries, kept) : plan}\n\n` +
     (boxes.length > 0 ? `BOXES (the type, the expected exit code and the command of each non-gate box; judge BOX FORM on these):\n${boxes.join('\n')}\n\n` : '') +
     `Verify: (1) a corpus/asset spec is cited when one exists, for human-facing/asset lanes; (2) any external interface is cited from a REAL observed payload, never reconstructed; (3) human-facing/asset lanes have a written output example + named content contracts. Lanes with no human-facing/asset deliverable (pure backend/mechanical) auto-pass item (3) as N/A.\n` +
     `(4) CONFORMANCE COMPLETENESS: the plan MUST contain an acceptance-checklist section. A criterion is an ORPHAN only when it names a concrete deliverable or behavior that no plan step addresses => NOT_CONFORMING (list each orphan in issues). Standard boilerplate verification criteria — full regression/test suite green, lint clean, format-check clean, scope-guard/diff-stat checks — are gate-level (satisfied by the project's own build/test/format commands, never authored as a dedicated plan step) and are EXEMPT from this check; never flag them as orphans. No acceptance-checklist section at all => NOT_CONFORMING.\n` +
     `(5) ACCEPTANCE PROOF CHECK: NOT_CONFORMING (list each offending item in issues) when an acceptance item has no executed command with its verbatim quoted output in the plan (Proof log), or is phrased as an external-world state or a "no known X" / "absence of Y" claim about anything outside the diff. EXEMPTION: a read-only confirmation of an action that was already authorized and executed (a run-status query, a policy read, a log read) is conforming although it reads the outside world, when its Proof-log entry is its command (with the verbatim output when the action happened before planning and the command can run in the worktree, otherwise the command alone with the words "not runnable at planning") and the item text cites the earlier human decision inline; every other external-world state and every "no known X" claim stays NOT_CONFORMING. When you refuse a read-only confirmation item for a missing inline citation or command, put the REWRITTEN item (text with the inline citation, plus the command) in \`issues\`, so Sam can paste it in the amendment round. ${readOnlyRule} ${humanGateNote}\n` +
     `(6) MINIMALITY: for each mechanism the plan adds (guard, flag, module, config key, test class), name the stated need in the issue or the captured real defect it answers. A mechanism with no traceable need is listed in \`issues\` (name the mechanism) and the verdict is NOT_CONFORMING. EXEMPT: the issue's own acceptance items and standard boilerplate (suite green, scope guard); a speculative "might happen later" need does not count as a stated need.\n` +
+    (kept ? `UNCHANGED BOXES (published list version ${kept.version}): ${kept.ids.map((id) => `ac:${id}`).join(', ')} were accepted when that version was published and are identical now. Do not judge them again: no issue about their wording, their human-gate tag, their form or their Proof log entry. Judge every other box and the rest of the plan as above.\n` : '') +
     `Return { verdict: 'CONFORMING'|'NOT_CONFORMING', issues: string[] } — issues empty when CONFORMING.`
 }
 // --- planCheckPrompt:end ---
@@ -3974,6 +4023,11 @@ if (after('plan', entryStage)) {
   const frozenRead = await readFrozenList('frozen-list')
   if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(), issue, planPath, trace })
   const frozenPrevious = frozenRead.list
+  if (frozenPrevious) publishedListInherited = true
+  // #809: Sam is shown, and owes reasons for, her own boxes only; the engine's fixture box is not hers. The version number,
+  // the `unchanged` comparison and the published diff keep the full list.
+  const planFixtureScope = r2ScopeOf(config)
+  const frozenOwnBoxes = frozenPrevious && planFixtureScope ? { ...frozenPrevious, items: withoutR2Item(frozenPrevious.items, fixtureItemText(planFixtureScope.fixtureDir, issue)) } : frozenPrevious
   let sam = null
   let planPass = 0
   let auditRound = 0
@@ -3995,7 +4049,7 @@ if (after('plan', entryStage)) {
 
       sam = await callAgentSafe(
         'sam',
-        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenPrevious) }),
+        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenOwnBoxes) }),
         { agentType: 'Sam', phase: planPhase, schema: SAM, label: `scout-issue-${issue}-${planPass}`, model: scoutModel },
         planPass,
       )
@@ -4023,11 +4077,12 @@ if (after('plan', entryStage)) {
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
       samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
       if (itemEntries && contractAbsent(itemEntries, sam.plan)) {
+        trace.push(`plan-proof-commands-absent:${planPass}`)
         log('Plan gate: the items carry commands but the plan carries no `proof-command` line, so no box is bound and the run proves its boxes as today (DEBT(#638))')
       }
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
       // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
-      const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenPrevious, samAcceptanceItems, sam.listChangeReasons) : []
+      const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenOwnBoxes, samAcceptanceItems, sam.listChangeReasons) : []
       const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues)
       if (listIssues.length > 0) {
         trace.push(`frozen-list-reasons-refused:${planPass}`)
@@ -4055,6 +4110,13 @@ if (after('plan', entryStage)) {
       if (itemIssues.length === 0 && missingChecklist.length > 0) {
         log(`Plan-verification gate: returned plan lacks ${missingChecklist.length} acceptance checklist line(s) Sam also returned (summary/pointer plan) — refusing without a plan-check call`)
       }
+      // #808: a box identical to the latest published list was accepted with it. An unbound command box carries no command in
+      // the data, so it cannot be compared: it stays judged.
+      const acceptedIds = frozenPrevious && samAcceptanceItems
+        ? diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons).kept.map((k) => k.to)
+          .filter((id) => samAcceptanceItems.some((item) => item.id === id && (item.humanGate === true || Boolean(item.command))))
+        : []
+      const accepted = acceptedIds.length > 0 ? { version: frozenPrevious.version, ids: acceptedIds } : null
       const planCheck = scriptIssues.length > 0
         ? { verdict: 'NOT_CONFORMING', issues: scriptIssues }
         : missingChecklist.length > 0
@@ -4067,7 +4129,7 @@ if (after('plan', entryStage)) {
           }
         : await callAgentSafe(
         'planCheck',
-        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries),
+        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted),
         { schema: PLAN_CHECK, label: `plan-check-${issue}-${planPass}`, model: 'haiku' },
         planPass,
       )
@@ -4191,6 +4253,13 @@ if (after('plan', entryStage)) {
     })
   }
 
+  // #809: the engine's fixture box joins the items BEFORE they are published, so the list and the PR body hold the same boxes.
+  const planFixtureText = r2ItemTextFor(planFixtureScope, issueType, issue, safePlanTargets(sam.targetFiles))
+  if (planFixtureText !== null && samAcceptanceItems) {
+    samAcceptanceItems = withR2Item(samAcceptanceItems, planFixtureText)
+    acceptanceBlock = renderChecklist(samAcceptanceItems)
+  }
+
   // #753: the plan is approved here (every gate above passed): publish the list as the next version when it differs from the
   // latest one. Only this plan-stage exit writes it (never an amendment, a resume or the dev stage). #798: the command carries no
   // list body: pr-write.sh renders it from Sam's files, compares it to `--digest`, posts and reads back; two failures stop the run.
@@ -4201,7 +4270,8 @@ if (after('plan', entryStage)) {
     if (!unchanged) {
       const diff = diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons)
       const body = renderFrozenList({ issue, version, items: samAcceptanceItems, reasons: sam.listChangeReasons, diff, expectedBranchName })
-      const publish = ['--number', issue, '--version', version, '--digest', sha256Hex(body.trimEnd()), '--branch', expectedBranchName]
+      const publish = ['--number', issue, '--version', version, '--digest', sha256Hex(body.trimEnd()), '--branch', expectedBranchName,
+        ...(planFixtureText !== null ? ['--fixture-dir', planFixtureScope.fixtureDir] : [])]
       let written = null
       for (let attempt = 0; attempt < 2 && (!written || written.result === 'failed'); attempt++) {
         written = await prWrite('frozen-list', `frozen-list-v${version}`, attempt, publish)
@@ -4252,18 +4322,22 @@ if (samPlan === null && (after('dev', entryStage) || after('review', entryStage)
 // #182 — a resume at entryStage dev/review ran no Plan stage in this process: Sam's items are rebuilt from the
 // `<!-- ac:N -->` lines of `planText` (simulate included: the arg alone decides), so Nick still gets the rendered block
 // and Morgan is still asked for `boxes` by id. A plan without ids keeps today's legacy path (items null, block '').
+let linkedListAbsent = false
 if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'review')) {
   samAcceptanceItems = itemsFromPlan(planText)
   // #753: the latest published version of the list wins over whatever planText carries (a relaunch never changes the list).
-  // Nothing published (a run that predates the list): planText decides, as before. Unreadable: nothing runs (#798).
+  // Nothing published on a linked branch is refused (#811, after the already-done guard, so a done issue still answers
+  // already-done); on an unlinked branch planText decides. Unreadable: nothing runs (#798).
   const publishedRead = await readFrozenList('frozen-list-resume')
   if (publishedRead.unread) throw new Error(frozenListUnread().reason)
   const publishedList = publishedRead.list
+  linkedListAbsent = !simulate && !publishedList && expectedBranchName === `${branchPrefix}issue-${issue}`
   if (publishedList) {
     if (JSON.stringify(samAcceptanceItems) !== JSON.stringify(publishedList.items.map(({ id, text, humanGate }) => ({ id, text, humanGate })))) {
       log(`Resume at entryStage='${entryStage}': the published list (version ${publishedList.version}) wins over the boxes of planText.`)
     }
     samAcceptanceItems = publishedList.items
+    publishedListInherited = true
   }
   // #631: the proof commands of planText bind only when they hash to planRef.commandsDigest (no digest binds nothing).
   if (!publishedList && samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
@@ -4347,6 +4421,7 @@ if (entryStage === 'dev' || entryStage === 'review') {
     }
   }
 }
+if (linkedListAbsent) throw new Error(frozenListAbsent().reason)
 
 // #208 — a launch entering at dev|review skips Theo and Sam, so the plan-phase design-step stops never ran in this
 // process: the one the entry can still see is the one-way door announced in `planText`, read by the same parser and
@@ -5428,6 +5503,17 @@ if (after('review', entryStage)) {
       return { sha: `probe-fail-${when}-${r}`, body: `probe-fail-${when}-${r}` }
     }
     return { sha: st.headRefOid, body: st.bodyDigest }
+  }
+
+  // #808: a list inherited from an earlier plan is written into the PR description before the first review (unchanged human
+  // gates keep their tick, see spliceAcceptanceBlock). Fail-closed: a stale tick on a changed gate would count as settled.
+  if (publishedListInherited && acceptanceBlock) {
+    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text-b64', base64Utf8(acceptanceBlock)])
+    if (synced?.result !== 'written' && synced?.result !== 'skipped') {
+      await updateStatus('Blocked')
+      return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round: 0, trace })
+    }
+    trace.push('acceptance-synced:0')
   }
 
   // Preflight before initial Morgan call

@@ -3,7 +3,7 @@
 # acceptance list. Every case runs the real script (scripts/lib/list-gates.sh, scripts/lib/list-check.cjs) against the fake gh of
 # tests/scripts/lib/lead-merge-fixture.sh; the list comments are served per issue ($D/issues/<n>.comments).
 # Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready verdict-attribution contract edited-newer absent
-#   link-forced link-rule exception own-copy replay-keys carry fixture-box one-source published-branch. With a section name only that section runs, and the
+#   link-forced link-rule exception own-copy replay-keys carry fixture-box one-source published-branch engine-list. With a section name only that section runs, and the
 #   run FAILS when the name matches no section (a typo can never read as green). Offline, bash 3.2 compatible.
 # Trailer: [test-lead-merge-list] passed=<n> failed=<n>
 set -u
@@ -382,6 +382,52 @@ FAKE
   [ "$(jq -r '.expectedBranchName' "$BASE/pub/read-with.out")" = custom/x ] && [ "$(jq -r '.version' "$BASE/pub/read-with.out")" = 1 ] && ok "published-branch: the read script prints expectedBranchName" || bad "published-branch read: $(cat "$BASE/pub/read-with.out")"
   PATH="$BASE/pub/bin:$PATH" PUB_BODY="$BASE/pub/without.txt" node "$ROOT/templates/frozen-list.cjs" read 9 > "$BASE/pub/read-without.out" 2>&1
   [ "$(jq -r 'has("expectedBranchName")' "$BASE/pub/read-without.out")" = false ] && ok "published-branch: a list published before this change reads as having none" || bad "published-branch old read: $(cat "$BASE/pub/read-without.out")"
+fi
+
+if sect engine-list; then
+  # #809: the list the real renderer publishes with a fixture folder and the block the engine writes for the same plan hold the same boxes
+  E="$BASE/el"; mkdir -p "$E/bin" "$E/wt/.pipeline/plans"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$E/bin/gh"; chmod +x "$E/bin/gh"
+  printf '{"acceptanceItems":[{"text":"the tests pass","humanGate":false,"expectedExit":0,"type":"change","command":"bash t.sh"}],"listChangeReasons":[]}\n' > "$E/wt/.pipeline/plans/issue-9-items.json"
+  printf 'proof-command ac:1: bash t.sh\n' > "$E/wt/.pipeline/plans/issue-9-sam.md"
+  render() { ( cd "$E/wt" && PATH="$E/bin:$PATH" node "$ROOT/templates/frozen-list.cjs" render 9 1 "$E/$1" feat/issue-9 "${@:2}" ); }
+  # engine.js <root> <out dir>: prints the digest of the list the engine computes; writes the PR body and the ticked block it renders
+  cat > "$E/engine.js" <<'JS'
+const fs = require('fs')
+const crypto = require('crypto')
+const [, , root, out] = process.argv
+const source = fs.readFileSync(`${root}/workflows/deliver-pipeline.js`, 'utf8')
+const region = (name) => source.slice(source.indexOf(`// --- ${name}:start ---`), source.indexOf(`// --- ${name}:end ---`))
+const e = new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, diffFrozenList, renderFrozenList, renderChecklist }`)()
+const data = JSON.parse(fs.readFileSync(`${out}/wt/.pipeline/plans/issue-9-items.json`, 'utf8'))
+const plan = fs.readFileSync(`${out}/wt/.pipeline/plans/issue-9-sam.md`, 'utf8')
+const text = e.fixtureItemText('fixtures/incidents', 9)
+const items = e.withR2Item(e.bindCommands(e.withContract(e.numberItems(data.acceptanceItems), data.acceptanceItems), data.acceptanceItems, plan), text)
+const body = e.renderFrozenList({ issue: 9, version: 1, items, reasons: [], diff: e.diffFrozenList(null, items, []), expectedBranchName: 'feat/issue-9' })
+const block = e.renderChecklist(items)
+fs.writeFileSync(`${out}/block.txt`, `${block.split('- [ ]').join('- [x]')}\n`)
+fs.writeFileSync(`${out}/pr.md`, `Closes #9\n\n<!-- acceptance:start -->\n${block}\n<!-- acceptance:end -->\n`)
+fs.writeFileSync(`${out}/text.txt`, text)
+process.stdout.write(crypto.createHash('sha256').update(body.trimEnd(), 'utf8').digest('hex'))
+JS
+  WANT="$(node "$E/engine.js" "$ROOT" "$E")"
+  R2='{"issueType":"bug","paths":["workflows/"],"fixtureDir":"fixtures/incidents"}'
+  comments_of() { # <rendered> <out>: one page holding the rendered comment
+    node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],JSON.stringify([{id:1,created_at:"2025-12-31T00:00:00Z",updated_at:"2025-12-31T00:00:00Z",body:fs.readFileSync(process.argv[1],"utf8")}]))' "$1" "$2"
+  }
+  render with.md '' fixtures/incidents && render without.md || bad "engine-list: the renderer failed"
+  comments_of "$E/with.md" "$E/with.json"; comments_of "$E/without.md" "$E/without.json"
+  node "$LC" list 9 "$E/with.json" "$R2" "$E/with.rendered" > "$E/with.list" 2>&1
+  [ "$(jq -r --rawfile t "$E/text.txt" '(.items | length) == 2 and .items[-1].text == $t and (.items[-1] | has("command") | not) and .items[-1].fixture' "$E/with.list")" = true ] \
+    && ok "engine-list: the published list ends with the fixture item, without a command" || bad "engine-list: published items ($(cat "$E/with.list"))"
+  [ "$(node "$ROOT/templates/frozen-list.cjs" digest "$E/with.md")" = "$WANT" ] && ok "engine-list: the published body has the digest the engine computes" || bad "engine-list: digest differs from the engine's"
+  node "$LC" stray "$E/with.list" < "$E/pr.md" > "$E/stray.out" 2>&1; rc=$?
+  [ "$rc" -eq 0 ] && ok "engine-list: the block the engine writes holds no stray box (no replay-body refusal)" || bad "engine-list stray (rc=$rc): $(cat "$E/stray.out")"
+  node "$LC" verify 9 "$E/with.json" 2026-01-01T00:00:00Z "$E/block.txt" "$R2" > "$E/verify.out" 2>&1; rc=$?
+  [ "$rc" -eq 0 ] && ok "engine-list: the list check passes with that block ticked" || bad "engine-list verify (rc=$rc): $(cat "$E/verify.out")"
+  node "$LC" list 9 "$E/without.json" "$R2" "$E/without.rendered" > "$E/without.list" 2>&1
+  node "$LC" stray "$E/without.list" < "$E/pr.md" > "$E/stray2.out" 2>&1; rc=$?
+  [ "$rc" -eq 1 ] && grep -qF 'ac:2' "$E/stray2.out" && ok "engine-list: control, a list rendered without the folder refuses the same body on ac:2" || bad "engine-list control (rc=$rc): $(cat "$E/stray2.out")"
 fi
 
 if [ -n "$SEL" ] && [ "$RAN" -eq 0 ]; then bad "no section named '$SEL'"; fi
