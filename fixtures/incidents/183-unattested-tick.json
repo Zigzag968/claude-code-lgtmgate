@@ -123,8 +123,12 @@
       "verify": "VERIFY ok linesha=dd23b647d57d5c39e8f1fc94e842ef76907819d28e3bccefb9c5b4992150e284"
     },
     "probe-123-pr-state-merge-r0": {
-      "line": "_",
-      "verify": "_"
+      "line": "PROBE name=pr-state exit=0 sha=947e91415ec2829eff0ab7131d5a64e9ed5ec690a3edb4e019c5428aea526bec cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T02:00:00Z\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\"}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=947e91415ec2829eff0ab7131d5a64e9ed5ec690a3edb4e019c5428aea526bec cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T02:00:00Z\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\"}"
+    },
+    "probe-123-lines-ready-replay-r1": {
+      "line": "PROBE name=lines exit=0 sha=7b27abe20f2a3d150180d708716028917c405186c36c3ae5f0080d12e90019a7 cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-01-01T02:00:00Z.1 0 no 0 -\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=7b27abe20f2a3d150180d708716028917c405186c36c3ae5f0080d12e90019a7 cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-01-01T02:00:00Z.1 0 no 0 -\"]}"
     },
     "probe-123-pr-write-run-state-ready-r0": {
       "line": "_",

@@ -36,7 +36,7 @@ slices_resume() {
   expect_paused "slices: a replay longer than the slice pauses"
   rmain base.txt moved; srun
   expect_ready "slices: the next call resumes and ends ready"
-  check_that "slices: replayPrepare ran once" test "$(lines_of "$D/prepared")" = 1
+  check_that "slices: replayPrepare ran once, then again after the cut step" test "$(lines_of "$D/prepared")" = 2
   check_that "slices: the finished box did not run again on the final tree" test "$(lines_of "$D/ran")" = 1
   check_that "slices: the record names the base the replay started with" field_is "$D/log.comment" "base=$first"
   check_that "slices: no folder left after a conclusion" no_slice_folder

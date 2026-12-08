@@ -7,6 +7,7 @@ The root folders are enforced by `.ls-lint.yml` and `node scripts/audit.cjs --ch
 | `workflows/` | Claude Code `Workflow` tool | the pipeline engine, one file | `deliver-pipeline.js` |
 | `agents/` | the pipeline (agent personas) | one persona per role | `sam.md`, `nick.md`, `morgan.md` |
 | `skills/` | Claude Code users | the skills shipped with the plugin; each is a slash command /lgtmgate:<name> | `deliver/SKILL.md`, `init/SKILL.md`, `context/SKILL.md`, `doctor/SKILL.md` |
+| `bin/` | Claude Code (Bash `PATH` of an enabled plugin) | bare commands the plugin exposes; a launcher only, the logic stays in `scripts/` | `lgtmgate-ready-replay` |
 | `hooks/` | Claude Code (plugin hooks) | hook scripts named after their event | `plugin-hooks.json`, `block-merge-unchecked.sh`; `workflow-args-expand.sh` expands the launch references of the `Workflow` tool call (#520) |
 | `templates/` | consumer repos and the engine | files `/lgtmgate:init` copies (the provisioning script, the cross-repo signal helper), templates the engine reads | `pr-acceptance.md`, `pipeline.config.template.json` |
 | `tests/` | maintainers and CI | every test suite, in `hooks/`, `scripts/` or `templates/` after the folder it exercises (`templates/test-deliver-pipeline.js` stays: `scripts/run-flow-suite.cjs` loads it, init no longer copies it) | `scripts/test-guards.sh`, `templates/test-canonical-guards.sh` |

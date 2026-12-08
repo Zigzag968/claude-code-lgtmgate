@@ -64,6 +64,18 @@ Exit codes: 0 green; 1 a refusal (a proof or a pre-check); 3 the environment or 
 
 The status `lgtmgate/proof-replay` is set by this script and by the merge script on the commit it pushes. Requiring it on GitHub is optional; once required it also blocks the Merge button.
 
+### Run by the workflow
+
+After the reviewer's LGTM, a run that holds a frozen list replays it before it answers `ready`, by the bare plugin command `lgtmgate-ready-replay <N> [-R owner/repo] --dir <worktree> --slice 540 --token <t>`, which runs `scripts/ready-replay.sh`. `ready` then means the replay was green (`replay: green`). A run with no frozen list, or a pull request the script finds unlinked, is `ready` with `replay: none`: nothing was replayed. Any other outcome ends the run `escalate` and starts no fix round (reasons in [consumer-reference.md](consumer-reference.md), Run reasons). The permission and sandbox settings are in [consumer-reference.md](consumer-reference.md) (Prerequisites).
+
+With `--dir <checkout>` the script moves into that checkout and writes one result line in `<checkout>/.pipeline/ready-replay-<N>`, which the workflow reads back:
+
+```
+REPLAY <token> <exit> <yes|no sandbox> <steps done> <refusal names, or ->
+```
+
+A line whose token is not the one of the call is not read as its result.
+
 ### In a sandbox
 
 The record says `sandbox=yes`, which the merge refuses to reuse for a list with an inverted box (`record-sandbox`); `scripts/lead-merge.sh` itself still refuses to run inside a sandbox (`replay-sandbox`). The variables the sandbox injects reach git and the commands (Environment of the commands). Every line the script prints goes to standard output with each injected value of 12 characters or more, and each proxy password, replaced by `[NAME_OF_THE_VARIABLE]`.
@@ -73,7 +85,8 @@ The record says `sandbox=yes`, which the merge refuses to reuse for a list with 
 `--slice <seconds>` (1 to 540) is for a caller whose call is capped at 10 minutes; give that call a timeout of 600 s. The clone and the exit code of each finished step (`replayPrepare`, the audit, each run of each box) are kept in `${TMPDIR:-/tmp}/ready-replay-slice.<owner>.<repo>.<pr>`.
 
 - A step cut by the end of the slice ends the call with exit 4 and `ready-replay: PAUSED replay-resume:`; nothing is posted, ticked or set. The same call again runs the cut step on a clean tree (ignored files stay, except when the cut step is `replayPrepare`) and goes on.
-- The replay keeps the base it started with, also when the base moved between two calls. A new PR head, list or replay keys start again from zero.
+- When a step other than `replayPrepare` was cut, `replayPrepare` runs again first, since the clean tree drops the files it wrote that are not ignored. It must therefore be idempotent: one that fails on a second run ends `replay-prepare`, and a `replayPrepare` plus a cut box that together exceed a slice end `replay-slice`.
+- The replay keeps the base it started with, also when the base moved between two calls. A new PR head, list or replay keys, or another sandbox state of the call, start again from zero.
 - A step that does not finish within a whole slice refuses (`replay-slice`).
 - One replay at a time per folder (`replay-lock`). The folder is removed when the replay concludes (green, red or refusal).
 
@@ -93,7 +106,13 @@ Inside a sandbox (ready replay), these reach the commands too: `SANDBOX_RUNTIME`
 
 What is not cleaned: the tools found on `PATH`, the caches under the real `HOME`, the credentials those give access to, and the files a box leaves in the clone for the next box.
 
+## Empty `replayPrepare`
+
+When `replayPrepare` is empty and every command box is red, the replay refuses `replay-prepare` (exit 3) instead of posting a red record: a fresh clone with nothing installed says nothing about the code. This holds for the ready replay only; the merge replay does not apply it.
+
 ## Limits
+
+- With `--slice`, after a cut step the files that earlier boxes wrote and that are not ignored are removed, and those boxes do not run again: a box that reads a file an earlier box wrote can turn red.
 
 - An unstable test that fails once and passes on the retry passes; the comment shows both codes.
 - A box that exits with code 141 usually means a pipe reader stopped before its writer, which `bash -o pipefail` reports. Write the command so that the reader consumes the whole input.

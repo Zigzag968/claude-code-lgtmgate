@@ -39,6 +39,11 @@ install it on a repository with anything sensitive in it:
   `scripts/ready-replay.sh` runs the same commands with the same access, before any merge order. Inside a
   harness sandbox it stays in it, and those commands also receive the proxy credentials and the credential
   helper setting the sandbox injects.
+  The workflow runs that replay itself after the reviewer's LGTM, through the plugin command
+  `lgtmgate-ready-replay`. Outside a sandbox (none enabled, or the command listed in
+  `sandbox.excludedCommands`), the code of the pull request then runs with your access before any merge
+  order. A rule or an exception for that command covers every agent of the session: any of them can call it
+  with any `-R` and `--dir`, and the commands of the list it points at run with your access.
 - **Agents run with the permissions of the session that invokes them.** The plugin's own hooks deny
   a few specific destructive patterns (see `hooks/plugin-hooks.json` and
   `hooks/block-merge-unchecked.sh`), but that is a safety net for the *intended* use of this plugin,

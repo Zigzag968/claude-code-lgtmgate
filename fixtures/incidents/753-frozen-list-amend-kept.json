@@ -166,8 +166,12 @@
       "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=ab19d56631c4490de026ce613907ab7d706cbb3a5c506de5b5fcc6400f97f131 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
     },
     "probe-753-pr-state-merge-r1": {
-      "line": "PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
-      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+      "line": "PROBE name=pr-state exit=0 sha=e216063fa84b8509208abfe51b81eafbbb989e0e15e6a33b7b4dea7a22620cee cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=e216063fa84b8509208abfe51b81eafbbb989e0e15e6a33b7b4dea7a22620cee cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+    },
+    "probe-753-lines-ready-replay-r1": {
+      "line": "PROBE name=lines exit=0 sha=01e35db15abedb4b069573d4f29ece27982c99c8aa95a7483499dabb9bfeff67 cmd=46786558718e261f3e0ff5d0f1b0bbf18323165363b0380a7ee2d72d709f4519 json={\"lines\":[\"REPLAY 2026-01-01T01:00:00Z.1 0 no 0 -\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=01e35db15abedb4b069573d4f29ece27982c99c8aa95a7483499dabb9bfeff67 cmd=46786558718e261f3e0ff5d0f1b0bbf18323165363b0380a7ee2d72d709f4519 json={\"lines\":[\"REPLAY 2026-01-01T01:00:00Z.1 0 no 0 -\"]}"
     },
     "probe-753-lines-frozen-list-r0": {
       "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[]}",
@@ -213,6 +217,8 @@
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
+      "probe:lines:haiku",
+      "replay:green",
       "probe:pr-write:haiku"
     ],
     "callLabelsAbsent": [

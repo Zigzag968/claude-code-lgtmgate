@@ -22,8 +22,10 @@ export ROOT
 . "$ROOT/tests/scripts/lib/ready-replay-cases.sh"
 # shellcheck source=lib/ready-replay-session-cases.sh
 . "$ROOT/tests/scripts/lib/ready-replay-session-cases.sh"
+# shellcheck source=lib/ready-replay-workflow-cases.sh
+. "$ROOT/tests/scripts/lib/ready-replay-workflow-cases.sh"
 
-ALL="green write-failure all-reds prechecks status slices sandbox"
+ALL="green write-failure all-reds prechecks status slices sandbox probe-rule resume-sandbox resume-prepare empty-prepare"
 SELECTED="${1:-$ALL}"
 for name in $SELECTED; do
   case " $ALL " in

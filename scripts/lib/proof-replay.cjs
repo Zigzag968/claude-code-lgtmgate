@@ -153,14 +153,16 @@ function makeClone(run, folder) {
   return folders
 }
 
-// A step cut by the end of a slice runs again on a clean tree; ignored files stay, except for replayPrepare itself.
+// A step cut by the end of a slice runs again on a clean tree; ignored files stay, except for replayPrepare itself. The clean also
+// removes the files of replayPrepare that git does not ignore, so replayPrepare runs again before the cut step (#823).
 function resetTree(run, tree, step) {
   gitOrRefuse(tree, ['checkout', '--quiet', '-f', '--detach', run.sha], 'replay-clone', 'the tree cannot be restored')
   gitOrRefuse(tree, ['clean', '--quiet', step === 'prepare' ? '-fdx' : '-fd'], 'replay-clone', 'the tree cannot be cleaned')
 }
 
 // The folder of a sliced run: claimed, then its clone reused when the key still matches, else cleared and cloned again. The key holds
-// the tree and the parents of the commit, not its SHA: the merge commit is made again at each call.
+// the tree and the parents of the commit, not its SHA: the merge commit is made again at each call. It also holds whether the call is
+// in a sandbox: a step passed in one never counts for a record made outside it, nor the reverse (#823).
 function resumeClone(run, items) {
   const folder = run.flags.resume
   const holder = claim(folder)
@@ -169,12 +171,17 @@ function resumeClone(run, items) {
   state.keep = true
   checkDisk()
   const [tree, ...parents] = gitOrRefuse(process.cwd(), ['log', '-1', '--format=%T %P', run.sha], 'replay-clone', `the commit ${run.sha} cannot be read`).split(' ')
-  const key = keyOf([tree, parents, run.base, run.baseSha, items, keysDigest(run.settings), run.flags.before])
+  const key = keyOf([tree, parents, run.base, run.baseSha, items, keysDigest(run.settings), run.flags.before, Boolean(process.env.SANDBOX_RUNTIME)])
   const folders = foldersIn(folder)
   let progress = readProgress(folder)
+  let redo = ''
   if (progress?.key === key && fs.existsSync(folders.tree)) {
     run.sha = progress.sha
     if (progress.running) resetTree(run, folders.tree, progress.running)
+    if (progress.running && progress.running !== 'prepare' && progress.done.prepare) {
+      delete progress.done.prepare
+      redo = 'prepare'
+    }
   } else {
     clearFolder(folder)
     makeClone(run, folder)
@@ -182,7 +189,7 @@ function resumeClone(run, items) {
     progress = { key, sha: run.sha, parents, baseSha: run.baseSha, running: '', done: {} }
     writeProgress(folder, progress)
   }
-  run.slice = { folder, logs: folders.logs, deadline: run.flags.deadline, progress, executed: 0 }
+  run.slice = { folder, logs: folders.logs, deadline: run.flags.deadline, progress, executed: 0, redo }
   return folders
 }
 
@@ -207,7 +214,7 @@ async function runStep(run, step, label, command) {
   slice.progress.done[step] = result
   slice.progress.running = ''
   writeProgress(slice.folder, slice.progress)
-  slice.executed += 1
+  if (step !== slice.redo) slice.executed += 1 // a step run again is no progress, so a call that only redid it never pauses forever
   return result
 }
 
@@ -293,6 +300,12 @@ async function proveNotHollow(run, items) {
 
 const commandItems = (list) => list.items.filter((item) => !item.humanGate && !item.fixture && typeof item.command === 'string' && item.command !== '')
 
+// #823: a ready replay (--all-reds) with nothing to prepare the clone and not one green box says nothing about the boxes.
+function refuseUnprepared(run, items) {
+  if (!run.flags.allReds || run.settings.replayPrepare !== '' || items.length === 0 || run.refused.length !== items.length) return
+  throw environmentRefusal('replay-prepare', 'replayPrepare is empty and every command box is red')
+}
+
 async function replay(list, run) {
   const items = commandItems(list)
   for (const item of items) run.results.boxes[item.id] = {}
@@ -302,6 +315,7 @@ async function replay(list, run) {
   await prepare(run)
   await runBefore(run)
   for (const item of items) await judgeBox(run, () => proveFinal(run, item))
+  refuseUnprepared(run, items)
   await proveNotHollow(run, items)
 }
 

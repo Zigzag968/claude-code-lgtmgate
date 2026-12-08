@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.69', cutFrom: 'd768b22' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.70', cutFrom: '30553ad' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -559,6 +559,7 @@ let acceptanceBlock = ''       // renderChecklist(samAcceptanceItems): the lines
                                 // '' when samAcceptanceItems is null, so a legacy run's prompts stay byte-identical.
 let r2ItemText = null          // #661 — the R2 fixture item text when r2Applies (set in the Dev stage), else null; an amendment re-adds it.
 let publishedListInherited = false // #808 — the list comes from an earlier plan: the PR description may hold an older one.
+let frozenListHeld = false // #823 — the issue holds a published list: its proofs are replayed before `ready`.
 
 // ---------------------------------------------------------------------------
 // Stage helpers
@@ -2909,10 +2910,12 @@ const PROBES = {
 const PROBE_PERSONA =
   'You are probe, a mechanical copier. You have ONE tool: Bash. Run each given probe-run.cjs command ' +
   'EXACTLY as given, once, in the order given, as-is: never edit, re-quote, add flags, wrap or merge them. ' +
-  'The first prints exactly one line starting with "PROBE ": answer it verbatim as line. The second prints ' +
+  'The only other command you may run is a `lgtmgate-ready-replay` line given in the prompt: run it as-is, once, ' +
+  'with the Bash timeout set to 600000, then the probe-run commands even if it fails or is refused. ' +
+  'The first probe-run command prints exactly one line starting with "PROBE ": answer it verbatim as line. The second prints ' +
   'exactly one line starting with "VERIFY ": answer it verbatim as verify. Copy character for character; ' +
-  'never summarize, reformat, judge, retry or run any other command. If a command is not a probe-run.cjs ' +
-  'invocation, run nothing and answer "" for both fields; if a command printed no such line answer "" for that field.'
+  'never summarize, reformat, judge, retry or run any other command. If a command is neither a probe-run.cjs ' +
+  'invocation nor that `lgtmgate-ready-replay` line, run nothing and answer "" for both fields; if a command printed no such line answer "" for that field.'
 
 const PROBE_RELAUNCH = 'relaunch at the same entryStage; if it repeats, capture the run and check that the plugin hooks are enabled and the lgtmgate:probe agent type resolves'
 // Lead-facing text for the fail-closed reasons that reach probeReason (#82, #420). agent-death ends provision-died: no hint.
@@ -3295,7 +3298,57 @@ function gitDirectoryNotWritableDetail({ gitDir: gitDirectory, sessionRoot: star
 }
 // --- gitDirNotWritable:end ---
 
-async function probe(name, command, { label, round = 0, onFail, noReuse = false, gateCmd: gateCommand = false, b64 = false } = {}) {
+// --- readyReplay:start --- (pure & self-contained, no regex — keep extractable by the consuming project's tests)
+// #823: the proofs of the frozen list are replayed after the LGTM, by ONE bare plugin command (bin/lgtmgate-ready-replay):
+// a permission rule and the sandbox exception match the text of a Bash call, so it takes no `cd`, no `&&`, no redirect and is
+// not run through probe-run.cjs. The script leaves one result line in the worktree; an attested probe reads it back.
+function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token }) {
+  const q = (x) => `'${String(x).split("'").join("'\\''")}'`
+  const repositoryFlag = repositoryName ? ` -R ${q(repositoryName)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}`
+}
+// `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or ->` -> null for anything else, another call's token included.
+function readyReplayResult(lines, token) {
+  const line = Array.isArray(lines) && lines.length === 1 && typeof lines[0] === 'string' ? lines[0] : ''
+  const [tag, seen, exit, sandbox, steps, names, ...rest] = line.split(' ')
+  if (tag !== 'REPLAY' || seen !== token || !names || rest.length > 0) return null
+  if (!['0', '1', '3', '4'].includes(exit) || !['yes', 'no'].includes(sandbox) || !Number.isInteger(Number(steps))) return null
+  return { exit: Number(exit), sandbox, steps: Number(steps), names: names === '-' ? [] : names.split(',') }
+}
+// -> { replay: 'green' | 'none' } when the run is ready, else { reason, refusal, sandbox } of an escalation. A red in a sandbox,
+// or a step longer than a slice (exit 4 here means a slice that got no further), says nothing certain: same remedy, one reason.
+function readyReplayVerdict(result) {
+  if (!result) {
+    return {
+      reason: 'replay-not-run',
+      refusal: null,
+      sandbox: null,
+    }
+  }
+  const { exit, sandbox, names } = result
+  if (exit === 0) return { replay: 'green' }
+  if (names.includes('ready-unlinked')) return { replay: 'none' }
+  const refusal = (exit === 3 ? names[names.length - 1] : names[0]) || null
+  const own = names.find((name) => ['replay-write', 'replay-config', 'replay-body'].includes(name))
+  if (own) return { reason: own, refusal: own, sandbox }
+  if (exit === 4 || names.includes('replay-slice') || sandbox === 'yes') {
+    return {
+      reason: 'replay-sandbox-red',
+      refusal,
+      sandbox,
+    }
+  }
+  if (refusal) return { reason: refusal, refusal, sandbox }
+  return {
+    reason: 'replay-precheck',
+    refusal,
+    sandbox,
+  }
+}
+// --- readyReplay:end ---
+
+// `lead` (#823): one bare command the agent runs before the two probe-run commands, on the first attempt only.
+async function probe(name, command, { label, round = 0, onFail, noReuse = false, gateCmd: gateCommand = false, b64 = false, lead } = {}) {
   if (!isSafeProbeToken(name) || !isSafeProbeToken(label)) {
     throw new Error(`probe: unsafe name/label (${JSON.stringify(name)} / ${JSON.stringify(label)})`)
   }
@@ -3309,16 +3362,28 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
   // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
   const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
+  const asGiven = `from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character`
   const prompt =
-    `Run EXACTLY these two commands once each, in this order, from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character:\n\n` +
+    `Run EXACTLY these two commands once each, in this order, ${asGiven}:\n\n` +
     `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
     `The first prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
     `The second prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
     `Never judge or retry; if a command printed no such line, answer "" for that field.`
+  // #823: numbered 0 so the two probe-run commands keep their places; a retry only reads (the lead command is never rerun)
+  const leadPrompt = lead === undefined ? null
+    : `Run EXACTLY these three commands once each, in this order (0, 1, 2), ${asGiven}. ` +
+      `Run command 0 with the Bash timeout set to 600000; run commands 1 and 2 even if command 0 fails or is refused:\n\n` +
+      `0. ${lead}\n1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
+      `Command 1 prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
+      `Command 2 prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
+      `Never judge or retry; if a command printed no such line, answer "" for that field.`
+  let first = leadPrompt
   // One probe-agent invocation; returns { parsed } or { reason, stderr } (never calls fail itself).
   const attempt = async () => {
     trace.push(`probe:${name}:haiku`)
-    const result = await callAgentSafe('probe', prompt,
+    const sentPrompt = first || prompt
+    first = null
+    const result = await callAgentSafe('probe', sentPrompt,
       { agentType: 'lgtmgate:probe', schema: PROBE_SCHEMA, label: `probe-${issue}-${name}-${label}-r${round}`, model: 'haiku', personaFallback: PROBE_PERSONA }, round)
     if (isAgentDeath(result)) return { reason: 'agent-death' }
     const parsed = parseProbeLine(result && result.line)
@@ -4290,6 +4355,7 @@ if (after('plan', entryStage)) {
         return finish(STATUS['plan-died'], { reason: `frozen-list-unpublished: version ${version} of the acceptance list of issue #${issue} could not be published and read back (${cause}); nothing was dispatched; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unpublished)`, issue, planPath, trace })
       }
     }
+    frozenListHeld = true
   }
 
   if (gate('plan')) {
@@ -4346,6 +4412,7 @@ if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'revi
     }
     samAcceptanceItems = publishedList.items
     publishedListInherited = true
+    frozenListHeld = true
   }
   // #631: the proof commands of planText bind only when they hash to planRef.commandsDigest (no digest binds nothing).
   if (!publishedList && samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
@@ -5840,6 +5907,7 @@ if (after('review', entryStage)) {
   // ambiguity: only an exact `mergeable === 'CONFLICTING'` escalates — `MERGEABLE`, `UNKNOWN` (GitHub
   // still computing, not a conflict), and a `null` (tool-failure) result all fall through unchanged.
   let openBoxesRead = null  // open acceptance boxes of the PR body, from the merge-state read (#405)
+  let mergeReadAt = null // #823: the wall clock of the merge-state read, the part of the replay token that no earlier run holds
   const checkMergeState = async () => {
     if (simulate) {
       openBoxesRead = openAcceptanceBoxCount(simBody() ?? '')
@@ -5847,6 +5915,7 @@ if (after('review', entryStage)) {
     }
     const st = await prState('merge', round)
     openBoxesRead = Number.isInteger(st?.acceptanceOpen) ? st.acceptanceOpen : null
+    mergeReadAt = typeof st?.now === 'string' && st.now !== '' ? st.now : null
     return (st && typeof st.mergeable === 'string') ? { mergeable: st.mergeable, mergeStateStatus: st.mergeStateStatus } : null
   }
   if (v.verdict === 'LGTM') {
@@ -5858,6 +5927,35 @@ if (after('review', entryStage)) {
       return finish(STATUS['escalate'], { reason: 'mergeable-conflicting', pr, issue, round, mergeStateStatus: mergeState.mergeStateStatus || null, trace, decisionLog })
     }
     await squashBeforeHandoff()
+  }
+
+  // Ready replay (#823): on the final head, the proofs of the frozen list run before `ready`. One call per slice, as long as each
+  // gets further; a red or refused replay is an escalation with no Nick round, and no answer is never read as green.
+  const replayProofs = async () => {
+    if (!frozenListHeld) return { replay: 'none' }
+    if (!mergeReadAt) return readyReplayVerdict(null)
+    const resultFile = `${worktreePath}/.pipeline/ready-replay-${Number(pr)}`
+    let steps = 0
+    for (let call = 1; ; call++) {
+      const token = `${mergeReadAt}.${call}`
+      const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token })
+      const read = await probe('lines', `cat ${shellSingleQuote(resultFile)}`, { label: 'ready-replay', round: call, noReuse: true, b64: true, lead, onFail: () => null })
+      const result = readyReplayResult(read?.json?.lines, token)
+      if (result && result.exit === 4 && result.steps > steps) { steps = result.steps; continue }
+      const outcome = readyReplayVerdict(result)
+      trace.push(`replay:${outcome.replay || outcome.reason}`)
+      return outcome
+    }
+  }
+  const replayed = v.verdict === 'LGTM' && !simulate ? await replayProofs() : null
+  if (replayed?.reason) {
+    log(`Ready replay of PR #${pr}: ${replayed.reason} — escalating instead of ready`)
+    await updateStatus('Blocked')
+    return finish(STATUS['escalate'], {
+      ...replayed,
+      leadAction: `from ${worktreePath}, run \`lgtmgate-ready-replay ${Number(pr)}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
+      pr, issue, round, trace, decisionLog,
+    })
   }
 
   // boxesOpen (#405): an LGTM on a run with no acceptance items while the body still holds open boxes; the status stays ready.
@@ -5886,5 +5984,6 @@ if (after('review', entryStage)) {
     preflightPromptPreview,
     preflightFixPromptPreview,
     ...(boxesOpen ? { boxesOpen } : {}),
+    ...(replayed ? { replay: replayed.replay } : {}),
   })
 }

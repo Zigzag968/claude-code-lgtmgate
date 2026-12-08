@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>]
+# The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]]
+# bin/lgtmgate-ready-replay is the bare command the workflow runs it by (#823).
 # Replays the frozen list of a linked pull request before it is ready for review. Run from a checkout of the repository; that checkout
 # is not written, nothing is pushed or merged. Inside a harness sandbox it stays in it and redacts the injected values from its output
 # (#830). docs/proof-replay.md, Ready replay.
@@ -13,6 +14,8 @@
 #   7. green: the head must not have moved; post the record, tick, set the commit status `lgtmgate/proof-replay`, and, unless a human
 #      gate was open at step 3, take the pull request out of draft.
 # With --slice (1 to 540, #830) no step of step 5 runs past that many seconds after the start: exit 4, the same call again goes on.
+# With --dir (#823) the run works from that checkout; with --token it also leaves one line for the workflow in
+# <dir>/.pipeline/ready-replay-<pr>: REPLAY <token> <exit> <yes|no: sandbox> <steps done> <refusal names, comma separated, or ->.
 # When a human gate is open at the start, neither the verdict nor the gates are checked and the pull request stays in draft.
 # Exit codes: 0 green; 1 refusal (a proof or a pre-check); 3 the environment or a failed write; 4 the slice ended, run again.
 set -euo pipefail
@@ -64,9 +67,31 @@ rr_clean() {
   [ -n "$lm_tmp" ] || return 0
   cd / && rm -rf "$lm_tmp"
 }
-trap rr_clean EXIT
 
-RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>]"
+# The result line of a --token run (#823), written by rename, so an existing link is replaced and never written through.
+rr_result() { # <exit code>
+  local code="$1" sandbox=no steps names line
+  [ -n "$LM_REPLAY_NAMES" ] || return 0
+  # an exit 0 that never reached the end of rr_green is not green: bash 3.2 can hand 0 to a trap after an error
+  [ "$code" -ne 0 ] || grep -q '^green=' "$LM_REPLAY_NAMES" || code=3
+  [ -z "${SANDBOX_RUNTIME:-}" ] || sandbox=yes
+  steps="$(sed -n 's/^steps=//p' "$LM_REPLAY_NAMES" | tail -n 1)"
+  names="$(grep -v '=' "$LM_REPLAY_NAMES" | paste -sd, -)"
+  mkdir -p "$RR_DIR/.pipeline" && line="$(mktemp "$RR_DIR/.pipeline/ready-replay-new.XXXXXX")" \
+    && printf 'REPLAY %s %s %s %s %s\n' "$RR_TOKEN" "$code" "$sandbox" "${steps:-0}" "${names:--}" > "$line" \
+    && node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$line" "$RR_DIR/.pipeline/ready-replay-$PR" \
+    || echo "ready-replay: the result line cannot be written in $RR_DIR/.pipeline" >&2
+  rm -f "$LM_REPLAY_NAMES"
+}
+rr_exit() {
+  local code=$?
+  set +e
+  rr_clean
+  rr_result "$code"
+}
+trap rr_exit EXIT
+
+RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]]"
 rr_slice() { # <seconds>
   case "$1" in ''|*[!0-9]*|????*) die "$RR_USAGE" ;; esac
   RR_SLICE=$((10#$1))
@@ -74,16 +99,28 @@ rr_slice() { # <seconds>
 }
 
 rr_arguments() {
-  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""
+  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
       --slice) [ $# -ge 2 ] || die "$1 needs a value"; rr_slice "$2"; shift 2 ;;
+      --dir) [ $# -ge 2 ] || die "$1 needs a value"; RR_DIR="$2"; shift 2 ;;
+      --token) [ $# -ge 2 ] || die "$1 needs a value"; case "$2" in ''|*[!A-Za-z0-9.:-]*) die "$RR_USAGE" ;; esac; RR_TOKEN="$2"; shift 2 ;;
       -*) die "unknown option: $1" ;;
       *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
     esac
   done
   case "$PR" in ''|*[!0-9]*) die "$RR_USAGE" ;; esac
+  [ -z "$RR_TOKEN" ] || [ -n "$RR_DIR" ] || die "$RR_USAGE"
+}
+
+# --dir first, then the state file of a --token run, outside lm_tmp: the trap reads it after the clone is gone.
+rr_session() {
+  [ -n "$RR_DIR" ] || return 0
+  cd "$RR_DIR" || env_die "cannot enter $RR_DIR"
+  RR_DIR="$(pwd)"
+  [ -n "$RR_TOKEN" ] || return 0
+  LM_REPLAY_NAMES="$(mktemp "${TMPDIR:-/tmp}/ready-replay-state.XXXXXX")" || env_die "no temporary file"
 }
 
 # Repo resolution, as the merge script: -R flag, else .claude/pipeline.config.json "repo", else gh repo view.
@@ -209,7 +246,7 @@ EOF
 }
 
 rr_run() {
-  local out rc=0
+  local out rc=0 steps
   set -- run "$lm_tmp/list.json" "$lm_tmp/settings.json" "$LM_BASE" "$LM_BASE_SHA" "$merged_sha" "$lm_tmp/results.json" --source "$PWD" --all-reds
   if lm_audit_applies; then set -- "$@" --before "$LM_AUDIT_COMMAND"; fi
   if [ -n "$RR_SLICE" ]; then set -- "$@" --resume "$RR_WORK" --deadline "$((RR_STARTED + RR_SLICE))"; fi
@@ -218,7 +255,9 @@ rr_run() {
     0) ;;
     1) rr_red "$out" ;;
     3) lm_replay_say "${out%%	*}" "${out#*	}"; exit 3 ;;
-    4) echo "ready-replay: PAUSED replay-resume: ${out#*	}; run scripts/ready-replay.sh $PR --slice $RR_SLICE again; see docs/consumer-reference.md (replay-resume)" >&2; exit 4 ;;
+    4) steps="${out#*	}"
+       [ -z "$LM_REPLAY_NAMES" ] || echo "steps=${steps%% *}" >> "$LM_REPLAY_NAMES"
+       echo "ready-replay: PAUSED replay-resume: ${out#*	}; run scripts/ready-replay.sh $PR --slice $RR_SLICE again; see docs/consumer-reference.md (replay-resume)" >&2; exit 4 ;;
     *) env_die "the proof replay did not finish (exit $rc); nothing ticked" ;;
   esac
 }
@@ -250,6 +289,7 @@ rr_green() {
     outcome="pull request #$PR stays in draft: human gates ac:$(printf '%s' "$LM_GATES_OPEN" | sed 's/,/ ac:/g') not ticked"
   fi
   echo "ready-replay: record posted, $count boxes ticked, status lgtmgate/proof-replay set, $outcome"
+  [ -z "$LM_REPLAY_NAMES" ] || echo "green=" >> "$LM_REPLAY_NAMES"
 }
 
 rr_main() {
@@ -265,6 +305,7 @@ rr_main() {
 }
 
 rr_arguments "$@"
+rr_session
 if [ -z "${SANDBOX_RUNTIME:-}" ]; then
   rr_main
 else
