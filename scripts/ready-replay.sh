@@ -29,11 +29,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/shared-gates.sh
 . "$SCRIPT_DIR/lib/shared-gates.sh"
 
+# read by the sourced libraries
 export MANIFEST=".claude-plugin/plugin.json"
-WORKFLOW="workflows/deliver-pipeline.js"
-LM_PREFIX="ready-replay"
-LM_RERUN="scripts/ready-replay.sh"
-LM_NO_POST=1 # no comment before the run: a refused pre-check writes nothing
+export WORKFLOW="workflows/deliver-pipeline.js"
+export LM_PREFIX="ready-replay"
+export LM_RERUN="scripts/ready-replay.sh"
+export LM_NO_POST=1 # no comment before the run: a refused pre-check writes nothing
+export LM_REPLAY_SHA LM_RECORD_TREE
+body="" # set by acceptance_read_pr_body
 
 die() { echo "ready-replay: $*" >&2; exit 1; }
 env_die() { echo "ready-replay: $*" >&2; exit 3; }

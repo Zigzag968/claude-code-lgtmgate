@@ -7,8 +7,9 @@
 #   lm_audit_applies                 rc 0 when the tree of the current folder holds the audit
 #   LM_AUDIT_COMMAND                 the audit CI runs
 
-LM_AUDIT_COMMAND='GUARDS_ONLY=audit node scripts/guards.cjs'
+export LM_AUDIT_COMMAND='GUARDS_ONLY=audit node scripts/guards.cjs'
 LM_CONFLICTS=""
+lm_tmp="${lm_tmp:-}" # set by the caller before the first function runs
 
 # The latest review verdict must name the PR head as it is NOW (before any script commit).
 lm_gate_review_fresh() {

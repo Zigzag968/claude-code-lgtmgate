@@ -18,7 +18,7 @@ status_calls() { grep -c 'POST repos/o/r/statuses/' "$D/log" || true; }
 line_of() { grep -n -- "$1" "$D/log" | head -n 1 | cut -d: -f1; }
 still_draft() { [ ! -e "$D/log.ready" ]; }
 nothing_written() { [ ! -e "$D/log.comment" ] && [ ! -e "$D/log.patch" ] && [ "$(status_calls)" = 0 ] && ! called 'gh pr ready' && [ ! -s "$D/pushes" ]; }
-boxes() { local id out=""; for id in "$@"; do out="$out[$(box_state "$id")]"; done; printf '%s' "$out"; }
+boxes() { local id out=""; for id in "$@"; do out="${out}[$(box_state "$id")]"; done; printf '%s' "$out"; }
 
 expect_ready() { # <label>: green and out of draft
   if [ "$rc" -eq 0 ] && has 'pull request #7 is ready for review' && [ -e "$D/log.ready" ]; then ok "$1"; else bad "$1 (rc=$rc): $(tail -n 6 "$D/out")"; fi
