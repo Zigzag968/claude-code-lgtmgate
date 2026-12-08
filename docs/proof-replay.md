@@ -46,12 +46,12 @@ Any doubt, an unreadable input included, replays. The refusal names are in [cons
 
 ## Ready replay
 
-`scripts/ready-replay.sh <N> [-R owner/repo]` replays the same list before the pull request is ready for review. It runs from a checkout of the repository, inside a harness sandbox or outside it, and stays where it is started. It pushes and merges nothing and does not write that checkout. Without `--slice` it runs to its end in one call.
+`scripts/ready-replay.sh <N> [-R owner/repo] [--record-only]` replays the same list before the pull request is ready for review. It runs from a checkout of the repository, inside a harness sandbox or outside it, and stays where it is started. It pushes and merges nothing and does not write that checkout. Without `--slice` it runs to its end in one call.
 
 1. The pull request must be open.
 2. Clone the local repository into a temporary folder, point its `origin` at the repository and check out the PR head.
 3. Pre-checks, which write nothing: review freshness, the verdict and the frozen list, the link to an issue, open boxes without id, declared exceptions, R2 waivers, the replay keys and body boxes, the base merged into the head, the fixture box.
-4. Untick the command boxes.
+4. A valid green record of this pull request (Replay record) stands for the proofs: no box runs and no comment is posted; the head is read again, then the proven boxes are ticked, the status is set and, with no open human gate, the pull request is taken out of draft. With `--record-only` and no such record the script writes nothing and exits 1. Otherwise, untick the command boxes.
 5. On the merged commit, in a fresh clone of `origin` to which only that commit is added (branches and tags are those the merge replay sees): `replayPrepare`, the audit of the merged tree when the repository holds one, every command box, then the old version. Every refused box is reported, not only the first.
 6. A red posts one record and changes nothing else.
 7. On green, in this order: the PR head is read again, the record is posted, the proven boxes are ticked, the commit status `lgtmgate/proof-replay` is set on the PR head, the pull request is taken out of draft.
@@ -66,7 +66,11 @@ The status `lgtmgate/proof-replay` is set by this script and by the merge script
 
 ### Run by the workflow
 
-After the reviewer's LGTM, a run that holds a frozen list replays it before it answers `ready`, by the bare plugin command `lgtmgate-ready-replay <N> [-R owner/repo] --dir <worktree> --slice 540 --token <t>`, which runs `scripts/ready-replay.sh`. `ready` then means the replay was green (`replay: green`). A run with no frozen list, or a pull request the script finds unlinked, is `ready` with `replay: none`: nothing was replayed. Any other outcome ends the run `escalate` and starts no fix round (reasons in [consumer-reference.md](consumer-reference.md), Run reasons). The permission and sandbox settings are in [consumer-reference.md](consumer-reference.md) (Prerequisites).
+A run that holds a frozen list replays it before it answers `ready` (after the reviewer's LGTM) or `ready-pending-human` (only human gates are left: the pull request stays in draft and nothing is squashed), by the bare plugin command `lgtmgate-ready-replay <N> [-R owner/repo] --dir <worktree> --slice 540 --token <t>`, which runs `scripts/ready-replay.sh`. `ready` then means the replay was green (`replay: green`). A run with no frozen list, or a pull request the script finds unlinked, is `ready` with `replay: none`: nothing was replayed. Any other outcome ends the run `escalate` and starts no fix round (reasons in [consumer-reference.md](consumer-reference.md), Run reasons). The permission and sandbox settings are in [consumer-reference.md](consumer-reference.md) (Prerequisites).
+
+The token of the call comes from the clock of the merge-state read, else from one read of the clock. After the person ticked the gate, the relaunched review reuses the record: when a squash is due, the run first asks with `--record-only`, and a valid record means nothing is squashed or replayed again.
+
+A pull request that changes goes back to draft: before its first call to Nick, a run that inherited a published list puts the open pull request of the branch back in draft and unticks its command boxes (a human gate keeps its tick), and so does the publication of a new list, before it posts it. When that write fails twice the run ends `escalate` (`redraft-failed`) and Nick is not called. `scripts/lead-merge.sh` refuses a draft pull request that has a frozen list (`replay-draft`).
 
 With `--dir <checkout>` the script moves into that checkout and writes one result line in `<checkout>/.pipeline/ready-replay-<N>`, which the workflow reads back:
 
@@ -112,7 +116,7 @@ When `replayPrepare` is empty and every command box is red, the replay refuses `
 
 ## Limits
 
-- With `--slice`, after a cut step the files that earlier boxes wrote and that are not ignored are removed, and those boxes do not run again: a box that reads a file an earlier box wrote can turn red.
+- With `--slice`, after a cut step the files that earlier boxes wrote and that are not ignored are removed, and those boxes do not run again: a box that reads a file an earlier box wrote can turn red, and a box that expects a failure can also turn green wrongly.
 
 - An unstable test that fails once and passes on the retry passes; the comment shows both codes.
 - A box that exits with code 141 usually means a pipe reader stopped before its writer, which `bash -o pipefail` reports. Write the command so that the reader consumes the whole input.
@@ -137,7 +141,9 @@ When `replayPrepare` is empty and every command box is red, the replay refuses `
 - A record taken on a head that already holds the version bump is not reused.
 - The merge still refuses to run inside the harness sandbox (`replay-sandbox`), record or not.
 - The commit status `lgtmgate/proof-replay` is not a CI check: a `ciChecks` entry naming it is never satisfied, and the reviewer's own `gh pr checks` reading is not filtered.
-- A pull request already out of draft stays out when the ready replay refuses (#831).
+- A pull request already out of draft stays out when the ready replay refuses, until the next call to Nick or a new list puts it back.
+- A commit pushed by hand does not put the pull request back in draft.
+- A run on an issue with no published list never puts a pull request back in draft.
 - With an open human gate the ready replay does not read the verdict, a blocking one included; the pull request stays in draft.
 - A head pushed between the ready replay's second read of the head and the undraft is not seen; that head lacks the status.
 - A red after a green on the same head keeps the success status `lgtmgate/proof-replay`: the merge replays (`record-red`), but a required status does not block the Merge button on it.
