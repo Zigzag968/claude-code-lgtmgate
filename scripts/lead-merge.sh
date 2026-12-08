@@ -13,6 +13,8 @@
 #   1a2. verdict and frozen list (#755, scripts/lib/list-gates.sh, REST reads only): the latest review verdict must read LGTM (every PR); a PR
 #      linked to an issue (head branch `<branchPrefix>issue-<N>`, or recorded in the issue's frozen list) also needs that list: published,
 #      unedited, not newer than the LGTM, conforming, human gates ticked with the list's id and text. Refuses `FAIL: list-check:`.
+#   1a3. draft (#831, linked PR only): a pull request that is a draft, or whose draft state cannot be read, refuses (`replay-draft`)
+#      before anything is written.
 #   1b. declared exceptions (#122): each `exception: <what> — <why> — #N` line between the acceptance markers
 #      (optionally prefixed `- ` or `- [x] `; ` -- ` is accepted as separator too) must parse, name an OPEN issue
 #      #N labelled `tech-debt` or `type:tech-debt` (REST), and the PR diff (`git diff origin/<base>...<tip>`, added lines only) must hold a
@@ -159,6 +161,12 @@ lm_gate_review_fresh "$pr_head"
 lm_gate_list "$lm_tmp" "$body"
 if [ "$rc" -ne 0 ] && { [ -z "$LM_ISSUE" ] || ! lm_open_boxes_replayable "$body"; }; then
   die "PR #$PR acceptance gate failed (rc=$rc); nothing bumped, nothing merged"
+fi
+
+# --- 1a3. a draft with a frozen list is not merged (#831): the ready replay takes it out of draft on green proofs ---
+if [ -n "$LM_ISSUE" ]; then
+  draft="$(gh api "repos/$REPO/pulls/$PR" --jq .draft)" || draft=""
+  [ "$draft" = false ] || lm_replay_refuse replay-draft "pull request #$PR has a frozen list and does not read as ready for review (draft: ${draft:-unreadable})" 1
 fi
 
 # --- 1b. declared exceptions (#122) -------------------------------------------

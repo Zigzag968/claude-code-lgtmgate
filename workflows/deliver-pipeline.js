@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.70', cutFrom: '30553ad' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.71', cutFrom: 'efff86f' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3302,10 +3302,10 @@ function gitDirectoryNotWritableDetail({ gitDir: gitDirectory, sessionRoot: star
 // #823: the proofs of the frozen list are replayed after the LGTM, by ONE bare plugin command (bin/lgtmgate-ready-replay):
 // a permission rule and the sandbox exception match the text of a Bash call, so it takes no `cd`, no `&&`, no redirect and is
 // not run through probe-run.cjs. The script leaves one result line in the worktree; an attested probe reads it back.
-function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token }) {
+function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const repositoryFlag = repositoryName ? ` -R ${q(repositoryName)}` : ''
-  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}`
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${recordOnly ? ' --record-only' : ''}`
 }
 // `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or ->` -> null for anything else, another call's token included.
 function readyReplayResult(lines, token) {
@@ -3362,7 +3362,8 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
   // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
   const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
-  const asGiven = `from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character`
+  const typedAsGiven = 'without editing or re-quoting them. Each command is one line and nothing follows its last character'
+  const asGiven = `from the worktree "${worktreePath}", ${typedAsGiven}`
   const prompt =
     `Run EXACTLY these two commands once each, in this order, ${asGiven}:\n\n` +
     `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
@@ -3371,7 +3372,8 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     `Never judge or retry; if a command printed no such line, answer "" for that field.`
   // #823: numbered 0 so the two probe-run commands keep their places; a retry only reads (the lead command is never rerun)
   const leadPrompt = lead === undefined ? null
-    : `Run EXACTLY these three commands once each, in this order (0, 1, 2), ${asGiven}. ` +
+    : `Run EXACTLY these three commands once each, in this order (0, 1, 2), ${typedAsGiven}. ` +
+      `Command 0 is typed exactly as written, with no \`cd\`; commands 1 and 2 run from the worktree "${worktreePath}". ` +
       `Run command 0 with the Bash timeout set to 600000; run commands 1 and 2 even if command 0 fails or is refused:\n\n` +
       `0. ${lead}\n1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
       `Command 1 prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
@@ -3575,6 +3577,26 @@ async function prWrite(op, label, round, argv) {
   }
   if (out) log(`pr-write ${op} (${label}, round ${round}): ${out.result}${out.reason ? ' — ' + out.reason : ''}${out.detail ? ' (' + out.detail + ')' : ''}`)
   return out
+}
+
+// #831: only an earlier replay can have ticked the boxes or taken the pull request out of draft, so a run that inherited a list
+// puts it back, once, before its first change by Nick (the publication of a new list does it itself, in pr-write.sh).
+// -> null to go on, else the result of the run: Nick is never called on a pull request that stayed ready.
+let pullRequestRedrafted = false
+async function redraftBeforeNick(facts = {}) {
+  if (!publishedListInherited || pullRequestRedrafted || simulate || dryRun || probeOnly) return null
+  let written = null
+  for (let attempt = 0; attempt < 2 && (!written || written.result === 'failed'); attempt++) {
+    written = await prWrite('redraft', 'redraft', attempt, ['--branch', expectedBranchName])
+  }
+  if (written && written.result !== 'failed') { pullRequestRedrafted = true; return null }
+  const cause = written ? written.reason : prWriteFailure
+  await updateStatus('Blocked')
+  return finish(STATUS['escalate'], {
+    reason: 'redraft-failed',
+    detail: `the pull request of ${expectedBranchName} could not be put back in draft (${cause}); Nick was not called; see docs/consumer-reference.md (redraft-failed)`,
+    ...facts, issue, trace,
+  })
 }
 
 // runState (#502): the per-run state file `.pipeline/issue-<N>.json` of the MAIN checkout, written through the pr-write probe
@@ -4354,6 +4376,7 @@ if (after('plan', entryStage)) {
         const cause = written ? written.reason : prWriteFailure
         return finish(STATUS['plan-died'], { reason: `frozen-list-unpublished: version ${version} of the acceptance list of issue #${issue} could not be published and read back (${cause}); nothing was dispatched; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unpublished)`, issue, planPath, trace })
       }
+      pullRequestRedrafted = true // #831: the frozen-list write redrafted the pull request of the branch before it posted
     }
     frozenListHeld = true
   }
@@ -4768,6 +4791,8 @@ if (after('dev', entryStage)) {
       `Compose the PR body in this order (artifact-first structure): first line \`${closesLine}\` — copy it exactly as written, the engine composed it. Add no closing keyword of your own (Closes, Fixes, Resolves) for another issue, in the body or in a commit message: the parent of #${issue} is never closed by this PR. An issue the plan flags partial or residual stays open, with a forward-reference comment on it;${subIssuesGateNote(subIssuesUncovered, issue)}then a \`## What this ships\` H2 with a bullet summary of the diff; then, ONLY IF the acceptance checklist below contains a \`[human-gate]\` item, an optional \`## <Human> — N gestures\` H2 listing those manual human actions (omit this H2 entirely when no \`[human-gate]\` item exists — never ship an empty stub section); then a \`## Acceptance checklist\` H2 (each human gesture names the PR description, section Acceptance checklist, item ac:N, as the place to act). Copy the acceptance checklist into the PR body between \`<!-- acceptance:start -->\`/\`<!-- acceptance:end -->\`. ${nickBlockNote(acceptanceBlock)}Leave an EMPTY \`<!-- decision-log:start -->\`/\`<!-- decision-log:end -->\` marker pair right after the acceptance block — workflow-owned, never hand-fill it. Close with a \`<details><summary>Technical detail</summary>\` fold holding the test plan / feature flag / risk notes. Post a comment on issue #${issue} linking the PR, then idle.`
   )
   if (simulate) nickPromptPreview = nickPrompt
+  const redraftStop = await redraftBeforeNick()
+  if (redraftStop) return redraftStop
   nick = await callAgentSafe(
     'nick',
     nickPrompt,
@@ -5403,6 +5428,8 @@ if (after('review', entryStage)) {
       `second preflight fails and the workflow escalates for the Lead/human.`
     )
     if (simulate) preflightFixPromptPreview = nickFixPrompt
+    const redraftStop = await redraftBeforeNick({ pr, round: currentRound })
+    if (redraftStop) return redraftStop
     const nickFix = await callAgentSafe(
       'nick',
       nickFixPrompt,
@@ -5580,6 +5607,68 @@ if (after('review', entryStage)) {
     return { sha: st.headRefOid, body: st.bodyDigest }
   }
 
+  // Ready replay (#823): on the final head, the proofs of the frozen list run before `ready`, and before
+  // `ready-pending-human` (#831). One call per slice, as long as each gets further; a red or refused replay is an escalation
+  // with no Nick round, and no answer is never read as green.
+  let mergeReadAt = null // the wall clock of the merge-state read, the part of the replay token that no earlier run holds
+  let replayClock // #831: without that read, one read of the clock per run
+  const replayTokenBase = async () => {
+    if (mergeReadAt) return mergeReadAt
+    if (replayClock === undefined) {
+      const read = await probe('lines', 'date -u +%Y-%m-%dT%H:%M:%SZ', { label: 'replay-token', noReuse: true, onFail: () => null })
+      const line = String(read?.json?.lines?.[0] ?? '')
+      replayClock = line.length === 20 && line.endsWith('Z') ? line : null
+    }
+    return replayClock
+  }
+  const replayCall = async ({ token, readName, call, recordOnly = false }) => {
+    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly })
+    const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label: readName, round: call, noReuse: true, b64: true, lead, onFail: () => null })
+    return readyReplayResult(read?.json?.lines, token)
+  }
+  const tracedReplay = (result) => {
+    const outcome = readyReplayVerdict(result)
+    trace.push(`replay:${outcome.replay || outcome.reason}`)
+    return outcome
+  }
+  const replayProofs = async () => {
+    if (!frozenListHeld) return { replay: 'none' }
+    const base = await replayTokenBase()
+    if (!base) return readyReplayVerdict(null)
+    let steps = 0
+    for (let call = 1; ; call++) {
+      const result = await replayCall({ token: `${base}.${call}`, readName: 'ready-replay', call })
+      if (result && result.exit === 4 && result.steps > steps) { steps = result.steps; continue }
+      return tracedReplay(result)
+    }
+  }
+  // #831: the outcome of a valid green record (or of a failed write on that path), else null: squash and replay as usual
+  const recordedReplay = async () => {
+    const base = await replayTokenBase()
+    if (!base) return null
+    const result = await replayCall({ token: `${base}.0`, readName: 'ready-record', call: 0, recordOnly: true })
+    return result && (result.exit === 0 || result.exit === 3) ? tracedReplay(result) : null
+  }
+  const escalateReplay = async (replayed) => {
+    log(`Ready replay of PR #${pr}: ${replayed.reason} — escalating`)
+    await updateStatus('Blocked')
+    return finish(STATUS['escalate'], {
+      ...replayed,
+      leadAction: `from ${worktreePath}, run \`lgtmgate-ready-replay ${Number(pr)}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
+      pr, issue, round, trace, decisionLog,
+    })
+  }
+  // Human-only terminal outcome: the only remaining blockers are human-gate boxes Morgan cannot verify. #831: the proofs run
+  // first (the script leaves the pull request in draft), with no squash on this path. Resumable: the person ticks the box and
+  // the Lead relaunches the review.
+  const readyPendingHuman = async (items) => {
+    const replayed = simulate ? null : await replayProofs()
+    if (replayed?.reason) return escalateReplay(replayed)
+    log(`Ready pending human: only human-gate items remain (${items.length})`)
+    await updateStatus('Pending Human')   // best-effort; no-ops if the option is unconfigured
+    return finish(STATUS['ready-pending-human'], { pr, issue, round, humanGateItems: items, trace, decisionLog, ...(replayed ? { replay: replayed.replay } : {}) })
+  }
+
   // #808: a list inherited from an earlier plan is written into the PR description before the first review (unchanged human
   // gates keep their tick, see spliceAcceptanceBlock). Fail-closed: a stale tick on a changed gate would count as settled.
   if (publishedListInherited && acceptanceBlock) {
@@ -5648,14 +5737,7 @@ if (after('review', entryStage)) {
   const wording0 = await wordingOnlyStop(v, round)
   if (wording0) return wording0
 
-  // Human-only terminal outcome: the only remaining blockers are human-gate
-  // boxes Morgan cannot verify → stop cleanly, surface them to the Lead. Resumable:
-  // human runs the live test, posts approval, ticks the box, Lead re-launches review.
-  if (v.verdict === 'REQUIRED_CHANGES' && onlyHumanGateLines(samAcceptanceItems, v.items)) {
-    log(`Ready pending human: only human-gate items remain (${v.items.length})`)
-    await updateStatus('Pending Human')   // best-effort; no-ops if the option is unconfigured
-    return finish(STATUS['ready-pending-human'], { pr, issue, round, humanGateItems: v.items, trace, decisionLog })
-  }
+  if (v.verdict === 'REQUIRED_CHANGES' && onlyHumanGateLines(samAcceptanceItems, v.items)) return readyPendingHuman(v.items)
 
   while (v.verdict !== 'LGTM' && round < 3) {
     if (gate('review', v.verdict)) {
@@ -5756,6 +5838,9 @@ if (after('review', entryStage)) {
       trace.push(`nick-skipped-plan-only:${round}`)
       log(`Round ${round}: every remaining blocker routed to the plan amendment — skipping Nick and the no-op gate this round`)
     } else {
+      // before the 'before' signature: the untick of a redraft must not read as Nick's change
+      const redraftStop = await redraftBeforeNick({ pr, round })
+      if (redraftStop) return redraftStop
       // --- no-op gate (backport plugin 44c3a02/2648079; widened to SHA+body, issue #97) ---
       const before = await prSignature('before', round)
       const nickFixRound = await callAgentSafe(
@@ -5819,14 +5904,7 @@ if (after('review', entryStage)) {
     const wordingN = await wordingOnlyStop(v, round)
     if (wordingN) return wordingN
 
-    // Human-only terminal outcome: the only remaining blockers are human-gate
-    // boxes Morgan cannot verify → stop cleanly, surface them to the Lead. Resumable:
-    // human runs the live test, posts approval, ticks the box, Lead re-launches review.
-    if (v.verdict === 'REQUIRED_CHANGES' && onlyHumanGateLines(samAcceptanceItems, v.items)) {
-      log(`Ready pending human: only human-gate items remain (${v.items.length})`)
-      await updateStatus('Pending Human')   // best-effort; no-ops if the option is unconfigured
-      return finish(STATUS['ready-pending-human'], { pr, issue, round, humanGateItems: v.items, trace, decisionLog })
-    }
+    if (v.verdict === 'REQUIRED_CHANGES' && onlyHumanGateLines(samAcceptanceItems, v.items)) return readyPendingHuman(v.items)
 
     // Plan-defect-persists escalation (issue #97, S13) — evaluated BEFORE the no-progress check, and
     // ONLY when maxPlanAmendRounds > 0 (the shipped default 0 leaves the no-progress check bit-for-
@@ -5869,23 +5947,26 @@ if (after('review', entryStage)) {
   // terminal status:'ready' path; and a post-'ready' entryStage='review' resume is safe because
   // callMorganGuarded consumes v.artifactProofs from the CURRENT round's verdict — proofs are
   // minted after the new head, and one predating it is the defect the gate exists to catch.
+  // -> the replay outcome of a valid record (#831: it stands, so nothing is squashed or replayed), else null.
   const squashBeforeHandoff = async () => {
-    if (!squashEnabled) return
+    if (!squashEnabled) return null
     let headReferenceName, commitCount
     if (simulate) {
-      if (simulate.probes?.squashCommits === undefined) return
+      if (simulate.probes?.squashCommits === undefined) return null
       commitCount = simulate.probes?.squashCommits
       const hrFx = simulate.probes?.headRefName
       headReferenceName = hrFx ?? `${expectedBranchName}`
     } else {
       const st = await prState('squash', round)
-      if (!st || typeof st.commitCount !== 'number') { log('squashBeforeHandoff: scan failed, skipping'); return }
+      if (!st || typeof st.commitCount !== 'number') { log('squashBeforeHandoff: scan failed, skipping'); return null }
       headReferenceName = st.headRefName            // REUSE the provided field — never rebuild it
       commitCount = st.commitCount
     }
-    if (!headReferenceName || commitCount <= squashMaxCommits) return
+    if (!headReferenceName || commitCount <= squashMaxCommits) return null
+    const recorded = !simulate && frozenListHeld ? await recordedReplay() : null
+    if (recorded) return recorded
     trace.push(`commit-squashed:${pr}`)
-    if (simulate) return
+    if (simulate) return null
     await callAgentSafe(
       'nick',
       `Pre-handoff commit-hygiene squash for PR #${pr} (issue #${issue}) — this repo merges with merge commits, so a branch with more than ${squashMaxCommits} commits lands ALL of them verbatim on ${baseBranch}. Squash it to 2-3 LOGICAL commits before handoff:\n` +
@@ -5900,6 +5981,7 @@ if (after('review', entryStage)) {
       { agentType: 'Nick', label: `nick-squash-${issue}-${pr}`, model: 'sonnet' },
       round,
     )
+    return null
   }
   // Mergeability recheck (#162, absorbs #91/#119) — GitHub's live mergeable state can drift to
   // CONFLICTING between Morgan's plan/diff-based LGTM and this terminal handoff (e.g. a sibling PR
@@ -5907,7 +5989,6 @@ if (after('review', entryStage)) {
   // ambiguity: only an exact `mergeable === 'CONFLICTING'` escalates — `MERGEABLE`, `UNKNOWN` (GitHub
   // still computing, not a conflict), and a `null` (tool-failure) result all fall through unchanged.
   let openBoxesRead = null  // open acceptance boxes of the PR body, from the merge-state read (#405)
-  let mergeReadAt = null // #823: the wall clock of the merge-state read, the part of the replay token that no earlier run holds
   const checkMergeState = async () => {
     if (simulate) {
       openBoxesRead = openAcceptanceBoxCount(simBody() ?? '')
@@ -5918,6 +5999,7 @@ if (after('review', entryStage)) {
     mergeReadAt = typeof st?.now === 'string' && st.now !== '' ? st.now : null
     return (st && typeof st.mergeable === 'string') ? { mergeable: st.mergeable, mergeStateStatus: st.mergeStateStatus } : null
   }
+  let recorded = null
   if (v.verdict === 'LGTM') {
     const mergeState = await checkMergeState()
     if (mergeState?.mergeable === 'CONFLICTING') {
@@ -5926,37 +6008,11 @@ if (after('review', entryStage)) {
       await updateStatus('Blocked')
       return finish(STATUS['escalate'], { reason: 'mergeable-conflicting', pr, issue, round, mergeStateStatus: mergeState.mergeStateStatus || null, trace, decisionLog })
     }
-    await squashBeforeHandoff()
+    recorded = await squashBeforeHandoff()
   }
 
-  // Ready replay (#823): on the final head, the proofs of the frozen list run before `ready`. One call per slice, as long as each
-  // gets further; a red or refused replay is an escalation with no Nick round, and no answer is never read as green.
-  const replayProofs = async () => {
-    if (!frozenListHeld) return { replay: 'none' }
-    if (!mergeReadAt) return readyReplayVerdict(null)
-    const resultFile = `${worktreePath}/.pipeline/ready-replay-${Number(pr)}`
-    let steps = 0
-    for (let call = 1; ; call++) {
-      const token = `${mergeReadAt}.${call}`
-      const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token })
-      const read = await probe('lines', `cat ${shellSingleQuote(resultFile)}`, { label: 'ready-replay', round: call, noReuse: true, b64: true, lead, onFail: () => null })
-      const result = readyReplayResult(read?.json?.lines, token)
-      if (result && result.exit === 4 && result.steps > steps) { steps = result.steps; continue }
-      const outcome = readyReplayVerdict(result)
-      trace.push(`replay:${outcome.replay || outcome.reason}`)
-      return outcome
-    }
-  }
-  const replayed = v.verdict === 'LGTM' && !simulate ? await replayProofs() : null
-  if (replayed?.reason) {
-    log(`Ready replay of PR #${pr}: ${replayed.reason} — escalating instead of ready`)
-    await updateStatus('Blocked')
-    return finish(STATUS['escalate'], {
-      ...replayed,
-      leadAction: `from ${worktreePath}, run \`lgtmgate-ready-replay ${Number(pr)}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
-      pr, issue, round, trace, decisionLog,
-    })
-  }
+  const replayed = v.verdict === 'LGTM' && !simulate ? recorded ?? await replayProofs() : null
+  if (replayed?.reason) return escalateReplay(replayed)
 
   // boxesOpen (#405): an LGTM on a run with no acceptance items while the body still holds open boxes; the status stays ready.
   const noIdsOpen = v.verdict === 'LGTM' && !samAcceptanceItems && openBoxesRead > 0 ? openBoxesRead : 0
