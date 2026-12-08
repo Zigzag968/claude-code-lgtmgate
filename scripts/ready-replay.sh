@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>]
-# Replays the frozen list of a linked pull request before it is ready for review, in one call. Inside a harness sandbox it stays in it
-# and redacts the injected values from its output (#830). Run from a
-# checkout of the repository; that checkout is not written, nothing is pushed or merged. docs/proof-replay.md, Ready replay.
+# Replays the frozen list of a linked pull request before it is ready for review. Run from a checkout of the repository; that checkout
+# is not written, nothing is pushed or merged. Inside a harness sandbox it stays in it and redacts the injected values from its output
+# (#830). docs/proof-replay.md, Ready replay.
 #   1. read the pull request (open), its head, base and body.
 #   2. clone the local repository into a temporary folder, point its origin at the real URL, check out the PR head.
 #   3. pre-checks, writing nothing: review freshness, verdict and frozen list, link, open boxes, declared exceptions, R2 waivers,
@@ -12,7 +12,7 @@
 #   6. red: print every refusal, post one red record.
 #   7. green: the head must not have moved; post the record, tick, set the commit status `lgtmgate/proof-replay`, and, unless a human
 #      gate was open at step 3, take the pull request out of draft.
-# With --slice (1 to 540, #830) the call ends by that many seconds after its start: exit 4, and the same call again goes on.
+# With --slice (1 to 540, #830) no step of step 5 runs past that many seconds after the start: exit 4, the same call again goes on.
 # When a human gate is open at the start, neither the verdict nor the gates are checked and the pull request stays in draft.
 # Exit codes: 0 green; 1 refusal (a proof or a pre-check); 3 the environment or a failed write; 4 the slice ended, run again.
 set -euo pipefail

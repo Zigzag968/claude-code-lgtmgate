@@ -36,7 +36,9 @@ install it on a repository with anything sensitive in it:
   comment written from an agent's plan and is not authenticated: read it before you merge, as you would a
   script you are about to run. The command boxes and `replayPrepare` also run the code of the pull request,
   with open network and your credentials: review the diff, not only the list.
-  `scripts/ready-replay.sh` runs the same commands with the same access, before any merge order.
+  `scripts/ready-replay.sh` runs the same commands with the same access, before any merge order. Inside a
+  harness sandbox it stays in it, and those commands also receive the proxy credentials and the credential
+  helper setting the sandbox injects.
 - **Agents run with the permissions of the session that invokes them.** The plugin's own hooks deny
   a few specific destructive patterns (see `hooks/plugin-hooks.json` and
   `hooks/block-merge-unchecked.sh`), but that is a safety net for the *intended* use of this plugin,
