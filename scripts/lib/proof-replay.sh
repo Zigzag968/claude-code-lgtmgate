@@ -21,6 +21,12 @@ LM_FIXTURE_STATE="unproven" # the record field of the fixture box: none | waived
 LM_TICK_IDS=""
 LM_WAIVED_ID="" # the id of a fixture box waived by an exception line: it stays open on a green merge
 lm_tmp="${lm_tmp:-}" # set by the caller before the first function runs
+# Set by scripts/ready-replay.sh only (#822), empty for the merge: a refusal posts no comment; where .pii-patterns is looked up (a
+# clone never holds it); the tree the record names when it is not the tree of LM_REPLAY_SHA; the human gates left unticked.
+LM_NO_POST=""
+LM_PII_DIR=""
+LM_RECORD_TREE=""
+LM_GATES_OPEN=""
 
 lm_replay_remedy() {
   case "$1" in
@@ -36,14 +42,24 @@ lm_replay_remedy() {
     replay-timeout) echo "make the command faster or raise replayTimeout on the default branch" ;;
     replay-fixture) echo "add a fixture red on the base and green on the branch, or declare an exception line naming it" ;;
     base-moved) echo "nothing to fix, the next run merges the new base" ;;
+    mergeable-conflicting) echo "merge the base into the branch, resolve, push and get it reviewed" ;;
+    ready-closed) echo "reopen the pull request" ;;
+    ready-unlinked) echo "name the branch <branchPrefix>issue-<N> or publish the list of its issue" ;;
+    ready-audit) echo "fix the audit findings in the branch, never raise the baseline" ;;
+    ready-head-moved) echo "get the new head reviewed" ;;
     replay-body) echo "or put the acceptance block back to the lines of the list" ;;
   esac
 }
 
+# lm_replay_say <name> <cause>: the one refusal line
+lm_replay_say() {
+  echo "${LM_PREFIX:-lead-merge}: REFUSED $1: $2; $(lm_replay_remedy "$1"), then run ${LM_RERUN:-scripts/lead-merge.sh} $PR again; see docs/consumer-reference.md ($1)" >&2
+}
+
 # lm_replay_refuse <name> <cause> <exit code>: print the refusal, post the comment when a pushed SHA exists, exit
 lm_replay_refuse() {
-  echo "lead-merge: REFUSED $1: $2; $(lm_replay_remedy "$1"), then run scripts/lead-merge.sh $PR again; see docs/consumer-reference.md ($1)" >&2
-  if [ -n "$LM_REPLAY_SHA" ] && [ "$1" != replay-write ]; then lm_replay_post "REFUSED $1"; fi
+  lm_replay_say "$1" "$2"
+  if [ -n "$LM_REPLAY_SHA" ] && [ -z "$LM_NO_POST" ] && [ "$1" != replay-write ]; then lm_replay_post "REFUSED $1"; fi
   exit "$3"
 }
 
@@ -99,7 +115,7 @@ lm_replay_body() {
     || lm_replay_refuse replay-write "the acceptance block cannot be rewritten (markers missing)" 3
   [ "${2:-}" != final ] || lm_replay_final_gate
   if cmp -s "$lm_tmp/body.txt" "$lm_tmp/newbody.txt"; then return 0; fi
-  bash "$SCRIPT_DIR/runtime/pii-guard.sh" check < "$lm_tmp/newbody.txt" > "$lm_tmp/pii.txt" 2>/dev/null \
+  bash "$SCRIPT_DIR/runtime/pii-guard.sh" check ${LM_PII_DIR:+--dir "$LM_PII_DIR"} < "$lm_tmp/newbody.txt" > "$lm_tmp/pii.txt" 2>/dev/null \
     || lm_replay_refuse replay-write "pii-guard refused the PR body ($(sed 's/^pii-refused://' "$lm_tmp/pii.txt"))" 3
   gh api -X PATCH "repos/$REPO/pulls/$PR" -F "body=@$lm_tmp/newbody.txt" >/dev/null || lm_replay_refuse replay-write "the PR body cannot be written" 3
 }
@@ -109,11 +125,18 @@ lm_replay_post() {
   printf '%s\n' "${exc_lines-}" | cut -f3- | sed '/^$/d' > "$lm_tmp/exceptions.txt"
   node "$SCRIPT_DIR/lib/proof-replay.cjs" comment --out "$lm_tmp/comment.md" --list "$lm_tmp/list.json" --results "$lm_tmp/results.json" --verdict "$1" \
     --pr "$PR" --issue "$LM_ISSUE" --base "$LM_BASE" --base-sha "$LM_BASE_SHA" --sha "$LM_REPLAY_SHA" --fixture "$LM_FIXTURE" --exceptions "$lm_tmp/exceptions.txt" \
-    --tree "$(git rev-parse --verify --quiet "$LM_REPLAY_SHA^{tree}" || true)" --settings "$lm_tmp/settings.json" --sandbox no --fixture-state "$LM_FIXTURE_STATE" \
+    --tree "${LM_RECORD_TREE:-$(git rev-parse --verify --quiet "$LM_REPLAY_SHA^{tree}" || true)}" --settings "$lm_tmp/settings.json" --sandbox no --fixture-state "$LM_FIXTURE_STATE" \
+    --by "${LM_RERUN:-scripts/lead-merge.sh}" --gates-open "$LM_GATES_OPEN" \
     || lm_replay_refuse replay-write "the replay comment cannot be rendered" 3
-  bash "$SCRIPT_DIR/runtime/pii-guard.sh" check < "$lm_tmp/comment.md" > "$lm_tmp/pii.txt" 2>/dev/null \
+  bash "$SCRIPT_DIR/runtime/pii-guard.sh" check ${LM_PII_DIR:+--dir "$LM_PII_DIR"} < "$lm_tmp/comment.md" > "$lm_tmp/pii.txt" 2>/dev/null \
     || lm_replay_refuse replay-write "pii-guard refused the replay comment ($(sed 's/^pii-refused://' "$lm_tmp/pii.txt"))" 3
   gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$lm_tmp/comment.md" >/dev/null || lm_replay_refuse replay-write "the replay comment cannot be posted" 3
+}
+
+# lm_set_proof_status <sha>: the commit status a repository may require; returns gh's code
+lm_set_proof_status() {
+  gh api -X POST "repos/$REPO/statuses/$1" -f state=success -f context=lgtmgate/proof-replay \
+    -f "description=proof replay of the frozen acceptance list green" >/dev/null
 }
 
 # lm_replay_r2_dir: sets r2_dir from the r2Scope of the default branch; rc 1 when it is missing or invalid
