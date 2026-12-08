@@ -37,16 +37,16 @@
       "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=8654c00fc2a49fe84f32e7de3bfcc8ab9d4b634bce01164cf451470f34cbbb36 cmd=8dd82c3d62f576f8f74a2fbeab39be6cbb4ffed2339161ab3957fbe46d5e8721 json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"OPEN\",\"issueCreatedAt\":\"2026-01-01T00:00:00Z\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}"
     },
     "probe-123-pr-write-run-state-review-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=0ad444dc5d0c00633a0c25fc04d76e0d66799d2c6f8c22699f407e3db24c4f3a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=0ad444dc5d0c00633a0c25fc04d76e0d66799d2c6f8c22699f407e3db24c4f3a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ebc93da174737b7f6fb84aa0e7a68bb3371e4e3786ac3d4908dc42b8d8e3821d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ebc93da174737b7f6fb84aa0e7a68bb3371e4e3786ac3d4908dc42b8d8e3821d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-123-pr-write-run-state-escalate-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=a1bef32401b1c8b17932d688728ed30ba3eec53e634ea73d0dfb72a15e30b61b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=a1bef32401b1c8b17932d688728ed30ba3eec53e634ea73d0dfb72a15e30b61b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-123-lines-frozen-list-resume-r0": {
-      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`grep -c FOO file` prints exactly 1\\\",\\\"humanGate\\\":false}]}\"]}",
-      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`grep -c FOO file` prints exactly 1\\\",\\\"humanGate\\\":false}]}\"]}"
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`grep -c FOO file` prints exactly 1\\\",\\\"humanGate\\\":false}]}\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`grep -c FOO file` prints exactly 1\\\",\\\"humanGate\\\":false}]}\"]}"
     }
   },
   "expect": {

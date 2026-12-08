@@ -27,6 +27,9 @@
 #      BUILD line the bump commit writes is not a change) must add or modify `fixtures/incidents/<N>-*.json` holding valid
 #      JSON, unless a valid `exception:` line (1b) naming `fixtures/incidents/<N>-` declares the waiver. Every issue found is checked; a gh error reading one
 #      refuses. Otherwise one `FAIL: r2-waiver: <reason>` line and exit before any fetch-merge, bump, push, checks or merge.
+#   1b2b. parent close (#656): a closing keyword (PR body or a commit message of the PR) naming an issue that still has open
+#      sub-issues this PR does not close (that issue's own pipeline follow-ups apart) refuses with one `FAIL: parent-close:` line, before
+#      any fetch-merge, bump, push, checks or merge.
 #   1b3. self-reference (#455): a PR whose judged tip (1b) changes scripts/lead-merge.sh or a file of scripts/lib/ must be merged
 #      by the PR's own copy of them (content compared with the running $SCRIPT_DIR); otherwise one `FAIL: self-reference` line
 #      naming the command to run from the PR worktree, and exit before any tick, fetch-merge, bump, push, checks or merge.
@@ -58,7 +61,9 @@
 #   5b. proof replay (#756, linked PR only; docs/proof-replay.md): the acceptance block rewritten from the frozen list with every
 #      command box unticked, each command run in a fresh clone of the pushed SHA (`change` boxes also on the old version), the
 #      fixture box replayed red/green, one comment posted. Environment refusal: exit 3; red proof: exit 1; nothing ticked on a
-#      refusal.
+#      refusal. A valid green replay record on the same base, list, keys and tree stands for the run (#821): no command, no comment.
+#      Either way the commit status `lgtmgate/proof-replay` is then set on the pushed SHA (#822); a failed write only warns (`replay-status`).
+#      The commit status `lgtmgate/proof-replay` is not a CI check in any reading of step 6.
 #   6. wait until the PR reports the pushed sha with at least one check (bounded poll, cli/cli#7401), then ask whether
 #      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
 #      refuses). Required (mode: required-checks): bounded wait for them to register, then
@@ -92,6 +97,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/list-gates.sh"
 # shellcheck source=lib/proof-replay.sh
 . "$SCRIPT_DIR/lib/proof-replay.sh"
+# shellcheck source=lib/shared-gates.sh
+. "$SCRIPT_DIR/lib/shared-gates.sh"
 # shellcheck source=lib/post-merge-cleanup.sh
 . "$SCRIPT_DIR/lib/post-merge-cleanup.sh"
 # shellcheck source=lib/post-merge-install.sh
@@ -126,36 +133,6 @@ fi
 
 # --- 1. acceptance checklist -------------------------------------------------
 acceptance_read_pr_body "$PR" "$REPO" || die "cannot read PR #$PR body (or it holds a NUL byte); nothing bumped, nothing merged"
-# issue_refs <keyword alternation> <header|all> [<owner/repo>]: the issue numbers named by `<keyword> <ref>`. Input on stdin:
-# text chunks separated by NUL (the PR body, then one chunk per commit message), each parsed on its own. Fenced code blocks
-# and inline `code` spans are stripped before matching, so proofs quoting `Closes #N` never count. Case-insensitive,
-# deduplicated. Scope `header` (#119): only the lines before the first `## ` line of a chunk (the PR body order puts
-# `Closes #N` first); `all`: the whole chunk. Without <owner/repo> only `#N` matches (owner/repo#N never does); with it
-# `#N`, `<owner/repo>#N` and `https://github.com/<owner/repo>/issues/N` match, a reference to another repo never does.
-issue_refs() {
-  KW="$1" SCOPE="$2" SAME_REPO="${3:-}" python3 -c '
-import os, re, sys
-ref = r"#(\d+)"
-if os.environ["SAME_REPO"]:
-    r = re.escape(os.environ["SAME_REPO"])
-    ref = r"(?:#|" + r + r"#|https://github\.com/" + r + r"/issues/)(\d+)"
-pat = re.compile(r"(?<![\w/])(?:" + os.environ["KW"] + r")\s*:?\s+" + ref + r"\b", re.I)
-seen = []
-for chunk in sys.stdin.read().split("\0"):
-    kept, fenced = [], False
-    for line in chunk.splitlines():
-        if os.environ["SCOPE"] == "header" and not fenced and line.startswith("## "):
-            break
-        if re.match(r"\s*(```|~~~)", line):
-            fenced = not fenced
-            continue
-        if not fenced:
-            kept.append(re.sub(r"`[^`]*`", " ", line))
-    for m in pat.finditer("\n".join(kept)):
-        if m.group(1) not in seen:
-            seen.append(m.group(1))
-print("\n".join(seen))'
-}
 # header_issue_refs <keyword alternation>: `#N` references in the body's header block (the issue closing, step 8)
 header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
 rc=0
@@ -176,18 +153,7 @@ git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/head
 lm_tmp="$(mktemp -d "${TMPDIR:-/tmp}/lead-merge.XXXXXX")"
 gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 pr_head="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" || die "cannot read the head sha of PR #$PR"
-rf="$(review_fresh_state "$PR" "$pr_head" < "$lm_tmp/comments.json")" || die "cannot parse the comments of PR #$PR"
-case "$rf" in
-  ok*) ;;
-  none) die "FAIL: review-stale: PR #$PR has no review marker carrying a head sha (first line '<!-- pipeline-review-round pr=$PR sha=<40hex> -->'); re-run the review; nothing bumped, nothing merged" ;;
-  *) reviewed="${rf#stale }"
-     # a re-run after a partial run: the head may hold this script's own bump/merge commits on top of the reviewed sha
-     hb="$(gh pr view "$PR" -R "$REPO" --json headRefName -q .headRefName)" || die "cannot read PR #$PR head branch"
-     git fetch origin "+refs/heads/$hb:refs/remotes/origin/$hb" >/dev/null 2>&1 || true
-     review_own_commits_only "$reviewed" "$pr_head" "origin/$LM_BASE" \
-       || die "FAIL: review-stale: the latest review was made on $reviewed but the PR head is $pr_head; re-review first; nothing bumped, nothing merged"
-     echo "lead-merge: head $pr_head only adds lead-merge's own commits to the reviewed $reviewed (a re-run)" ;;
-esac
+lm_gate_review_fresh "$pr_head"
 
 # --- 1a2. verdict and frozen list (#755) ----
 lm_gate_list "$lm_tmp" "$body"
@@ -202,6 +168,10 @@ lm_gate_declared_exceptions "$body" "$pr_head"
 # --- 1b2. R2 waivers must be declared (#174) -----------------------------------
 # Rule and scope: scripts/lib/merge-gates.sh (lm_gate_r2_waivers).
 lm_gate_r2_waivers "$body" "$pr_head" "$lm_tmp"
+
+# --- 1b2b. no closing keyword on an issue with open sub-issues (#656) ----------
+# Rule: scripts/lib/merge-gates.sh (lm_gate_parent_close).
+lm_gate_parent_close "$body" "$pr_head" "$lm_tmp"
 
 # --- 1b3. self-reference (#455) ---
 # Rule: scripts/lib/merge-gates.sh (lm_gate_self_reference).
@@ -233,18 +203,8 @@ fi
 # --- 3. bring the base in locally (merge only) -----------------------------------
 git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" || die "git fetch origin $LM_BASE failed"
 LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || die "cannot resolve origin/$LM_BASE"
-if ! git merge --no-edit "origin/$LM_BASE"; then
-  conflicts="$(git diff --name-only --diff-filter=U)"
-  other="$(printf '%s\n' "$conflicts" | grep -vxF -e "$MANIFEST" -e "$WORKFLOW" | grep -v '^$' || true)"
-  if [ -n "$conflicts" ] && [ -z "$other" ]; then
-    # the base bumped as well: take its copy (stage 3) of the version files; the bump step recomputes them
-    for f in $conflicts; do git show ":3:$f" > "$f" && git add -- "$f" || { git merge --abort 2>/dev/null || true; die "cannot resolve the version-file conflict in $f"; }; done
-    git commit --no-edit || { git merge --abort 2>/dev/null || true; die "merge commit failed"; }
-  else
-    git merge --abort 2>/dev/null || true
-    die "merging origin/$LM_BASE conflicts (${conflicts:-unknown}); resolve in the worktree, push, re-run. Nothing pushed."
-  fi
-fi
+lm_merge_base_in "$LM_BASE" \
+  || die "merging origin/$LM_BASE conflicts (${LM_CONFLICTS:-unknown}); resolve in the worktree, push, re-run. Nothing pushed."
 
 # --- 3b. project specifics visibility (#265; not blocking) ------------------------------------------------------
 # Every later run reads the specifics from the base, so a PR changing them changes every future prompt: print the diff of .claude/lgtmgate/
@@ -283,8 +243,8 @@ fi
 # --- 3d. audit on the merged tree (#526) ---------------------------------------------------------------------------
 # Two PRs green alone can break a per-file ceiling together (each added a line to a file at the ceiling). Run the audit CI runs, on the tree
 # just built from main and before the bump and the push; engine repo only (a consumer has no scripts/guards.cjs). Never edits the baseline.
-if [ -f scripts/guards.cjs ] && [ -f scripts/audit-baseline.json ]; then
-  audit_out="$(GUARDS_ONLY=audit node scripts/guards.cjs 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
+if lm_audit_applies; then
+  audit_out="$(eval "$LM_AUDIT_COMMAND" 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
 fi
 
 ver_of() { python3 -c "import json,sys; print(json.load(sys.stdin).get('version',''))"; }
@@ -316,6 +276,9 @@ elif op == "next":
         print("%d.%d.%d-%s" % (core[0], core[1], core[2], ".".join(pre)))
 PYSEMVER
 }
+
+# the tree a replay record must name (#821): the base merged in, the version bump left out
+LM_PREBUMP_TREE="$(review_prebump_tree)" || die "cannot read the tree of the merged head; nothing pushed"
 
 # --- 4. bump from the merged tree (idempotent; plugin repo only, #145) ----------
 # merged_ver / plugin_name: the version this merge lands and its plugin, for the update hint at the end (#233); empty in a consumer repo (no manifest).
@@ -370,19 +333,26 @@ else
 fi
 
 # --- 5b. proof replay (#756; linked PR only) -----------------------------------
-[ -z "$LM_ISSUE" ] || lm_replay "$pushed_sha" "$LM_BASE_SHA"
+if [ -n "$LM_ISSUE" ]; then
+  lm_replay "$pushed_sha" "$LM_BASE_SHA" "$LM_PREBUMP_TREE"
+  lm_set_proof_status "$pushed_sha" \
+    || echo "lead-merge: replay-status: the commit status lgtmgate/proof-replay was not set on $pushed_sha; the merge goes on (a repository that requires the status blocks it on GitHub): check that the gh token may write commit statuses; see docs/consumer-reference.md (replay-status)" >&2
+fi
 
 # --- 6. CI on the pushed sha ---------------------------------------------------
 # cli/cli#7401: right after a push `gh pr checks` can exit 1 ("no checks reported") or show the
 # previous sha. Poll until the PR head is the pushed sha and at least one check is reported.
 poll_max="${LEAD_MERGE_POLL_MAX:-30}"; poll_sleep="${LEAD_MERGE_POLL_SLEEP:-10}"
+# The commit status of a replay record is not a CI check (#821): no reading below counts it.
+REPLAY_STATUS="lgtmgate/proof-replay"
 seen=0; n=0
 while [ "$n" -lt "$poll_max" ]; do
   n=$((n + 1))
-  if gh pr view "$PR" -R "$REPO" --json headRefOid,statusCheckRollup 2>/dev/null | PUSHED="$pushed_sha" python3 -c '
+  if gh pr view "$PR" -R "$REPO" --json headRefOid,statusCheckRollup 2>/dev/null | PUSHED="$pushed_sha" STATUS="$REPLAY_STATUS" python3 -c '
 import json, os, sys
 d = json.load(sys.stdin)
-sys.exit(0 if d.get("headRefOid") == os.environ["PUSHED"] and len(d.get("statusCheckRollup") or []) > 0 else 1)' 2>/dev/null; then
+checks = [c for c in d.get("statusCheckRollup") or [] if c.get("context") != os.environ["STATUS"]]
+sys.exit(0 if d.get("headRefOid") == os.environ["PUSHED"] and checks else 1)' 2>/dev/null; then
     seen=1; break
   fi
   sleep "$poll_sleep"
@@ -403,18 +373,28 @@ api_probe() {
 }
 # base_requires_checks: rc 0 = $base_branch requires status checks, 1 = none, 2 = probe inconclusive. Two sources, the
 # two `gh pr checks --required` reads: classic protection (200 only with required status checks enabled) and rulesets
-# (`rules/branches/<base>` lists the active rules, one of type required_status_checks with contexts).
+# (`rules/branches/<base>` lists the active rules, one of type required_status_checks with contexts). The replay status
+# alone, in either source, is none; an unreadable protection body is required.
 base_requires_checks() {
   local body rc=0 verdict
   body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
-  case "$rc" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
+  case "$rc" in
+    0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
+sys.exit(0 if names and all(n == os.environ["STATUS"] for n in names) else 1)' 2>/dev/null || return 0 ;;
+    1) ;;
+    *) return 2 ;;
+  esac
   rc=0
   body="$(api_probe "rules/branches/$base_branch")" || rc=$?
   case "$rc" in 0) ;; 1) return 1 ;; *) return 2 ;; esac
-  verdict="$(printf '%s' "$body" | python3 -c '
-import json, sys
+  verdict="$(printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
 rules = json.load(sys.stdin)
-print("yes" if any(r.get("type") == "required_status_checks" and (r.get("parameters") or {}).get("required_status_checks") for r in rules) else "no")' 2>/dev/null)" || verdict=""
+required = [c for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
+print("yes" if any(c.get("context") != os.environ["STATUS"] for c in required) else "no")' 2>/dev/null)" || verdict=""
   case "$verdict" in yes) return 0 ;; no) return 1 ;; *) return 2 ;; esac
 }
 # watch_head_checks (mode no-required-checks): `gh pr checks` has no name filter and rejects --watch with --json, so poll
@@ -424,13 +404,13 @@ watch_head_checks() {
   local n=0 out state
   while :; do
     out="$(gh pr checks "$PR" -R "$REPO" --json name,bucket 2>/dev/null || true)"
-    state="$(printf '%s' "$out" | python3 -c '
-import json, sys
+    state="$(printf '%s' "$out" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
 try:
     names = json.load(open(".claude/pipeline.config.json")).get("ciChecks") or []
 except (OSError, ValueError):
     names = []
-rows = json.load(sys.stdin)
+rows = [r for r in json.load(sys.stdin) if r.get("name") != os.environ["STATUS"]]
 have = [r.get("name") for r in rows]
 scope = [r for r in rows if not names or r.get("name") in names]
 gone = [x for x in names if x not in have] if names else ([] if rows else ["(none)"])
@@ -452,6 +432,10 @@ else:
     sleep "$poll_sleep"
   done
 }
+# only_replay_status <`gh pr checks` text: one tab separated row per check, name first>: rc 0 when every row is the replay status
+only_replay_status() {
+  printf '%s\n' "$1" | awk -F '\t' -v name="$REPLAY_STATUS" 'NF == 0 { next } $1 == name { mine = 1; next } { other = 1 } END { exit !(mine && !other) }'
+}
 req=""
 if gh pr checks --help 2>&1 | grep -q -- --required; then req="--required"; fi
 mode="required-checks"
@@ -472,7 +456,7 @@ else
   if [ -n "$req" ]; then
     n=0
     # Capture first: under pipefail a `gh ... | grep -q` condition takes gh's exit 1 and never loops.
-    while out="$(gh pr checks "$PR" -R "$REPO" --required 2>&1 || true)"; printf '%s' "$out" | grep -q 'no required checks reported'; do
+    while out="$(gh pr checks "$PR" -R "$REPO" --required 2>&1 || true)"; printf '%s' "$out" | grep -q 'no required checks reported' || only_replay_status "$out"; do
       n=$((n + 1))
       [ "$n" -lt "$poll_max" ] || die "PR #$PR never reported its required checks after $poll_max polls (mode: $mode on $base_branch); not merging"
       sleep "$poll_sleep"

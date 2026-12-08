@@ -39,7 +39,7 @@
 //                                          // optional (object or array): in that prompt the first occurrence of each string
 //                                          // (at least 2) must appear at strictly increasing offsets
 //     }
-//   Any other `expect` key is refused (the fixture fails), so a misspelled key cannot be dropped in silence.
+//   Any other `expect` key is refused (the fixture fails), so a misspelled key cannot be dropped in silence. The prompt keys read a ` --cmd-b64 ` prompt followed by its decoded command.
 //   }
 // Multi-run format (#185), e.g. a relaunch: `runs` replaces the top-level args/calls/expect (mixing them is refused), at
 // least 2 entries, each run replayed against its OWN calls and expect (a run holds only args, calls, expect and carry; any
@@ -248,7 +248,7 @@ function promptProblems(exp, calls) {
         problems.push(`${key}: no call nth ${nth} of label "${callEntry.label}" (calls: ${calls.map((c) => c.label).join(', ')})`)
         continue
       }
-      const prompt = typeof target.prompt === 'string' ? target.prompt : ''
+      const prompt = typeof target.prompt !== 'string' ? '' : target.prompt.includes(' --cmd-b64 ') ? `${target.prompt}\n${commandOfPrompt(target.prompt) ?? ''}` : target.prompt
       if (key === 'promptIncludes') {
         for (const needle of callEntry.includes) {
           if (!prompt.includes(needle)) problems.push(`promptIncludes: "${callEntry.label}"[${nth}] prompt lacks "${needle}"`)

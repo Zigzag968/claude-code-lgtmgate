@@ -48,7 +48,7 @@ export const meta = {
 // | `parallel` | optional array of at most 10 distinct positive integers, never the run's own issue (#545): the launches in flight next to this one. Rendered as `parallel:` in the Theo, Sam and Nick prompts; the hook compares it with the active runs as an advisory. Shape only: a pull request number cannot be told from an issue offline. |
 // | `decided` | optional string, at most 200 bytes, no newline (#545): one decision taken in conversation, with its anchor in the issue or a comment. Rendered as `decided:` in the Theo, Sam and Nick prompts. |
 // | `merged` | HOOK-WRITTEN array of at most 20 issue numbers, never typed (#545): the `depends-on:` issues of the issue body that are closed as completed. The hook (scripts/runtime/merged-dependencies.cjs) deletes a typed value and writes its own; absent in the full form, or when `gh` or the repository is unavailable. Rendered as `merged:`. |
-// | `epic` | HOOK-WRITTEN positive integer, never typed (#545): the parent issue of the run's issue. Same origin and absence as `merged`. Rendered as `epic:`. |
+// | `epic` | HOOK-WRITTEN positive integer, never typed (#545): the parent issue of the run's issue. Same origin and absence as `merged`. Rendered as `epic:`; the first line of the PR body names it `Refs`, never with a closing keyword (#656). |
 // | `launchFacts` | HOOK-WRITTEN object, never typed (#581): keys `pluginVersion`, `sessionRoot`, `configBaseBranch`, each `{for, exit, lines}`, the answer of the Setup check the hook computed itself. `for` is the sha256 of the check name plus the paths it was computed for; the engine uses a fact only when it matches this launch and then skips the probe agent, else it probes as before (`launch-fact:<name>` in `trace` marks a skipped probe). |
 //
 // config.commitHygiene — OFF by default: { squashBeforeHandoff: bool, maxCommits: int }.
@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.61', cutFrom: '95a91bc' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.67', cutFrom: '6715cee' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -2429,6 +2429,18 @@ function subIssuesGate(openSubIssues, absorbedIssues) {
 }
 // --- subIssuesGate:end ---
 
+// --- closingLine:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// The ONE place the first line of a PR body is built (#656). `parentIssue` is the parent of the dispatched issue (the hook-written
+// `epic` argument): it is named `Refs`, never with a closing keyword, even when the run's issue is its last open child, because the
+// open children counted at Dev time do not prove the parent's own scope is done.
+function closingLine(issueNumber, ownBlocked, absorbedIssues, parentIssue) {
+  const parent = parentIssue ? String(parentIssue) : ''
+  const own = ownBlocked ? `(see #${issueNumber})` : `Closes #${issueNumber}`
+  const children = absorbedIssues.filter(n => String(n) !== parent).map(n => `Closes #${n}`)
+  return [own, ...children, ...(parent ? [`Refs #${parent}`] : [])].join(', ')
+}
+// --- closingLine:end ---
+
 // --- planFreshnessNote:start --- (pure & self-contained — keep extractable by the consuming project's tests)
 // Composes the Nick-facing plan-freshness warning (#103) — same shape/contract as
 // worktreeFreshnessNote above: pure, no I/O, no closure over simulate/config/trace. Returns ''
@@ -3047,6 +3059,13 @@ function base64Utf8(string_) {
   }
   return out
 }
+// #846: a command sent as base64 is first completed with spaces (ignored by the shell) until its token ends with canonical
+// `==`: the probe agent mis-copies the end of an unpadded token, and of one with `=` appended by hand
+function padForBase64(command) {
+  let padded = String(command)
+  while (!base64Utf8(padded).endsWith('==')) padded += ' '
+  return padded
+}
 // --- base64Utf8:end ---
 
 // --- launchArguments:start --- (pure & self-contained, no regex, no module-level const: it is called near the top of the script)
@@ -3285,10 +3304,11 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     throw new Error(`probe ${name}/${label}: ${reason}`)
   }
   if (!config.probeRunPath && !pluginRoot) return fail('probe-run-not-found')
-  const want = sha256Hex(command)
-  // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`
-  // b64 (#338): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
-  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: command, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 ? base64Utf8(command) : undefined })
+  const sent = b64 || gateCommand ? padForBase64(command) : command
+  const want = sha256Hex(sent)
+  // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
+  // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
+  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
   const prompt =
     `Run EXACTLY these two commands once each, in this order, from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character:\n\n` +
     `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
@@ -4659,8 +4679,7 @@ if (after('dev', entryStage)) {
     return finish(STATUS['escalate'], { reason: 'worktree-git-dir-not-writable', detail: gitDirectoryDetail, gitDir: gitDirectoryProbe.gitDir, sessionRoot: sessionRoot || null, writeError: gitDirectoryProbe.writeError || null, issue, worktreePath, trace })
   }
 
-  const epicReference = subGate.blocked ? `(see #${issue})` : 'Closes #' + issue
-  const closesLine = [epicReference, ...samAbsorbedIssues.map(n => 'Closes #' + n)].join(', ')
+  const closesLine = closingLine(issue, subGate.blocked, samAbsorbedIssues, epicArgument)
   const r2Note = r2Applies
     ? `R2 fixture rule (issue #${issue}): ${r2InEngine ? `the acceptance checklist below already carries this item as its last line (fixture \`${r2Scope.fixtureDir}/${issue}-*.json\`, with its ac id) — do not add it again.` : `add this acceptance item to the checklist verbatim — "${r2ItemText}".`} If no such fixture exists in the branch, add to the acceptance block the line \`exception: <what, naming ${r2Scope.fixtureDir}/${issue}-> — <why> — #M\` (#M an open follow-up issue labelled \`tech-debt\`, with a \`DEBT(#M)\` marker in the diff) naming the #M Sam's plan or the Lead gives; never invent it: without the line the merge refuses the pull request. `
     : ''
@@ -4679,7 +4698,7 @@ if (after('dev', entryStage)) {
       `If that push fails because the SSH remote is unreachable in the sandbox (\`ssh_dispatch_run_fatal\`, \`Broken pipe\`, \`Connection refused\`, \`Could not resolve hostname\`; CC issues #30619, #33300), retry ONCE over HTTPS through the gh credential helper (github.com:443 is reachable, SSH is not): \`${httpsPushCommandFor(expectedBranchName)}\` (explicit refspec, no upstream flag, no sandbox bypass). If the HTTPS push fails too, do not bypass the sandbox and do not open a PR: stop, return prNumber 0 with a summary that quotes the failing command and its error. ` +
       `Open a PR (draft) with EXPLICIT refs — gh resolves HEAD from the invoking cwd, not the worktree branch: \`gh pr create --draft${prFlag} --base ${baseBranch} --head ${expectedBranchName} ...\`. ` +
       `${r2Note}` +
-      `Compose the PR body in this order (artifact-first structure): first line \`${closesLine}\` — one \`Closes #N\` per fully-resolved issue (the epic plus every issue Sam's plan explicitly named as fully resolved by this bundle; never for an issue flagged partial/residual in the plan — that one stays open, with a forward-reference comment on the child issue instead, as already practiced); ${subIssuesGateNote(subIssuesUncovered, issue)}then a \`## What this ships\` H2 with a bullet summary of the diff; then, ONLY IF the acceptance checklist below contains a \`[human-gate]\` item, an optional \`## <Human> — N gestures\` H2 listing those manual human actions (omit this H2 entirely when no \`[human-gate]\` item exists — never ship an empty stub section); then a \`## Acceptance checklist\` H2 (each human gesture names the PR description, section Acceptance checklist, item ac:N, as the place to act). Copy the acceptance checklist into the PR body between \`<!-- acceptance:start -->\`/\`<!-- acceptance:end -->\`. ${nickBlockNote(acceptanceBlock)}Leave an EMPTY \`<!-- decision-log:start -->\`/\`<!-- decision-log:end -->\` marker pair right after the acceptance block — workflow-owned, never hand-fill it. Close with a \`<details><summary>Technical detail</summary>\` fold holding the test plan / feature flag / risk notes. Post a comment on issue #${issue} linking the PR, then idle.`
+      `Compose the PR body in this order (artifact-first structure): first line \`${closesLine}\` — copy it exactly as written, the engine composed it. Add no closing keyword of your own (Closes, Fixes, Resolves) for another issue, in the body or in a commit message: the parent of #${issue} is never closed by this PR. An issue the plan flags partial or residual stays open, with a forward-reference comment on it;${subIssuesGateNote(subIssuesUncovered, issue)}then a \`## What this ships\` H2 with a bullet summary of the diff; then, ONLY IF the acceptance checklist below contains a \`[human-gate]\` item, an optional \`## <Human> — N gestures\` H2 listing those manual human actions (omit this H2 entirely when no \`[human-gate]\` item exists — never ship an empty stub section); then a \`## Acceptance checklist\` H2 (each human gesture names the PR description, section Acceptance checklist, item ac:N, as the place to act). Copy the acceptance checklist into the PR body between \`<!-- acceptance:start -->\`/\`<!-- acceptance:end -->\`. ${nickBlockNote(acceptanceBlock)}Leave an EMPTY \`<!-- decision-log:start -->\`/\`<!-- decision-log:end -->\` marker pair right after the acceptance block — workflow-owned, never hand-fill it. Close with a \`<details><summary>Technical detail</summary>\` fold holding the test plan / feature flag / risk notes. Post a comment on issue #${issue} linking the PR, then idle.`
   )
   if (simulate) nickPromptPreview = nickPrompt
   nick = await callAgentSafe(
@@ -5497,7 +5516,7 @@ if (after('review', entryStage)) {
   // #808: a list inherited from an earlier plan is written into the PR description before the first review (unchanged human
   // gates keep their tick, see spliceAcceptanceBlock). Fail-closed: a stale tick on a changed gate would count as settled.
   if (publishedListInherited && acceptanceBlock) {
-    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text-b64', base64Utf8(acceptanceBlock)])
+    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text', acceptanceBlock])
     if (synced?.result !== 'written' && synced?.result !== 'skipped') {
       await updateStatus('Blocked')
       return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round: 0, trace })
