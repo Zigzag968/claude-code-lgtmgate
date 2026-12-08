@@ -3362,7 +3362,8 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
   // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
   const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
-  const asGiven = `from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character`
+  const typedAsGiven = 'without editing or re-quoting them. Each command is one line and nothing follows its last character'
+  const asGiven = `from the worktree "${worktreePath}", ${typedAsGiven}`
   const prompt =
     `Run EXACTLY these two commands once each, in this order, ${asGiven}:\n\n` +
     `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
@@ -3371,7 +3372,7 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     `Never judge or retry; if a command printed no such line, answer "" for that field.`
   // #823: numbered 0 so the two probe-run commands keep their places; a retry only reads (the lead command is never rerun)
   const leadPrompt = lead === undefined ? null
-    : `Run EXACTLY these three commands once each, in this order (0, 1, 2), without editing or re-quoting them. Each command is one line and nothing follows its last character. ` +
+    : `Run EXACTLY these three commands once each, in this order (0, 1, 2), ${typedAsGiven}. ` +
       `Command 0 is typed exactly as written, with no \`cd\`; commands 1 and 2 run from the worktree "${worktreePath}". ` +
       `Run command 0 with the Bash timeout set to 600000; run commands 1 and 2 even if command 0 fails or is refused:\n\n` +
       `0. ${lead}\n1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
@@ -5620,9 +5621,9 @@ if (after('review', entryStage)) {
     }
     return replayClock
   }
-  const replayCall = async ({ token, label, call, recordOnly = false }) => {
+  const replayCall = async ({ token, readName, call, recordOnly = false }) => {
     const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly })
-    const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label, round: call, noReuse: true, b64: true, lead, onFail: () => null })
+    const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label: readName, round: call, noReuse: true, b64: true, lead, onFail: () => null })
     return readyReplayResult(read?.json?.lines, token)
   }
   const tracedReplay = (result) => {
@@ -5636,7 +5637,7 @@ if (after('review', entryStage)) {
     if (!base) return readyReplayVerdict(null)
     let steps = 0
     for (let call = 1; ; call++) {
-      const result = await replayCall({ token: `${base}.${call}`, label: 'ready-replay', call })
+      const result = await replayCall({ token: `${base}.${call}`, readName: 'ready-replay', call })
       if (result && result.exit === 4 && result.steps > steps) { steps = result.steps; continue }
       return tracedReplay(result)
     }
@@ -5645,7 +5646,7 @@ if (after('review', entryStage)) {
   const recordedReplay = async () => {
     const base = await replayTokenBase()
     if (!base) return null
-    const result = await replayCall({ token: `${base}.0`, label: 'ready-record', call: 0, recordOnly: true })
+    const result = await replayCall({ token: `${base}.0`, readName: 'ready-record', call: 0, recordOnly: true })
     return result && (result.exit === 0 || result.exit === 3) ? tracedReplay(result) : null
   }
   const escalateReplay = async (replayed) => {
