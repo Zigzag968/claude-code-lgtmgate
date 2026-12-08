@@ -41,6 +41,15 @@ body="" # set by acceptance_read_pr_body
 die() { echo "ready-replay: $*" >&2; exit 1; }
 env_die() { echo "ready-replay: $*" >&2; exit 3; }
 
+# git exports GIT_DIR and its family to hooks and aliases: inherited, they would point every git call below at that repository.
+rr_git_environment() {
+  local names name
+  names="$(node -e 'const clean = require(process.argv[1]).cleanGitEnvironment(); for (const name of Object.keys(process.env)) if (!(name in clean)) console.log(name)' "$SCRIPT_DIR/lib/git-env.cjs")" \
+    || env_die "the git variables of the environment cannot be read"
+  for name in $names; do unset "$name"; done
+}
+rr_git_environment
+
 lm_tmp=""
 rr_clean() {
   [ -n "$lm_tmp" ] || return 0

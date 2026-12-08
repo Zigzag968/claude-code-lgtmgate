@@ -55,6 +55,40 @@ case_ready_green() {
   check_that "green: the user checkout is not written" test "$(cd "$D/work" && git rev-parse HEAD)" = "$before_head" -a "$(cd "$D/work" && git status --porcelain)" = "$before_state"
   rserve_posted "$head"; mv "$D/ran" "$D/ran.ready"; rrun
   expect_skip "green: the merge that follows uses the record"
+
+  green_origin_refs
+  green_git_environment
+}
+
+# The boxes see the branches of the real origin, not those of the local clone: base `rel`, default `main`.
+ref_setup() { # <name> <box spec>: a branch `rel` for the base, then a file that only `main` holds
+  qsetup "$1" "$2"
+  git --git-dir="$D/origin.git" branch rel main
+  rmain mainonly.txt x
+}
+
+green_origin_refs() {
+  ref_setup refs-control 'non-regression|0|git cat-file -e origin/main:mainonly.txt'
+  FAKE_BASE=rel qrun
+  expect_ready "green: a box reads the default branch of origin when the base is another branch"
+  ref_setup refs-red 'non-regression|0|! git cat-file -e origin/main:mainonly.txt'
+  FAKE_BASE=rel qrun
+  expect_ready_refusal "green: a box refuting a file of origin/main is red" 'ready-replay: REFUSED replay-red: box ac:2' 1
+  qsetup refs-prune 'non-regression|1|git rev-parse --verify --quiet refs/remotes/origin/local-only'
+  ( cd "$D/work" && git checkout -q -b local-only ) >/dev/null 2>&1
+  qrun
+  expect_ready "green: a branch only the checkout holds is not an origin branch"
+}
+
+# git exports GIT_DIR and its family to hooks and aliases; the script must not act on that repository.
+green_git_environment() {
+  local before_head before_config
+  qsetup git-env
+  before_head="$(cd "$D/work" && git symbolic-ref HEAD)"; before_config="$(cat "$D/work/.git/config")"
+  RUN_ENV="GIT_DIR=$D/work/.git GIT_INDEX_FILE=$D/work/.git/index" qrun
+  expect_ready "green: an inherited GIT_DIR does not stop the run"
+  check_that "green: inherited GIT_DIR: the checkout HEAD is unchanged" test "$(cd "$D/work" && git symbolic-ref HEAD 2>/dev/null)" = "$before_head"
+  check_that "green: inherited GIT_DIR: the checkout config is unchanged" test "$(cat "$D/work/.git/config")" = "$before_config"
 }
 
 # ---- write-failure ---------------------------------------------------------------------------
@@ -86,6 +120,12 @@ case_ready_write_failure() {
   qsetup wf-pii; printf 'poster :: Proof replay posted\n' > "$D/work/.pii-patterns"; qrun
   expect_ready_refusal "write-failure: the .pii-patterns of the local repository applies to the clone" 'pii-guard refused the replay comment (poster)' 3
   check_that "write-failure: pii: nothing written" nothing_written
+
+  qsetup wf-open
+  rbranch t.sh "awk '\$0 == \"<!-- acceptance:end -->\" { print \"- [ ] added during the replay\" } { print }' '$D/body.md' > '$D/body.tmp' && mv '$D/body.tmp' '$D/body.md'"
+  qrun
+  expect_ready_refusal "write-failure: a box opened during the replay" 'ready-replay: REFUSED replay-body:' 1
+  check_that "write-failure: open box: no tick, no status, no undraft" test ! -e "$D/log.patch" -a "$(status_calls)" = 0 -a "$(grep -c 'gh pr ready' "$D/log" || true)" = 0
 }
 
 # ---- all-reds --------------------------------------------------------------------------------

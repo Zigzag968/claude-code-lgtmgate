@@ -138,7 +138,9 @@ function makeClone(run) {
   fs.mkdirSync(folders.temporary)
   gitOrRefuse(process.cwd(), ['clone', '--quiet', '--no-checkout', run.flags.source || url, folders.tree], 'replay-clone', 'git clone of origin failed')
   if (run.flags.source) gitOrRefuse(folders.tree, ['remote', 'set-url', 'origin', url], 'replay-clone', 'the origin URL cannot be set')
-  gitOrRefuse(folders.tree, ['fetch', '--quiet', 'origin', `+refs/heads/${run.base}:refs/remotes/origin/${run.base}`], 'replay-clone', `origin/${run.base} cannot be fetched`)
+  // A clone of `--source` holds that folder's branches under origin/*: every head of the real origin replaces them (#822).
+  const heads = run.flags.source ? ['--prune', 'origin', '+refs/heads/*:refs/remotes/origin/*'] : ['origin', `+refs/heads/${run.base}:refs/remotes/origin/${run.base}`]
+  gitOrRefuse(folders.tree, ['fetch', '--quiet', ...heads], 'replay-clone', `origin/${run.base} cannot be fetched`)
   gitOrRefuse(folders.tree, ['checkout', '--quiet', '--detach', run.sha], 'replay-clone', `the pushed SHA ${run.sha} cannot be checked out`)
   return folders
 }
