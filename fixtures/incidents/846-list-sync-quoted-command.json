@@ -1,6 +1,6 @@
 {
   "name": "846-list-sync-quoted-command",
-  "note": "Synthetic shape of issue 846 (the run transcripts and raw captures are not in the repository), built from run 1 of the 808 fixture, labels unchanged: the list-sync write reaches the probe agent as one --cmd-b64 token gated by --expect-cmd, never as a quoted --cmd with an inner --text-b64.",
+  "note": "Synthetic shape of issue 846 (the run transcripts and raw captures are not in the repository), built from run 1 of the 808 fixture, labels unchanged: the list-sync write reaches the probe agent as one --cmd-b64 token gated by --expect-cmd, never as a quoted --cmd with an inner --text-b64. The merge gate replays this file with the base branch's runner, which does not decode the token: the assertion on the decoded pr-write.sh command lives in tests/scripts/test-run-offline.sh.",
   "args": {
     "pluginRoot": "/plugin",
     "issue": 808,
@@ -87,8 +87,7 @@
       "label": "probe-808-pr-write-list-sync-r0",
       "includes": [
         " --cmd-b64 ",
-        " --expect-cmd ",
-        "pr-write.sh"
+        " --expect-cmd "
       ]
     },
     "promptExcludes": {

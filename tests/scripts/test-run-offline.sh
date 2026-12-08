@@ -152,6 +152,9 @@ out=$(node "$TMP/cmdofprompt.cjs" 2>&1)
 # #846: the prompt assertions read the decoded --cmd-b64 command, so promptExcludes is never vacuous on an encoded write
 node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/846-list-sync-quoted-command.json","utf8"));f.expect.promptExcludes={label:f.expect.promptExcludes.label,excludes:["pr-write.sh"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-excludes.json"
 if out=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$TMP/b64-excludes.json" 2>&1); then bad "promptExcludes on a decoded command exited 0: $out"; else case "$out" in *'prompt holds "pr-write.sh"'*) ok "promptExcludes reads the decoded --cmd-b64 command (#846)";; *) bad "decoded promptExcludes: $out";; esac; fi
+# the write the 846 fixture carries decodes to pr-write.sh body-splice (kept here: the merge gate replays the fixture with the base runner)
+node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/846-list-sync-quoted-command.json","utf8"));f.expect.promptIncludes={label:f.expect.promptIncludes.label,includes:["pr-write.sh","body-splice"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-includes.json"
+if out=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$TMP/b64-includes.json" 2>&1); then ok "the 846 list-sync write decodes to pr-write.sh body-splice"; else bad "decoded promptIncludes: $out"; fi
 
 # Two-run fixtures (#185): runs[] replays each run against its own calls; carry hands run N-1's result to run N; phases and
 # callLabelsAbsent are the relaunch assertions. mk2.cjs derives mutants of the committed relaunch fixture.
