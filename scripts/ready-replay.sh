@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo]
+# Replays the frozen list of a linked pull request before it is ready for review, in one call, outside the harness sandbox. Run from a
+# checkout of the repository; that checkout is not written, nothing is pushed or merged. docs/proof-replay.md, Ready replay.
+#   1. refuse a sandbox; read the pull request (open), its head, base and body.
+#   2. clone the local repository into a temporary folder, point its origin at the real URL, check out the PR head.
+#   3. pre-checks, writing nothing: review freshness, verdict and frozen list, link, open boxes, declared exceptions, R2 waivers,
+#      replay settings and body boxes, the base merged into the head, the fixture box.
+#   4. untick the command boxes.
+#   5. run every command box on the merged commit (the audit of the merged tree first), then the old version.
+#   6. red: print every refusal, post one red record.
+#   7. green: the head must not have moved; post the record, tick, set the commit status `lgtmgate/proof-replay`, and, unless a human
+#      gate was open at step 3, take the pull request out of draft.
+# When a human gate is open at the start, neither the verdict nor the gates are checked and the pull request stays in draft.
+# Exit codes: 0 green; 1 refusal (a proof or a pre-check); 3 the environment or a failed write.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/acceptance-check.sh
+. "$SCRIPT_DIR/lib/acceptance-check.sh"
+# shellcheck source=lib/review-check.sh
+. "$SCRIPT_DIR/lib/review-check.sh"
+# shellcheck source=lib/merge-gates.sh
+. "$SCRIPT_DIR/lib/merge-gates.sh"
+# shellcheck source=lib/list-gates.sh
+. "$SCRIPT_DIR/lib/list-gates.sh"
+# shellcheck source=lib/proof-replay.sh
+. "$SCRIPT_DIR/lib/proof-replay.sh"
+# shellcheck source=lib/shared-gates.sh
+. "$SCRIPT_DIR/lib/shared-gates.sh"
+
+export MANIFEST=".claude-plugin/plugin.json"
+WORKFLOW="workflows/deliver-pipeline.js"
+LM_PREFIX="ready-replay"
+LM_RERUN="scripts/ready-replay.sh"
+LM_NO_POST=1 # no comment before the run: a refused pre-check writes nothing
+
+die() { echo "ready-replay: $*" >&2; exit 1; }
+env_die() { echo "ready-replay: $*" >&2; exit 3; }
+
+lm_tmp=""
+rr_clean() {
+  [ -n "$lm_tmp" ] || return 0
+  cd / && rm -rf "$lm_tmp"
+}
+trap rr_clean EXIT
+
+rr_arguments() {
+  PR=""; REPO=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
+      -*) die "unknown option: $1" ;;
+      *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
+    esac
+  done
+  case "$PR" in ''|*[!0-9]*) die "usage: scripts/ready-replay.sh <pr-number> [-R owner/repo]" ;; esac
+}
+
+# Repo resolution, as the merge script: -R flag, else .claude/pipeline.config.json "repo", else gh repo view.
+rr_repository() {
+  if [ -z "$REPO" ] && [ -f .claude/pipeline.config.json ]; then
+    REPO="$(python3 -c "import json; print(json.load(open('.claude/pipeline.config.json')).get('repo',''))" 2>/dev/null || true)"
+  fi
+  if [ -z "$REPO" ]; then
+    REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)" || env_die "cannot resolve the repo (pass -R owner/repo)"
+  fi
+  [ -n "$REPO" ] || env_die "cannot resolve the repo (pass -R owner/repo)"
+}
+
+rr_field() { # <jq path of the pull request>
+  gh api "repos/$REPO/pulls/$PR" --jq "$1" || env_die "cannot read $1 of PR #$PR"
+}
+
+rr_read_pull_request() {
+  local state
+  state="$(rr_field .state)"
+  [ "$state" = open ] || lm_replay_refuse ready-closed "pull request #$PR is $state" 1
+  pr_head="$(rr_field .head.sha)"
+  head_branch="$(rr_field .head.ref)"
+  LM_BASE="$(rr_field .base.ref)"
+  LM_DEFAULT="$(gh api "repos/$REPO" --jq .default_branch)" || LM_DEFAULT=""
+  [ -n "$pr_head" ] && [ -n "$head_branch" ] && [ -n "$LM_BASE" ] && [ -n "$LM_DEFAULT" ] || env_die "PR #$PR cannot be read (head, base or default branch empty)"
+  acceptance_read_pr_body "$PR" "$REPO" || env_die "cannot read PR #$PR body (or it holds a NUL byte)"
+}
+
+# A clone of the local repository, detached on the PR head, so the user's checkout is never written.
+rr_clone() {
+  local url clone
+  LM_PII_DIR="$(git rev-parse --show-toplevel)" || env_die "run from a checkout of the repository"
+  url="$(git remote get-url origin)" || env_die "the origin URL cannot be read"
+  case "$url" in
+    /*|*://*) ;;
+    *) case "${url%%/*}" in *:*) ;; *) url="$LM_PII_DIR/$url" ;; esac ;; # `host:path` stays; a relative path is made absolute
+  esac
+  lm_tmp="$(mktemp -d "${TMPDIR:-/tmp}/ready-replay.XXXXXX")" || env_die "no temporary folder"
+  clone="$lm_tmp/clone"
+  git clone --quiet --no-checkout "$LM_PII_DIR" "$clone" || lm_replay_refuse replay-clone "the local repository cannot be cloned" 3
+  git -C "$clone" remote set-url origin "$url"
+  git -C "$clone" config user.name ready-replay
+  git -C "$clone" config user.email ready-replay@localhost
+  git -C "$clone" config commit.gpgsign false
+  git -C "$clone" fetch --quiet origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/heads/$LM_DEFAULT:refs/remotes/origin/$LM_DEFAULT" \
+    "+refs/heads/$head_branch:refs/remotes/origin/$head_branch" || lm_replay_refuse replay-network "origin cannot be fetched" 3
+  git -C "$clone" checkout --quiet --detach "$pr_head" || lm_replay_refuse replay-clone "the PR head $pr_head cannot be checked out" 3
+  cd "$clone"
+}
+
+# the ids of the unticked human gates of the body, comma separated, in LM_GATES_OPEN
+rr_open_gates() {
+  local block ids rc=0
+  block="$(printf '%s\n' "$body" | acceptance_extract_block)" || block=""
+  ids="$(printf '%s\n' "$block" | node "$SCRIPT_DIR/lib/list-check.cjs" gates)" || rc=$?
+  [ "$rc" -le 1 ] || env_die "the human gates of PR #$PR cannot be read"
+  LM_GATES_OPEN="$(printf '%s' "$ids" | tr '\n' ',')"
+}
+
+rr_review_and_list() {
+  local rc=0
+  printf '%s\n' "$body" | acceptance_check_body 2> "$lm_tmp/acceptance.err" || rc=$?
+  [ "$rc" -le 1 ] || { cat "$lm_tmp/acceptance.err" >&2; die "PR #$PR acceptance gate failed (rc=$rc); nothing written"; }
+  gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || env_die "cannot read the comments of PR #$PR"
+  lm_gate_review_fresh "$pr_head"
+  lm_gate_list "$lm_tmp" "$body" ${LM_GATES_OPEN:+gates-open}
+  [ -n "$LM_ISSUE" ] || lm_replay_refuse ready-unlinked "pull request #$PR is not linked to an issue, so no frozen list can be replayed" 1
+  if [ "$rc" -ne 0 ] && ! lm_open_boxes_replayable "$body"; then
+    cat "$lm_tmp/acceptance.err" >&2
+    die "PR #$PR acceptance gate failed (an open box without id); nothing written"
+  fi
+}
+
+rr_prechecks() {
+  rr_open_gates
+  rr_review_and_list
+  lm_gate_declared_exceptions "$body" "$pr_head"
+  lm_gate_r2_waivers "$body" "$pr_head" "$lm_tmp"
+  lm_replay_preflight
+}
+
+# The base merged into the head (LM_BASE_SHA, merged_sha), the tree a record names, the fixture box.
+rr_merge_and_fixture() {
+  LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || env_die "cannot resolve origin/$LM_BASE"
+  lm_merge_base_in "$LM_BASE" >/dev/null \
+    || lm_replay_refuse mergeable-conflicting "merging $LM_BASE at $LM_BASE_SHA into the head conflicts ($(printf '%s' "${LM_CONFLICTS:-unknown}" | tr '\n' ' '))" 1
+  merged_sha="$(git rev-parse HEAD)"
+  LM_RECORD_TREE="$(review_prebump_tree)" || env_die "cannot read the tree of the merged head"
+  LM_REPLAY_SHA="$merged_sha"
+  lm_replay_fixture
+  LM_REPLAY_SHA=""
+}
+
+# red: every refused box printed, one red record posted. `ready-audit` is not a proof outcome: nothing is posted.
+rr_red() { # <lines `name<TAB>cause`>
+  local name cause verdict=""
+  while IFS=$'\t' read -r name cause; do
+    [ -n "$name" ] || continue
+    lm_replay_say "$name" "$cause"
+    case "$name" in
+      replay-red|replay-timeout) case "$verdict" in ''|replay-hollow) verdict="$name" ;; esac ;;
+      replay-hollow) [ -n "$verdict" ] || verdict="$name" ;;
+    esac
+  done <<EOF
+$1
+EOF
+  if [ -n "$verdict" ]; then
+    LM_NO_POST=""; LM_REPLAY_SHA="$pr_head"
+    lm_replay_post "REFUSED $verdict"
+  fi
+  exit 1
+}
+
+rr_run() {
+  local out rc=0
+  set -- run "$lm_tmp/list.json" "$lm_tmp/settings.json" "$LM_BASE" "$LM_BASE_SHA" "$merged_sha" "$lm_tmp/results.json" --source "$PWD" --all-reds
+  if lm_audit_applies; then set -- "$@" --before "$LM_AUDIT_COMMAND"; fi
+  out="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" "$@")" || rc=$?
+  case "$rc" in
+    0) ;;
+    1) rr_red "$out" ;;
+    3) lm_replay_say "${out%%	*}" "${out#*	}"; exit 3 ;;
+    *) env_die "the proof replay did not finish (exit $rc); nothing ticked" ;;
+  esac
+}
+
+rr_undraft() {
+  local out draft
+  out="$(gh pr ready "$PR" -R "$REPO" 2>&1)" || { printf '%s\n' "$out" >&2; lm_replay_refuse replay-write "pull request #$PR cannot be taken out of draft" 3; }
+  draft="$(gh api "repos/$REPO/pulls/$PR" --jq .draft)" || draft=""
+  [ "$draft" = false ] || lm_replay_refuse replay-write "pull request #$PR does not read as ready for review" 3
+}
+
+rr_green() {
+  local now proven ids count final="final" outcome
+  now="$(rr_field .head.sha)"
+  [ "$now" = "$pr_head" ] || lm_replay_refuse ready-head-moved "the PR head moved from $pr_head to $now during the replay" 1
+  echo "ready-replay: proof replay green on $pr_head (list of issue #$LM_ISSUE), head merged with $LM_BASE at $LM_BASE_SHA"
+  LM_NO_POST=""; LM_REPLAY_SHA="$pr_head"
+  lm_replay_post GREEN
+  proven="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" proven "$lm_tmp/results.json")" || env_die "cannot read the replay results"
+  ids="$proven${LM_FIXTURE_ID:+,$LM_FIXTURE_ID}"
+  [ -z "$LM_GATES_OPEN" ] || final=""
+  lm_replay_body "$ids" "$final"
+  count="$(printf '%s' "$ids" | tr ',' '\n' | grep -c . || true)"
+  lm_set_proof_status "$pr_head" || lm_replay_refuse replay-write "the commit status lgtmgate/proof-replay cannot be set on $pr_head" 3
+  if [ -z "$LM_GATES_OPEN" ]; then
+    rr_undraft
+    outcome="pull request #$PR is ready for review"
+  else
+    outcome="pull request #$PR stays in draft: human gates ac:$(printf '%s' "$LM_GATES_OPEN" | sed 's/,/ ac:/g') not ticked"
+  fi
+  echo "ready-replay: record posted, $count boxes ticked, status lgtmgate/proof-replay set, $outcome"
+}
+
+rr_arguments "$@"
+[ -z "${SANDBOX_RUNTIME:-}" ] || lm_replay_refuse replay-sandbox "SANDBOX_RUNTIME is set, so this run is inside the harness sandbox" 3
+rr_repository
+rr_read_pull_request
+rr_clone
+rr_prechecks
+rr_merge_and_fixture
+lm_replay_body ""
+rr_run
+rr_green

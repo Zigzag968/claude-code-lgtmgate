@@ -59,6 +59,7 @@
 #      command box unticked, each command run in a fresh clone of the pushed SHA (`change` boxes also on the old version), the
 #      fixture box replayed red/green, one comment posted. Environment refusal: exit 3; red proof: exit 1; nothing ticked on a
 #      refusal. A valid green replay record on the same base, list, keys and tree stands for the run (#821): no command, no comment.
+#      Either way the commit status `lgtmgate/proof-replay` is then set on the pushed SHA (#822); a failed write only warns (`replay-status`).
 #      The commit status `lgtmgate/proof-replay` is not a CI check in any reading of step 6.
 #   6. wait until the PR reports the pushed sha with at least one check (bounded poll, cli/cli#7401), then ask whether
 #      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
@@ -93,6 +94,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/list-gates.sh"
 # shellcheck source=lib/proof-replay.sh
 . "$SCRIPT_DIR/lib/proof-replay.sh"
+# shellcheck source=lib/shared-gates.sh
+. "$SCRIPT_DIR/lib/shared-gates.sh"
 # shellcheck source=lib/post-merge-cleanup.sh
 . "$SCRIPT_DIR/lib/post-merge-cleanup.sh"
 # shellcheck source=lib/post-merge-install.sh
@@ -127,36 +130,6 @@ fi
 
 # --- 1. acceptance checklist -------------------------------------------------
 acceptance_read_pr_body "$PR" "$REPO" || die "cannot read PR #$PR body (or it holds a NUL byte); nothing bumped, nothing merged"
-# issue_refs <keyword alternation> <header|all> [<owner/repo>]: the issue numbers named by `<keyword> <ref>`. Input on stdin:
-# text chunks separated by NUL (the PR body, then one chunk per commit message), each parsed on its own. Fenced code blocks
-# and inline `code` spans are stripped before matching, so proofs quoting `Closes #N` never count. Case-insensitive,
-# deduplicated. Scope `header` (#119): only the lines before the first `## ` line of a chunk (the PR body order puts
-# `Closes #N` first); `all`: the whole chunk. Without <owner/repo> only `#N` matches (owner/repo#N never does); with it
-# `#N`, `<owner/repo>#N` and `https://github.com/<owner/repo>/issues/N` match, a reference to another repo never does.
-issue_refs() {
-  KW="$1" SCOPE="$2" SAME_REPO="${3:-}" python3 -c '
-import os, re, sys
-ref = r"#(\d+)"
-if os.environ["SAME_REPO"]:
-    r = re.escape(os.environ["SAME_REPO"])
-    ref = r"(?:#|" + r + r"#|https://github\.com/" + r + r"/issues/)(\d+)"
-pat = re.compile(r"(?<![\w/])(?:" + os.environ["KW"] + r")\s*:?\s+" + ref + r"\b", re.I)
-seen = []
-for chunk in sys.stdin.read().split("\0"):
-    kept, fenced = [], False
-    for line in chunk.splitlines():
-        if os.environ["SCOPE"] == "header" and not fenced and line.startswith("## "):
-            break
-        if re.match(r"\s*(```|~~~)", line):
-            fenced = not fenced
-            continue
-        if not fenced:
-            kept.append(re.sub(r"`[^`]*`", " ", line))
-    for m in pat.finditer("\n".join(kept)):
-        if m.group(1) not in seen:
-            seen.append(m.group(1))
-print("\n".join(seen))'
-}
 # header_issue_refs <keyword alternation>: `#N` references in the body's header block (the issue closing, step 8)
 header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
 rc=0
@@ -177,18 +150,7 @@ git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/head
 lm_tmp="$(mktemp -d "${TMPDIR:-/tmp}/lead-merge.XXXXXX")"
 gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 pr_head="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" || die "cannot read the head sha of PR #$PR"
-rf="$(review_fresh_state "$PR" "$pr_head" < "$lm_tmp/comments.json")" || die "cannot parse the comments of PR #$PR"
-case "$rf" in
-  ok*) ;;
-  none) die "FAIL: review-stale: PR #$PR has no review marker carrying a head sha (first line '<!-- pipeline-review-round pr=$PR sha=<40hex> -->'); re-run the review; nothing bumped, nothing merged" ;;
-  *) reviewed="${rf#stale }"
-     # a re-run after a partial run: the head may hold this script's own bump/merge commits on top of the reviewed sha
-     hb="$(gh pr view "$PR" -R "$REPO" --json headRefName -q .headRefName)" || die "cannot read PR #$PR head branch"
-     git fetch origin "+refs/heads/$hb:refs/remotes/origin/$hb" >/dev/null 2>&1 || true
-     review_own_commits_only "$reviewed" "$pr_head" "origin/$LM_BASE" \
-       || die "FAIL: review-stale: the latest review was made on $reviewed but the PR head is $pr_head; re-review first; nothing bumped, nothing merged"
-     echo "lead-merge: head $pr_head only adds lead-merge's own commits to the reviewed $reviewed (a re-run)" ;;
-esac
+lm_gate_review_fresh "$pr_head"
 
 # --- 1a2. verdict and frozen list (#755) ----
 lm_gate_list "$lm_tmp" "$body"
@@ -234,18 +196,8 @@ fi
 # --- 3. bring the base in locally (merge only) -----------------------------------
 git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" || die "git fetch origin $LM_BASE failed"
 LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || die "cannot resolve origin/$LM_BASE"
-if ! git merge --no-edit "origin/$LM_BASE"; then
-  conflicts="$(git diff --name-only --diff-filter=U)"
-  other="$(printf '%s\n' "$conflicts" | grep -vxF -e "$MANIFEST" -e "$WORKFLOW" | grep -v '^$' || true)"
-  if [ -n "$conflicts" ] && [ -z "$other" ]; then
-    # the base bumped as well: take its copy (stage 3) of the version files; the bump step recomputes them
-    for f in $conflicts; do git show ":3:$f" > "$f" && git add -- "$f" || { git merge --abort 2>/dev/null || true; die "cannot resolve the version-file conflict in $f"; }; done
-    git commit --no-edit || { git merge --abort 2>/dev/null || true; die "merge commit failed"; }
-  else
-    git merge --abort 2>/dev/null || true
-    die "merging origin/$LM_BASE conflicts (${conflicts:-unknown}); resolve in the worktree, push, re-run. Nothing pushed."
-  fi
-fi
+lm_merge_base_in "$LM_BASE" \
+  || die "merging origin/$LM_BASE conflicts (${LM_CONFLICTS:-unknown}); resolve in the worktree, push, re-run. Nothing pushed."
 
 # --- 3b. project specifics visibility (#265; not blocking) ------------------------------------------------------
 # Every later run reads the specifics from the base, so a PR changing them changes every future prompt: print the diff of .claude/lgtmgate/
@@ -284,8 +236,8 @@ fi
 # --- 3d. audit on the merged tree (#526) ---------------------------------------------------------------------------
 # Two PRs green alone can break a per-file ceiling together (each added a line to a file at the ceiling). Run the audit CI runs, on the tree
 # just built from main and before the bump and the push; engine repo only (a consumer has no scripts/guards.cjs). Never edits the baseline.
-if [ -f scripts/guards.cjs ] && [ -f scripts/audit-baseline.json ]; then
-  audit_out="$(GUARDS_ONLY=audit node scripts/guards.cjs 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
+if lm_audit_applies; then
+  audit_out="$(eval "$LM_AUDIT_COMMAND" 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
 fi
 
 ver_of() { python3 -c "import json,sys; print(json.load(sys.stdin).get('version',''))"; }
@@ -374,7 +326,11 @@ else
 fi
 
 # --- 5b. proof replay (#756; linked PR only) -----------------------------------
-[ -z "$LM_ISSUE" ] || lm_replay "$pushed_sha" "$LM_BASE_SHA" "$LM_PREBUMP_TREE"
+if [ -n "$LM_ISSUE" ]; then
+  lm_replay "$pushed_sha" "$LM_BASE_SHA" "$LM_PREBUMP_TREE"
+  lm_set_proof_status "$pushed_sha" \
+    || echo "lead-merge: replay-status: the commit status lgtmgate/proof-replay was not set on $pushed_sha; the merge goes on (a repository that requires the status blocks it on GitHub): check that the gh token may write commit statuses; see docs/consumer-reference.md (replay-status)" >&2
+fi
 
 # --- 6. CI on the pushed sha ---------------------------------------------------
 # cli/cli#7401: right after a push `gh pr checks` can exit 1 ("no checks reported") or show the

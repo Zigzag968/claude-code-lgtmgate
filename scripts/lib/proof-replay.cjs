@@ -7,10 +7,14 @@
 //   node proof-replay.cjs config < config.json     the replay settings of a pipeline.config.json, defaults applied; rc 1 names a wrong type
 //   node proof-replay.cjs run <list.json> <settings.json> <base> <base-sha> <sha> <results.json>   (cwd: a checkout whose origin is cloned)
 //        rc 0 every box passed; rc 1 a proof refusal, rc 3 an environment refusal, each printed on stdout as `<name><TAB><cause>`
+//        optional flags after the results file (#822): `--source <dir>` clones from that folder (its commit need not be on origin);
+//        `--all-reds` runs every box and prints one line per refused box instead of stopping at the first; `--before <command>` runs in
+//        the clone after replayPrepare and before the first box, a failure being the refusal `ready-audit`
 //   node proof-replay.cjs ids <list.json> <gates|fixture|proven> [results.json]   a comma list of ids
 //   node proof-replay.cjs comment --out <file> --list <list.json> --results <results.json> --verdict <text> --pr N --issue N
 //        --base <name> --base-sha <sha> --sha <sha> --fixture <text> --exceptions <file>
 //        [--tree <sha> --settings <settings.json> --sandbox no --fixture-state none|waived|proven]   the record fields (#821)
+//        [--by <script that posts> --gates-open <ids>]   the poster and the human gates left unticked (#822)
 //   node proof-replay.cjs record <pr> <comments.json> <login> <list.json> <settings.json> <base-sha> <tree> <waived yes|no>
 //        the replay record the merge may reuse, as tab separated lines: `none`, `ignored <name> <cause>`, `invalid <name> <cause>`,
 //        `valid <proved sha> <ids to tick>`. Only the last unedited record of <login> is judged (docs/proof-replay.md).
@@ -132,7 +136,8 @@ function makeClone(run) {
   state.workFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-replay-'))
   const folders = { tree: path.join(state.workFolder, 'tree'), temporary: path.join(state.workFolder, 'tmp'), log: path.join(state.workFolder, 'output.log') }
   fs.mkdirSync(folders.temporary)
-  gitOrRefuse(process.cwd(), ['clone', '--quiet', '--no-checkout', url, folders.tree], 'replay-clone', 'git clone of origin failed')
+  gitOrRefuse(process.cwd(), ['clone', '--quiet', '--no-checkout', run.flags.source || url, folders.tree], 'replay-clone', 'git clone of origin failed')
+  if (run.flags.source) gitOrRefuse(folders.tree, ['remote', 'set-url', 'origin', url], 'replay-clone', 'the origin URL cannot be set')
   gitOrRefuse(folders.tree, ['fetch', '--quiet', 'origin', `+refs/heads/${run.base}:refs/remotes/origin/${run.base}`], 'replay-clone', `origin/${run.base} cannot be fetched`)
   gitOrRefuse(folders.tree, ['checkout', '--quiet', '--detach', run.sha], 'replay-clone', `the pushed SHA ${run.sha} cannot be checked out`)
   return folders
@@ -151,6 +156,25 @@ async function prepare(run) {
   if (result.code === 0 && !result.timedOut) return
   showOutput(run.shell.log, 'replayPrepare')
   throw environmentRefusal('replay-prepare', result.timedOut ? `replayPrepare ran over ${run.settings.replayTimeout} s` : `replayPrepare exited ${result.code}`)
+}
+
+async function runBefore(run) {
+  if (run.flags.before === '') return
+  const result = await runShell(run.flags.before, run.shell)
+  if (result.code === 0 && !result.timedOut) return
+  showOutput(run.shell.log, 'the check before the boxes')
+  const outcome = result.timedOut ? `ran over ${run.settings.replayTimeout} s` : `exited ${result.code}`
+  throw proofRefusal('ready-audit', `\`${run.flags.before}\` ${outcome} on the merged tree, before any box`)
+}
+
+// With --all-reds the proof refusal of a box is kept and the replay goes on; any other refusal still stops it.
+async function judgeBox(run, prove) {
+  try {
+    await prove()
+  } catch (error) {
+    if (!run.flags.allReds || !(error instanceof Refusal) || error.box === undefined) throw error
+    run.refused.push(error)
+  }
 }
 
 // One run of a box; over the timeout the replay stops (no retry).
@@ -186,15 +210,17 @@ function checkOutOldVersion(run) {
   if (present.length > 0) gitOrRefuse(run.shell.cwd, ['checkout', '--quiet', run.sha, '--', ...present], 'replay-clone', 'the test files cannot be overlaid')
 }
 
+async function proveOld(run, item) {
+  const code = await runBox(run, item, 'old version')
+  run.results.boxes[item.id].old = code
+  if (code === item.expectedExit) throw proofRefusal('replay-hollow', `change box ac:${item.id} already gives its expected code ${code} on the old version`, item.id)
+}
+
 async function proveNotHollow(run, items) {
-  const changes = items.filter((item) => item.type === 'change')
+  const changes = items.filter((item) => item.type === 'change' && !run.refused.some((refusal) => refusal.box === item.id))
   if (changes.length === 0) return
   checkOutOldVersion(run)
-  for (const item of changes) {
-    const code = await runBox(run, item, 'old version')
-    run.results.boxes[item.id].old = code
-    if (code === item.expectedExit) throw proofRefusal('replay-hollow', `change box ac:${item.id} already gives its expected code ${code} on the old version`, item.id)
-  }
+  for (const item of changes) await judgeBox(run, () => proveOld(run, item))
 }
 
 const commandItems = (list) => list.items.filter((item) => !item.humanGate && !item.fixture && typeof item.command === 'string' && item.command !== '')
@@ -206,21 +232,43 @@ async function replay(list, run) {
   const folders = makeClone(run)
   run.shell = { cwd: folders.tree, log: folders.log, timeout: run.settings.replayTimeout, environment: commandEnvironment(run.settings, folders.temporary) }
   await prepare(run)
-  for (const item of items) await proveFinal(run, item)
+  await runBefore(run)
+  for (const item of items) await judgeBox(run, () => proveFinal(run, item))
   await proveNotHollow(run, items)
 }
 
+function runFlags(parameters) {
+  const flags = { source: '', allReds: false, before: '' }
+  for (let index = 0; index < parameters.length; index += 1) {
+    if (parameters[index] === '--all-reds') flags.allReds = true
+    else if (parameters[index] === '--source') flags.source = parameters[++index]
+    else if (parameters[index] === '--before') flags.before = parameters[++index]
+    else throw new Error(`unknown flag of run: ${parameters[index]}`)
+  }
+  return flags
+}
+
+// The outcome of a replay that ran to its end: green, or (--all-reds only) one line per refused box.
+function conclude(run) {
+  if (run.refused.length === 0) {
+    run.results.green = true
+    return 0
+  }
+  run.results.red = run.refused.map((refusal) => refusal.box)
+  for (const refusal of run.refused) process.stdout.write(`${refusal.refusal}\t${refusal.message}\n`)
+  return 1
+}
+
 async function runCommandLine(parameters) {
-  const [listFile, settingsFile, base, baseSha, sha, resultsFile] = parameters
-  const run = { base, baseSha, sha, settings: readJson(settingsFile), results: { boxes: {}, testPaths: [] }, shell: null }
+  const [listFile, settingsFile, base, baseSha, sha, resultsFile, ...rest] = parameters
+  const run = { base, baseSha, sha, settings: readJson(settingsFile), results: { boxes: {}, testPaths: [] }, shell: null, flags: runFlags(rest), refused: [] }
   run.results.testPaths = run.settings.testPaths
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => { cleanUp(); process.exit(128 + os.constants.signals[signal]) })
   }
   try {
     await replay(readJson(listFile), run)
-    run.results.green = true
-    return 0
+    return conclude(run)
   } catch (error) {
     if (!(error instanceof Refusal)) throw error
     if (error.box !== undefined) run.results.red = [error.box]
@@ -276,19 +324,25 @@ function markerLine(facts, list, results) {
   return `${RECORD_START}${fields.join(' ')}${RECORD_END}`
 }
 
+// The human gates of the list as the comment states them; `open` holds the ids left unticked (#822, none for the merge).
+function gatesLine(list, open) {
+  const gates = list.items.filter((item) => item.humanGate).map((item) => item.id)
+  if (gates.length === 0) return 'Human gates: none'
+  return open ? `Human gates: ${idList(gates)}; not ticked: ${idList(open.split(','))}` : `Human gates: ${idList(gates)} ticked`
+}
+
 // The comment text: codes only, cut at a line boundary under COMMENT_LIMIT with a pointer to the list.
 function renderComment(facts, list, results) {
   const boxes = results.boxes || {}
-  const gates = list.items.filter((item) => item.humanGate).map((item) => item.id)
   const lines = [
     markerLine(facts, list, results),
-    `Proof replay posted by scripts/lead-merge.sh: ${facts.verdict}`,
+    `Proof replay posted by ${facts.by || 'scripts/lead-merge.sh'}: ${facts.verdict}`,
     `List used: issue #${facts.issue} version ${list.version}. Replayed SHA: ${facts.sha}. Base: ${facts.base} at ${facts['base-sha']}.`,
     'Boxes (command, expected, final code, old version):',
     ...commandItems(list).map((item) => boxLine(item, boxes[item.id] || {})),
     oldVersionLine(results.testPaths || []),
     `Fixture box: ${facts.fixture || 'none'}`,
-    `Human gates: ${gates.length > 0 ? `${idList(gates)} ticked` : 'none'}`,
+    gatesLine(list, facts['gates-open']),
     `Exceptions: ${facts.exceptionLines.length > 0 ? facts.exceptionLines.join('; ') : 'none'}`,
     ...diffLines(list),
   ]
