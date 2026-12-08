@@ -20,6 +20,9 @@
 //       needed). Exits: 3 = markers absent, 5 = an id has no box, 6 = an id is a `[human-gate]` box, 2 = bad ids.
 //       Optional fifth argument (#631): a sha256 hex of idBoxLines(preFile) (the id box lines as `- [ ] <!-- ac:N --> text`, ticks and
 //       the visible `**ac:N**` token dropped); unequal = exit 7, nothing written.
+//   node pr-body-splice.cjs untick <preFile> <outFile>
+//       (#831) every id box of the acceptance block that is not a `[human-gate]` set `[ ]`, every other byte kept. Exit 3 =
+//       markers absent.
 //   node pr-body-splice.cjs checked <bodyFile|->
 //       prints the ids of the boxes ticked in the acceptance block (comma-separated, ascending; empty when none or no
 //       block); `-` reads the body from stdin. Exit 0.
@@ -319,17 +322,10 @@ function stripOneTrailingNewline(s) {
   return s.endsWith('\n') ? s.slice(0, -1) : s
 }
 
-// Ticks the boxes of `ids` in the acceptance block of `body` and nothing else (#257). Pure, outside the parity block. The
-// block is the one of the LAST unfenced marker pair; a box is an unfenced `- [ ]` / `- [x]` line with a well-formed
-// `<!-- ac:N -->` comment (as acceptanceBoxes). Returns { out } with only the character inside the brackets changed
-// (indentation, the "\r" of a CRLF body and every other byte kept; an already ticked box stays), or { code }: 3 = markers
-// absent, 5 = an id has no box in the block, 6 = an id is a `[human-gate]` box. Every id is validated before anything
-// is changed. String operations only.
-function tickIdsInBody(body, ids) {
-  const source = String(body ?? '')
-  const span = acceptanceSpan(source)
-  if (span === null) return { code: 3 }
-  const want = Array.isArray(ids) ? ids : []
+// The id boxes of the acceptance block `span` of `source`: Map id -> [{ at (offset of the character inside the brackets),
+// gate }]. A box is an unfenced `- [ ]` / `- [x]` line with a well-formed `<!-- ac:N -->` comment (as acceptanceBoxes); a
+// gate is tagged `[human-gate]`, after the visible `**ac:N**` token when the line has one. String operations only.
+function idBoxPositions(source, span) {
   const boxes = new Map()
   let fence = ''
   let pos = span.from
@@ -347,17 +343,46 @@ function tickIdsInBody(body, ids) {
         const digits = end > 0 ? rest.slice(8, end).trim() : ''
         if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) {
           const id = Number(digits)
-          const entry = { at: pos + (l.length - t.length) + 3, gate: rest.slice(end + 3).trimStart().startsWith('[human-gate]') }
+          let after = rest.slice(end + 3).trimStart()
+          const token = `**ac:${id}** `
+          if (after.startsWith(token)) after = after.slice(token.length).trimStart()
+          const entry = { at: pos + (l.length - t.length) + 3, gate: after.startsWith('[human-gate]') }
           boxes.set(id, [...(boxes.get(id) ?? []), entry])
         }
       }
     }
     pos += raw.length + 1
   }
+  return boxes
+}
+
+// Ticks the boxes of `ids` in the acceptance block of `body` and nothing else (#257). Pure, outside the parity block. The
+// block is the one of the LAST unfenced marker pair. Returns { out } with only the character inside the brackets changed
+// (indentation, the "\r" of a CRLF body and every other byte kept; an already ticked box stays), or { code }: 3 = markers
+// absent, 5 = an id has no box in the block, 6 = an id is a `[human-gate]` box. Every id is validated before anything
+// is changed. String operations only.
+function tickIdsInBody(body, ids) {
+  const source = String(body ?? '')
+  const span = acceptanceSpan(source)
+  if (span === null) return { code: 3 }
+  const want = Array.isArray(ids) ? ids : []
+  const boxes = idBoxPositions(source, span)
   for (const id of want) if (!boxes.has(id)) return { code: 5 }
   for (const id of want) if (boxes.get(id).some((b) => b.gate)) return { code: 6 }
   const chars = source.split('')
   for (const id of want) for (const b of boxes.get(id)) chars[b.at] = 'x'
+  return { out: chars.join('') }
+}
+
+// Opens every id box of the acceptance block of `body` that is not a `[human-gate]` (#831: earlier proofs do not stand for a
+// pull request about to change); a gate keeps what a person wrote, every other byte is kept. { out }, or { code: 3 } when the
+// markers are absent. String operations only.
+function untickBody(body) {
+  const source = String(body ?? '')
+  const span = acceptanceSpan(source)
+  if (span === null) return { code: 3 }
+  const chars = source.split('')
+  for (const entries of idBoxPositions(source, span).values()) for (const b of entries) if (!b.gate) chars[b.at] = ' '
   return { out: chars.join('') }
 }
 
@@ -400,6 +425,12 @@ function cli(argv) {
     if (parts.length === 0 || parts.some((p) => p === '' || ![...p].every((d) => d >= '0' && d <= '9'))) return 2
     if (argv[4] !== undefined && crypto.createHash('sha256').update(idBoxLines(pre) ?? '').digest('hex') !== argv[4]) return 7
     const result = tickIdsInBody(pre, parts.map(Number))
+    if (result.code !== undefined) return result.code
+    fs.writeFileSync(argv[2], result.out)
+    return 0
+  }
+  if (mode === 'untick') {
+    const result = untickBody(fs.readFileSync(argv[1], 'utf8'))
     if (result.code !== undefined) return result.code
     fs.writeFileSync(argv[2], result.out)
     return 0
@@ -458,4 +489,4 @@ if (require.main === module) {
   process.exit(rc)
 }
 
-module.exports = { tickIdsInBody, idBoxLines, decisionLogEntries, spliceDecisionLogBlock, spliceAcceptanceBlock, tickAcceptanceBlock, checkedAcceptanceIds, openAcceptanceBoxCount, bodyWriteGuardOk, composeDecisionLogBlock, upsertDecisionLog }
+module.exports = { tickIdsInBody, untickBody,idBoxLines, decisionLogEntries, spliceDecisionLogBlock, spliceAcceptanceBlock, tickAcceptanceBlock, checkedAcceptanceIds, openAcceptanceBoxCount, bodyWriteGuardOk, composeDecisionLogBlock, upsertDecisionLog }

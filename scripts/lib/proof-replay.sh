@@ -52,6 +52,7 @@ lm_replay_remedy() {
     ready-audit) echo "fix the audit findings in the branch, never raise the baseline" ;;
     ready-head-moved) echo "get the new head reviewed" ;;
     replay-body) echo "or put the acceptance block back to the lines of the list" ;;
+    replay-draft) echo "relaunch the review (entryStage:\"review\"), which takes the pull request out of draft" ;;
     replay-slice) echo "make the step shorter than the slice, or run without --slice from a call with no 10 minute cap" ;;
     replay-lock) echo "wait for the other replay to end, or remove the folder it names when no replay runs" ;;
   esac
@@ -179,7 +180,7 @@ lm_replay_fixture() {
   LM_FIXTURE_STATE="proven"
 }
 
-# lm_replay_record <pre-bump tree>: rc 0 when a valid green replay record stands for the replay (sets LM_TICK_IDS, LM_WAIVED_ID).
+# lm_replay_record <pre-bump tree> (both replay scripts, #831): rc 0 when a valid green replay record stands for the replay (sets LM_TICK_IDS, LM_WAIVED_ID).
 # The comments are read again here, so a red posted since step 1a counts. Any read or parse failure is rc 1: the proofs are replayed.
 lm_replay_record() {
   local fixture waived=no login out kind first second proved="" ids=""
@@ -190,8 +191,8 @@ lm_replay_record() {
   out="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" record "$PR" "$lm_tmp/record-comments.json" "$login" "$lm_tmp/list.json" "$lm_tmp/settings.json" "$LM_BASE_SHA" "$1" "$waived")" || return 1
   while IFS=$'\t' read -r kind first second; do
     case "$kind" in
-      ignored) echo "lead-merge: replay record ignored ($first): $second; see docs/consumer-reference.md ($first)" ;;
-      invalid) echo "lead-merge: replay record not used ($first): $second; the proofs are replayed; see docs/consumer-reference.md ($first)" ;;
+      ignored) echo "${LM_PREFIX:-lead-merge}: replay record ignored ($first): $second; see docs/consumer-reference.md ($first)" ;;
+      invalid) echo "${LM_PREFIX:-lead-merge}: replay record not used ($first): $second; the proofs are replayed; see docs/consumer-reference.md ($first)" ;;
       valid) proved="$first"; ids="$second" ;;
     esac
   done <<EOF
@@ -200,7 +201,7 @@ EOF
   [ -n "$proved" ] || return 1
   LM_TICK_IDS="$ids"
   [ "$waived" = no ] || LM_WAIVED_ID="$fixture"
-  echo "lead-merge: no proof replay: a green replay record proved commit $proved"
+  echo "${LM_PREFIX:-lead-merge}: no proof replay: a green replay record proved commit $proved"
 }
 
 lm_replay() { # <pushed-sha> <sha of the base merged into it> <tree of the head before the version bump>

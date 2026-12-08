@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]]
+# The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]] [--record-only]
 # bin/lgtmgate-ready-replay is the bare command the workflow runs it by (#823).
 # Replays the frozen list of a linked pull request before it is ready for review. Run from a checkout of the repository; that checkout
 # is not written, nothing is pushed or merged. Inside a harness sandbox it stays in it and redacts the injected values from its output
@@ -8,6 +8,8 @@
 #   2. clone the local repository into a temporary folder, point its origin at the real URL, check out the PR head.
 #   3. pre-checks, writing nothing: review freshness, verdict and frozen list, link, open boxes, declared exceptions, R2 waivers,
 #      replay settings and body boxes, the base merged into the head, the fixture box.
+#      A valid green replay record on this base, list, keys and tree stands for the run (#831): no box runs, no comment is
+#      posted, and step 7 goes on from the ticks. With --record-only and no such record, nothing is written and the exit is 1.
 #   4. untick the command boxes.
 #   5. run every command box on the merged commit (the audit of the merged tree first), then the old version.
 #   6. red: print every refusal, post one red record.
@@ -91,7 +93,7 @@ rr_exit() {
 }
 trap rr_exit EXIT
 
-RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]]"
+RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only]"
 rr_slice() { # <seconds>
   case "$1" in ''|*[!0-9]*|????*) die "$RR_USAGE" ;; esac
   RR_SLICE=$((10#$1))
@@ -99,13 +101,14 @@ rr_slice() { # <seconds>
 }
 
 rr_arguments() {
-  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""
+  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
       --slice) [ $# -ge 2 ] || die "$1 needs a value"; rr_slice "$2"; shift 2 ;;
       --dir) [ $# -ge 2 ] || die "$1 needs a value"; RR_DIR="$2"; shift 2 ;;
       --token) [ $# -ge 2 ] || die "$1 needs a value"; case "$2" in ''|*[!A-Za-z0-9.:-]*) die "$RR_USAGE" ;; esac; RR_TOKEN="$2"; shift 2 ;;
+      --record-only) RR_RECORD_ONLY=1; shift ;;
       -*) die "unknown option: $1" ;;
       *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
     esac
@@ -269,15 +272,15 @@ rr_undraft() {
   [ "$draft" = false ] || lm_replay_refuse replay-write "pull request #$PR does not read as ready for review" 3
 }
 
-rr_green() {
-  local now proven ids count final="final" outcome
+rr_head_unmoved() {
+  local now
   now="$(rr_field .head.sha)"
   [ "$now" = "$pr_head" ] || lm_replay_refuse ready-head-moved "the PR head moved from $pr_head to $now during the replay" 1
-  echo "ready-replay: proof replay green on $pr_head (list of issue #$LM_ISSUE), head merged with $LM_BASE at $LM_BASE_SHA"
-  LM_NO_POST=""; LM_REPLAY_SHA="$pr_head"
-  lm_replay_post GREEN
-  proven="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" proven "$lm_tmp/results.json")" || env_die "cannot read the replay results"
-  ids="$proven${LM_FIXTURE_ID:+,$LM_FIXTURE_ID}"
+}
+
+# The end of a green run, replayed or recorded: the ticks, the commit status and, with no open human gate, the undraft.
+rr_finish() { # <csv of ids to tick> <what stands for the proofs>
+  local ids="$1" count final="final" outcome
   [ -z "$LM_GATES_OPEN" ] || final=""
   lm_replay_body "$ids" "$final"
   count="$(printf '%s' "$ids" | tr ',' '\n' | grep -c . || true)"
@@ -288,8 +291,18 @@ rr_green() {
   else
     outcome="pull request #$PR stays in draft: human gates ac:$(printf '%s' "$LM_GATES_OPEN" | sed 's/,/ ac:/g') not ticked"
   fi
-  echo "ready-replay: record posted, $count boxes ticked, status lgtmgate/proof-replay set, $outcome"
+  echo "ready-replay: $2, $count boxes ticked, status lgtmgate/proof-replay set, $outcome"
   [ -z "$LM_REPLAY_NAMES" ] || echo "green=" >> "$LM_REPLAY_NAMES"
+}
+
+rr_green() {
+  local proven
+  rr_head_unmoved
+  echo "ready-replay: proof replay green on $pr_head (list of issue #$LM_ISSUE), head merged with $LM_BASE at $LM_BASE_SHA"
+  LM_NO_POST=""; LM_REPLAY_SHA="$pr_head"
+  lm_replay_post GREEN
+  proven="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" proven "$lm_tmp/results.json")" || env_die "cannot read the replay results"
+  rr_finish "$proven${LM_FIXTURE_ID:+,$LM_FIXTURE_ID}" "record posted"
 }
 
 rr_main() {
@@ -299,6 +312,15 @@ rr_main() {
   rr_clone
   rr_prechecks
   rr_merge_and_fixture
+  if lm_replay_record "$LM_RECORD_TREE"; then
+    rr_head_unmoved
+    rr_finish "$LM_TICK_IDS" "record reused"
+    return 0
+  fi
+  if [ -n "$RR_RECORD_ONLY" ]; then
+    echo "ready-replay: no replay record stands for $pr_head; nothing written (--record-only)" >&2
+    exit 1
+  fi
   lm_replay_body ""
   rr_run
   rr_green

@@ -26,9 +26,17 @@ case "$1 $2" in
       *headRefName*) echo "$FAKE_BRANCH" ;;
       *) cat "$FAKE_BODY" ;;
     esac ;;
-  "pr ready") # scripts/ready-replay.sh (#822): FAKE_READY_RC fails it, FAKE_READY_NOOP succeeds and leaves the draft
+  "pr ready") # scripts/ready-replay.sh (#822): FAKE_READY_RC fails it, FAKE_READY_NOOP succeeds and leaves the draft; `--undo` (#831) drafts again
     [ "${FAKE_READY_RC:-0}" -eq 0 ] || { echo "gh: HTTP 502" >&2; exit "$FAKE_READY_RC"; }
-    [ -n "${FAKE_READY_NOOP:-}" ] || : > "$FAKE_LOG.ready" ;;
+    if [ -z "${FAKE_READY_NOOP:-}" ]; then
+      case "$*" in
+        *--undo*) rm -f "$FAKE_LOG.ready"; : > "$FAKE_LOG.undone" ;;
+        *) rm -f "$FAKE_LOG.undone"; : > "$FAKE_LOG.ready" ;;
+      esac
+    fi ;;
+  "pr edit") all="$*"; cp "${all##*--body-file }" "$FAKE_BODY" && cp "$FAKE_BODY" "$FAKE_LOG.patch" ;; # the body write of pr-write.sh (#831)
+  "issue view") echo '{"comments":[]}' ;; # pr-write.sh op frozen-list (#831): the post is then served back as the issue's comments
+  "issue comment") all="$*"; jq -n --rawfile b "${all##*--body-file }" '[{body: $b}]' > "$FAKE_ISSUES/$3.comments" ;;
   "pr update-branch") echo "fake gh: update-branch must not be called" >&2; exit 98 ;;
   "pr checks")
     if [ -f "$FAKE_LOG.append" ]; then # a line a person adds to the block while CI runs (#756), once
@@ -83,6 +91,14 @@ case "$1 $2" in
       *) echo '[]' ;;
     esac ;;
   "api repos/"*"/pulls?state=all"*) echo "${FAKE_PR_STATE:-MERGED}" ;; # post-merge cleanup lookup (#168): the PR state word of the branch
+  "api repos/"*"/pulls?state=open"*) # the pull request of a branch (#831, pr-write.sh redraft); FAKE_OPEN_PRS = none | unreadable
+    case "${FAKE_OPEN_PRS:-one}" in
+      unreadable) echo "gh: HTTP 502" >&2; exit 1 ;;
+      none) ;;
+      *) draft=false; [ -z "${FAKE_DRAFT:-}" ] || draft=true
+         [ ! -e "$FAKE_LOG.undone" ] || draft=true; [ ! -e "$FAKE_LOG.ready" ] || draft=false
+         printf '[{"number":7,"draft":%s}]' "$draft" | jq -r "${!#}" ;;
+    esac ;;
   "api repos/o/r") echo "${FAKE_DEFAULT:-main}" ;; # the default branch of the repository (#756)
   "api repos/o/r/pulls/7")
     case "$*" in
@@ -90,7 +106,11 @@ case "$1 $2" in
       *head.ref*) echo "${FAKE_BRANCH:-feat/x}" ;; # the head branch (#755 list gate)
       *head.sha*) echo "${FAKE_HEAD_SHA:-$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")}" ;; # the real remote head; FAKE_HEAD_SHA = a lagging REST read (#157)
       *"--jq .state"*) echo "${FAKE_OPEN_STATE:-open}" ;; # the state and draft flag of the ready replay (#822)
-      *"--jq .draft"*) if [ -e "$FAKE_LOG.ready" ]; then echo false; else echo true; fi ;;
+      *"--jq .draft"*) # false unless a case asks for a draft (FAKE_DRAFT, FAKE_READY_NOOP) or ran `pr ready --undo` (#831)
+        [ "${FAKE_DRAFT:-}" != unreadable ] || { echo "gh: HTTP 502" >&2; exit 1; }
+        draft=false; [ -z "${FAKE_DRAFT:-}${FAKE_READY_NOOP:-}" ] || draft=true
+        [ ! -e "$FAKE_LOG.undone" ] || draft=true; [ ! -e "$FAKE_LOG.ready" ] || draft=false
+        echo "$draft" ;;
       *merged_at*) [ "${FAKE_MERGED:-true}" = true ] && echo "2026-10-01T00:00:00Z" || echo null ;;
       *) echo "${FAKE_MERGED:-true}" ;;
     esac ;;
@@ -113,7 +133,11 @@ case "$1 $2" in
           echo "gh: Not Found (HTTP 404)" >&2; exit 1
         fi
         [ -e "$FAKE_ISSUES/$cnum.comments.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; } # <n>.comments.fail: the comments read of <n> errors
-        if [ -f "$FAKE_ISSUES/$cnum.comments" ]; then cat "$FAKE_ISSUES/$cnum.comments"; else cat "$FAKE_COMMENTS" 2>/dev/null || echo '[]'; fi ;;
+        served="$FAKE_ISSUES/$cnum.comments"; [ -f "$served" ] || served="${FAKE_COMMENTS:-}"
+        case "$*" in
+          *@json*) [ ! -f "$served" ] || jq -r "${!#}" "$served" ;; # templates/frozen-list.cjs reads one body per line (#831)
+          *) cat "$served" 2>/dev/null || echo '[]' ;;
+        esac ;;
       *labels*) n="$inum"; cat "$FAKE_ISSUES/$n.labels" 2>/dev/null || echo "closed" ;; # declared-exception lookup (#122)
       *) n="$inum"; cat "$FAKE_ISSUES/$n" 2>/dev/null || echo open ;;
     esac ;;
@@ -169,7 +193,7 @@ head_of() { git --git-dir="$1/origin.git" rev-parse "${LM_BRANCH:-feat/x}"; }
 run() { # <dir> <body-file> [checks-rc]; serves a review on the CURRENT head unless $d/comments.keep pins the fixture (#157)
   local d="$1"
   [ -e "$d/comments.keep" ] || review_at "$d" "$(head_of "$d")"
-  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.comment" "$d/log.noreq" "$d/log.pending" "$d/log.ready"; mkdir -p "$d/issues"
+  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.comment" "$d/log.noreq" "$d/log.pending" "$d/log.ready" "$d/log.undone"; mkdir -p "$d/issues"
   cp "$2" "$d/body.md" # the served body is a copy: a PATCH rewrites it, never the case's own file
   [ -n "${FAKE_STALE:-}" ] && echo "$FAKE_STALE" > "$d/log.stale"
   printf '#!/bin/sh\necho "$1" >> "%s/pushes"\n' "$d" > "$d/origin.git/hooks/update"; chmod +x "$d/origin.git/hooks/update"
