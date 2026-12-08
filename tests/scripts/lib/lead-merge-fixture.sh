@@ -90,6 +90,14 @@ case "$1 $2" in
       *) echo "${FAKE_MERGED:-true}" ;;
     esac ;;
   "api repos/o/r/issues/"*)
+    case "$2" in
+      */sub_issues) # the parent-close gate (#656): <n>.children = the sub-issues payload, filtered by the --jq expression (last argument)
+        pnum="$(printf '%s' "$2" | sed -E 's#^repos/o/r/issues/0*([0-9]+)/.*#\1#')"
+        [ -e "$FAKE_ISSUES/$pnum.children.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; }
+        [ -e "$FAKE_ISSUES/$pnum.children.404" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+        if [ -f "$FAKE_ISSUES/$pnum.children" ]; then jq -r "${!#}" "$FAKE_ISSUES/$pnum.children"; fi
+        exit 0 ;;
+    esac
     inum="$(printf '%s' "${2##*/}" | sed -E 's/^0+([0-9])/\1/')" # the real API serves issue 30 for /issues/030
     [ -e "$FAKE_ISSUES/$inum.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; } # <n>.fail: the REST read of issue <n> errors (#174)
     case "$*" in
