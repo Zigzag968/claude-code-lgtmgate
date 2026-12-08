@@ -2,7 +2,9 @@
 
 Three classes, and this is the only module of the plugin that spawns a process:
 
-* `Gh` (reads + ONE write, `issue create`). Its guarantees, all enforced before any process is spawned:
+* `Gh` (reads + ONE write, `issue create`). With `status_source: native` it also reads two fixed REST paths
+  (`planning-statuses` and the open issues) through `gh api`, GET only. Its guarantees, all enforced before any
+  process is spawned:
   - mode `off` (which is also what a missing or invalid `.claude/backlog.yml` resolves to) reaches nothing;
   - only allow-listed verb pairs run: four reads and ONE write. Every other verb raises `ModeError`;
   - the argv is built here: only the flags of each verb's allow-list pass, so a caller can never smuggle a
@@ -139,6 +141,80 @@ class Gh:
         if len(data) >= limit:
             raise RuntimeError("issue list hit the limit (%d): possible silent truncation, raise the limit" % limit)
         return data
+
+    def _rest_get(self, suffix: str, paginate: bool = False) -> Any:
+        """One REST GET under the repository (native statuses). The argv is built here: no caller flag, no method
+        flag, no field. Raises ModeError (refused), CalledProcessError (the call failed) or RuntimeError."""
+        if self.cfg.mode == "off":
+            raise ModeError("mode off: no gh access (missing/invalid .claude/backlog.yml, or mode: off)")
+        repo = self.cfg.repo
+        if repo and not _REPO_RE.fullmatch(repo):
+            raise ModeError("invalid `repo:` %r (OWNER/NAME)" % repo)
+        if self.calls >= self.max_calls:
+            raise ModeError("call cap reached (%d)" % self.max_calls)
+        argv: List[str] = ["gh", "api", "repos/%s/%s" % (repo or "{owner}/{repo}", suffix)]
+        if paginate:
+            argv += ["--paginate", "--slurp"]
+        self.calls += 1
+        try:
+            result = self._runner(argv, capture_output=True, text=True, check=True)
+        except OSError as exc:
+            raise RuntimeError("gh api failed: %s" % exc) from exc
+        try:
+            return json.loads(result.stdout)
+        except ValueError as exc:
+            raise RuntimeError("gh api returned an unreadable payload for %s: %s" % (suffix, exc)) from exc
+
+    def _check_statuses(self) -> None:
+        """The configured intake and ready statuses exist on the repository, else RuntimeError."""
+        try:
+            data = self._rest_get("planning-statuses")
+        except subprocess.CalledProcessError as exc:
+            if "(HTTP 404)" in (exc.stderr or ""):
+                raise RuntimeError(
+                    "native statuses are unavailable on this repository (planning-statuses answered 404)"
+                ) from exc
+            raise RuntimeError("gh api planning-statuses failed: %s" % exc) from exc
+        if not isinstance(data, list):
+            raise RuntimeError("gh api planning-statuses: payload is not a list")
+        names = [entry.get("name") for entry in data if isinstance(entry, dict)]
+        for role in ("intake", "ready"):
+            if self.cfg.roles[role] not in names:
+                raise RuntimeError("roles.%s: %r is not a status of this repository" % (role, self.cfg.roles[role]))
+
+    def _rest_open_issues(self) -> Dict[int, Tuple[Optional[str], Any]]:
+        """`number -> (native status name or None, text)` of every open issue (pull requests skipped)."""
+        try:
+            pages = self._rest_get("issues?state=open&per_page=100", paginate=True)
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError("gh api issues failed: %s" % exc) from exc
+        if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+            raise RuntimeError("gh api issues: payload is not a list of pages")
+        out: Dict[int, Tuple[Optional[str], Any]] = {}
+        for entry in (item for page in pages for item in page):
+            if not isinstance(entry, dict) or not isinstance(entry.get("number"), int):
+                raise RuntimeError("gh api issues: unexpected entry")
+            if "pull_request" in entry:
+                continue
+            status = entry.get("status")
+            if status is not None and not (isinstance(status, dict) and isinstance(status.get("name"), str)):
+                raise RuntimeError("gh api issues: unexpected status on #%d" % entry["number"])
+            out[entry["number"]] = (status["name"] if status else None, entry.get("body"))
+        return out
+
+    def fetch_backlog(self, limit: int = 500) -> list:
+        """The open issues as the readers see them. With `status_source: native` each one also carries
+        `nativeStatus` (None when it has no status) and its text, both from the REST read. Fails closed."""
+        if self.cfg.status_source != "native":
+            return self.fetch_issues("open", limit)
+        self._check_statuses()
+        listed = self.fetch_issues("open", limit)
+        rest = self._rest_open_issues()
+        out = []
+        for issue in listed:
+            status, text = rest.get(int(issue["number"]), (None, None))
+            out.append({**issue, "nativeStatus": status, "body": text})
+        return out
 
     def fetch_issue(self, number: int, with_body: bool = False) -> dict:
         """`gh issue view` of ONE issue (read-only), same fields as the list read. The free text of the issue is

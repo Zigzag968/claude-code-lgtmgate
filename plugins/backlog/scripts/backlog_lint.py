@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Set
 
-from backlog_common import axis_labels, is_open, label_names, load_json_list
+from backlog_common import axis_labels, is_open, is_ready, label_names, load_json_list
 
 
 @dataclass(frozen=True)
@@ -33,19 +33,35 @@ def _exactly_one(number: int, names: Set[str], axis: str, out: List[Violation]) 
         out.append(Violation(number, "%s-multiple" % axis, "several %s: labels: %s" % (axis, ", ".join(found))))
 
 
+def _replaced_status(number: int, names: Set[str], cfg, out: List[Violation]) -> None:
+    """Native statuses: no `status:` label is required; the two the native status replaces are flagged."""
+    found = axis_labels(names, "status")
+    if len(found) > 1:
+        out.append(Violation(number, "status-multiple", "several status: labels: %s" % ", ".join(found)))
+    for role in ("intake", "ready"):
+        label = cfg.role_label(role)
+        if label in names:
+            message = "%s is replaced by the native status %s" % (label, cfg.roles[role])
+            out.append(Violation(number, "status-legacy", message))
+
+
 def lint(issues: List[dict], cfg, caps: Optional[Dict[str, int]] = None) -> List[Violation]:
     caps = cfg.caps if caps is None else caps
     out: List[Violation] = []
     open_issues = [issue for issue in issues if is_open(issue)]
     known = cfg.axis_label_names()
     owned = cfg.owned_namespaces()
-    ready = cfg.role_label("ready")
+    native = cfg.status_source == "native"
+    ready = cfg.roles["ready"] if native else cfg.role_label("ready")
     split = set(cfg.role_labels("split"))
     for issue in open_issues:
         number = int(issue["number"])
         names = label_names(issue)
         _exactly_one(number, names, "type", out)
-        _exactly_one(number, names, "status", out)
+        if native:
+            _replaced_status(number, names, cfg, out)
+        else:
+            _exactly_one(number, names, "status", out)
 
         for axis in ("priority", "size"):
             found = axis_labels(names, axis)
@@ -57,7 +73,7 @@ def lint(issues: List[dict], cfg, caps: Optional[Dict[str, int]] = None) -> List
         if len(executors) > 1:
             out.append(Violation(number, "executor-multiple", "several Executors: %s" % ", ".join(executors)))
 
-        if ready in names:
+        if is_ready(issue, cfg):
             if not executors:
                 out.append(Violation(number, "ready-no-executor", "%s needs an Executor" % ready))
             if not sizes:
@@ -95,7 +111,7 @@ def main(argv: List[str], cfg, gh=None) -> int:
                 from backlog_gh import Gh
 
                 gh = Gh(cfg)
-            issues = gh.fetch_issues("open", 500)
+            issues = gh.fetch_backlog(500)
     except (RuntimeError, ValueError, OSError, json.JSONDecodeError) as exc:
         print("[backlog-lint] error: %s" % exc)
         return 1

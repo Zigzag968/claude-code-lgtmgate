@@ -3,8 +3,9 @@
 Pure: no I/O, no `gh`, no logging of the issue text. `check_promotion` returns a `PromotionVerdict` listing EVERY
 miss (never short-circuited), so a refusal names all of them at once.
 
-This is the only module that interprets the free text of an issue, for exactly one issue per `set` call and only
-when that call asks for `status:ready` or an agent executor. It reads nothing but a count: the number of checkbox
+This is the only module that interprets the free text of an issue: for the one issue of a `set` call that asks for
+`status:ready` or an agent executor, and, with `status_source: native`, for the ready issues `next` re-checks at
+read time (`read_refusals`). It reads nothing but a count: the number of checkbox
 lines (`- [ ] text`), never the text itself. A checkbox is typed by whoever wrote the issue, so no rule here can
 prove an acceptance list is real: what it does is refuse the cheap forgeries (a checkbox inside a code fence or an
 HTML comment, an empty item, a `[ ]` with no list marker) and leave the other conditions to structured data an
@@ -20,8 +21,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, Iterable, List, Tuple
 
-from backlog_common import label_names
-from next_item import open_blockers
+from backlog_common import label_names, open_blockers
 
 MAX_BODY = 65536  # GitHub's own limit for an issue text; anything beyond is not read
 _FENCE = re.compile(r"^[ \t]{0,3}(```|~~~)")
@@ -162,3 +162,10 @@ def check_promotion(issue: dict, after: Iterable[str], cfg) -> PromotionVerdict:
         "blockers": len(blockers),
     }
     return PromotionVerdict(issue=int(issue["number"]), ok=not codes, codes=tuple(codes), facts=facts)
+
+
+def read_refusals(issue: dict, cfg, executors: Iterable[str]) -> Tuple[str, ...]:
+    """The promotion misses of an issue a human already set ready, as `next` reads it. `promotion-off` governs the
+    plugin's own writes, not a read; a protected label that is a requested executor does not refuse its own queue."""
+    ignored = {"promotion-off"} | {"protected-present:%s" % executor for executor in executors}
+    return tuple(code for code in check_promotion(issue, label_names(issue), cfg).codes if code not in ignored)

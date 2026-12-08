@@ -40,7 +40,11 @@ TOP_KEYS = (
     "intake_required",
     "guard_issue_create",
     "cadence",
+    "status_source",
 )
+STATUS_SOURCES = ("labels", "native")
+# With `status_source: native` these two roles name a native issue status instead of a `status:` label value.
+NATIVE_ROLES = {"intake": "Backlog", "ready": "Todo"}
 APPLY_PROMPTS = ("none", "ask")
 PROMOTIONS = ("none", "checked")
 EXEC_GATINGS = ("promotion", "triage")
@@ -90,6 +94,7 @@ _FLAG_RE = re.compile(r"^[A-Za-z0-9][\w.:*-]*$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.:*-]*$")
 _LEGACY_RE = re.compile(r"^[A-Za-z0-9][\w.:-]*$")
 _COLOR_RE = re.compile(r"^[0-9a-fA-F]{6}$")
+_STATUS_NAME_RE = re.compile(r"^[A-Za-z0-9][\w .-]*$")  # native status names have spaces
 
 # GitHub's neutral grey: the color `label-sync` proposes for an axis that has no `label_colors` entry.
 DEFAULT_LABEL_COLOR = "ededed"
@@ -263,6 +268,8 @@ class Config:
     intake_required: Tuple[str, ...] = DEFAULT_INTAKE_REQUIRED
     # Whether the guard hook denies a bare `gh issue create` in write-supervised/free (opt-out).
     guard_issue_create: bool = True
+    # Where intake / ready live: "labels" (default) or "native" (the native issue status, read only).
+    status_source: str = "labels"
 
     def axis_label_names(self) -> frozenset:
         return frozenset("%s:%s" % (axis, value) for axis, values in self.labels.items() for value in values)
@@ -283,7 +290,10 @@ class Config:
         return False
 
     def role_label(self, role: str) -> str:
-        """Full label (`axis:value`) of a scalar role."""
+        """Full label (`axis:value`) of a scalar role. With native statuses, intake and ready give the label the
+        status replaces, so every write path keeps refusing and forcing the same labels."""
+        if self.status_source == "native" and role in NATIVE_ROLES:
+            return "%s:%s" % (ROLE_AXIS[role], DEFAULT_ROLES[role])
         return "%s:%s" % (ROLE_AXIS[role], self.roles[role])
 
     def role_labels(self, role: str) -> Tuple[str, ...]:
@@ -467,8 +477,9 @@ def _labels_of(data: Dict[str, Any]) -> Dict[str, Any]:
     return labels
 
 
-def _roles_of(data: Dict[str, Any], labels: Dict[str, Any]) -> Dict[str, Any]:
-    roles: Dict[str, Any] = dict(DEFAULT_ROLES)
+def _roles_of(data: Dict[str, Any], labels: Dict[str, Any], source: str) -> Dict[str, Any]:
+    native = NATIVE_ROLES if source == "native" else {}
+    roles: Dict[str, Any] = {**DEFAULT_ROLES, **native}
     raw_roles = data.get("roles")
     if raw_roles is not None:
         if not isinstance(raw_roles, dict):
@@ -485,8 +496,13 @@ def _roles_of(data: Dict[str, Any], labels: Dict[str, Any]) -> Dict[str, Any]:
     for role, axis in ROLE_AXIS.items():
         values = [roles[role]] if role in SCALAR_ROLES else roles[role]
         for value in values:
-            if value not in labels[axis]:
+            if role in native:
+                if not _STATUS_NAME_RE.match(value):
+                    raise ConfigError("roles.%s: invalid status name %r" % (role, value))
+            elif value not in labels[axis]:
                 raise ConfigError("roles.%s: %r is not a value of labels.%s" % (role, value, axis))
+    if native and roles["intake"] == roles["ready"]:
+        raise ConfigError("roles.intake and roles.ready must name two different statuses")
     return roles
 
 
@@ -523,7 +539,8 @@ def _validate(data: Dict[str, Any], source: str) -> Config:
         raise ConfigError("`repo` must look like OWNER/NAME")
 
     labels = _labels_of(data)
-    roles = _roles_of(data, labels)
+    status_source = _choice(data, "status_source", "labels", STATUS_SOURCES)
+    roles = _roles_of(data, labels, status_source)
     executor_flags = _flag_list(data, "executor_flags", DEFAULT_EXECUTOR_FLAGS)
     exclusions = _flag_list(data, "exclusions", DEFAULT_EXCLUSIONS)
     protected = _flag_list(data, "protected", DEFAULT_PROTECTED)
@@ -531,7 +548,7 @@ def _validate(data: Dict[str, Any], source: str) -> Config:
 
     cfg = _build(labels, roles, mode, repo, "ok" if mode != "off" else "mode is off in the config", source,
                  executor_flags, exclusions, protected, caps)
-    return _with_catchup_keys(cfg, data)
+    return _with_catchup_keys(replace(cfg, status_source=status_source), data)
 
 
 def resolve_project_dir(override: Optional[str] = None) -> str:
