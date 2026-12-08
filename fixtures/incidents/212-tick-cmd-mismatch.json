@@ -236,8 +236,8 @@
       "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3767a6d729c9d3d60c65241e1b8663b1233e7935733b50fc82254f383329cd72 cmd=350c4484f5893cfe5f4b7d467590a67a5ec752e13c6191b84e14ef9ff8b1cf9c json={\"now\":\"2026-10-03T17:42:40Z\",\"headRefName\":\"feat/issue-185\",\"headRefOid\":\"a996535df7d4c4b7b66f0ffa37c7a503c78b5990\",\"bodyDigest\":\"5a0fdef5ceaa\",\"acceptanceChecked\":[1,2,3,4,5,6],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-03T17:29:04Z\",\"commitCount\":2,\"reviewCommentIds\":[\"IC_kwDOUzMNuc8AAAABY_IDVQ\"],\"openIssues\":[],\"openIssuesTruncated\":false}"
     },
     "probe-185-pr-write-run-state-plan-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=54bf17d52f647322df9e8ab53dc056491efd430c66b217b17f5a6e51b81d7bf7 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=54bf17d52f647322df9e8ab53dc056491efd430c66b217b17f5a6e51b81d7bf7 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=b0c9296f07c7c3c71b4d3eb41aafd0870f5f845ffd12b42aed670fa0313ad564 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=b0c9296f07c7c3c71b4d3eb41aafd0870f5f845ffd12b42aed670fa0313ad564 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-185-pr-write-run-state-dev-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=4449f601b48b6bf8f22cb19ceb212a6fdbe46775729ddf39d8f9bc68c0d8b6e2 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
@@ -248,12 +248,12 @@
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=fc0c32da3c8446ecb842caf533cac44c9f46c4c810337e71d6344a6133ab8c8b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-185-pr-write-run-state-ready-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=fd170367ceeedf0cabc2a144481f2296b2d5b60f6e4b073d436b72000a6ca91b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=fd170367ceeedf0cabc2a144481f2296b2d5b60f6e4b073d436b72000a6ca91b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f93984a88440140ef02c7c710ad198c63d0f4dab424551a952ceea0d13f90f68 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f93984a88440140ef02c7c710ad198c63d0f4dab424551a952ceea0d13f90f68 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-185-lines-frozen-list-r0": {
-      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=9c7aa9c064de7abfc047bf91ce495177cbed8c5334068641e48900f95e80ad1b json={\"lines\":[]}",
-      "verify": "VERIFY ok linesha=028409f31f0e6a82686141fe76582375612c91f71b26ac000d9674ec4b3c2f18"
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=0a9b656512f85ce13bbef6786daab823404823a0cfbd74c60f2bf65d0d1f39f2 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=91dc664298b5174287bf912f337671091a87115caf3878cd62f96221bd12825b"
     },
     "probe-185-pr-write-frozen-list-v1-r0": {
       "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=63fc87df4c706d0a6ebab1a414a4a58db584768a447b51fcab9acd74da0d3ee4 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",

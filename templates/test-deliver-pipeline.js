@@ -2570,8 +2570,7 @@ await testCase('T272 probeCommands() extracted from source markers (#82)', async
       return [
         eq('cmdB64 run ends with --model haiku, not with the token (#485)', b.endsWith(' --model haiku') && !b.endsWith('ZWNobyAnaGknCg=='), true),
         eq('cmdB64 run carries --cmd-b64 <token> --expect-cmd <digest> (#338)', b.includes(` --cmd-b64 ZWNobyAnaGknCg== --expect-cmd ${d} `), true),
-        eq('cmdB64 run has no --cmd flag and no quote after the token (#338, #485)', b.includes(' --cmd ') || b.slice(b.indexOf('--cmd-b64')).includes("'"), false),
-      ]
+        eq('cmdB64 run has no --cmd flag and no quote after the token (#338, #485)', b.includes(' --cmd ') || b.slice(b.indexOf('--cmd-b64')).includes("'"), false),      ]
     })(),
     eq('noReuse never reaches the verify command', pc({ ...base, pluginRoot: '/plug', noReuse: true }).verify.includes('--no-reuse'), false),
     eq('preflightProbe passes noReuse: true to probe() (live state, #83)', /async function preflightProbe[\s\S]*?probe\('preflight', command, \{[\s\S]*?noReuse: true/.test(source), true),
@@ -2810,7 +2809,7 @@ await testCase('T678c probe(): two copy-mismatches end fail-open naming the reas
     log('SKIP — T678c: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
     return { ok: true }
   }
-  const command = 'bash /plugin/x.sh'
+  const command = 'bash /plugin/xyz.sh' // 19 bytes: its base64 already ends with `==`, a gated send adds nothing (#846)
   const json = '{"files":["src/a.js"]}'
   const h0 = t678Harness(source, [{}])
   if (!h0) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
@@ -2909,6 +2908,25 @@ await testCase('T485a composed plugin-version probe command does not end with th
     eq('the line does not end with the token', line485.endsWith(token485), false),
     eq('the line ends with a short flag value', line485.endsWith(' --model haiku'), true),
     eq('a stray quote would follow no long token', line485.endsWith(`${token485}'`), false),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+
+// T846 (#846) — a command sent as base64 is completed with spaces until its token ends with canonical `==`.
+await testCase('T846 a base64 probe command is padded to a canonical == token (#846)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T846: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const block = extractBetween(source, '// --- base64Utf8:start ---', '// --- base64Utf8:end ---')
+  if (!block) return { ok: false, msg: 'base64Utf8 block not found in pipeline source' }
+  const f = new Function(block + '\nreturn { base64Utf8, padForBase64 }')()
+  const commands = ['echo a', 'echo ab', 'echo abc', "echo 'é'"]
+  const checks = [
+    eq('every token ends with ==', commands.every(c => f.base64Utf8(f.padForBase64(c)).endsWith('==')), true),
+    eq('only spaces are added, two at most', commands.every(c => f.padForBase64(c).trimEnd() === c && f.padForBase64(c).length - c.length <= 2), true),
+    eq('probe() sends and hashes the padded command', source.includes('const sent = b64 || gateCommand ? padForBase64(command) : command'), true),
   ]
   return checks.find(c => c) || { ok: true }
 })

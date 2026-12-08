@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.66', cutFrom: 'ce7a20e' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.67', cutFrom: '6715cee' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3059,6 +3059,13 @@ function base64Utf8(string_) {
   }
   return out
 }
+// #846: a command sent as base64 is first completed with spaces (ignored by the shell) until its token ends with canonical
+// `==`: the probe agent mis-copies the end of an unpadded token, and of one with `=` appended by hand
+function padForBase64(command) {
+  let padded = String(command)
+  while (!base64Utf8(padded).endsWith('==')) padded += ' '
+  return padded
+}
 // --- base64Utf8:end ---
 
 // --- launchArguments:start --- (pure & self-contained, no regex, no module-level const: it is called near the top of the script)
@@ -3297,10 +3304,11 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     throw new Error(`probe ${name}/${label}: ${reason}`)
   }
   if (!config.probeRunPath && !pluginRoot) return fail('probe-run-not-found')
-  const want = sha256Hex(command)
-  // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`
-  // b64 (#338): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
-  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: command, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 ? base64Utf8(command) : undefined })
+  const sent = b64 || gateCommand ? padForBase64(command) : command
+  const want = sha256Hex(sent)
+  // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
+  // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
+  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
   const prompt =
     `Run EXACTLY these two commands once each, in this order, from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character:\n\n` +
     `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
@@ -5508,7 +5516,7 @@ if (after('review', entryStage)) {
   // #808: a list inherited from an earlier plan is written into the PR description before the first review (unchanged human
   // gates keep their tick, see spliceAcceptanceBlock). Fail-closed: a stale tick on a changed gate would count as settled.
   if (publishedListInherited && acceptanceBlock) {
-    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text-b64', base64Utf8(acceptanceBlock)])
+    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text', acceptanceBlock])
     if (synced?.result !== 'written' && synced?.result !== 'skipped') {
       await updateStatus('Blocked')
       return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round: 0, trace })
