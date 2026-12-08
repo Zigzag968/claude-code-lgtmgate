@@ -26,6 +26,9 @@ case "$1 $2" in
       *headRefName*) echo "$FAKE_BRANCH" ;;
       *) cat "$FAKE_BODY" ;;
     esac ;;
+  "pr ready") # scripts/ready-replay.sh (#822): FAKE_READY_RC fails it, FAKE_READY_NOOP succeeds and leaves the draft
+    [ "${FAKE_READY_RC:-0}" -eq 0 ] || { echo "gh: HTTP 502" >&2; exit "$FAKE_READY_RC"; }
+    [ -n "${FAKE_READY_NOOP:-}" ] || : > "$FAKE_LOG.ready" ;;
   "pr update-branch") echo "fake gh: update-branch must not be called" >&2; exit 98 ;;
   "pr checks")
     if [ -f "$FAKE_LOG.append" ]; then # a line a person adds to the block while CI runs (#756), once
@@ -86,6 +89,8 @@ case "$1 $2" in
       *base.ref*) echo "${FAKE_BASE:-main}" ;; # the base branch of the pull request (#756)
       *head.ref*) echo "${FAKE_BRANCH:-feat/x}" ;; # the head branch (#755 list gate)
       *head.sha*) echo "${FAKE_HEAD_SHA:-$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")}" ;; # the real remote head; FAKE_HEAD_SHA = a lagging REST read (#157)
+      *"--jq .state"*) echo "${FAKE_OPEN_STATE:-open}" ;; # the state and draft flag of the ready replay (#822)
+      *"--jq .draft"*) if [ -e "$FAKE_LOG.ready" ]; then echo false; else echo true; fi ;;
       *merged_at*) [ "${FAKE_MERGED:-true}" = true ] && echo "2026-10-01T00:00:00Z" || echo null ;;
       *) echo "${FAKE_MERGED:-true}" ;;
     esac ;;
@@ -106,10 +111,14 @@ case "$1 $2" in
     esac ;;
   "api -X") case "$*" in
       *"PATCH repos/o/r/pulls/7"*) # the proof replay (#756): record the PATCH, update the served body
+        [ -z "${FAKE_PATCH_FAIL:-}" ] || { echo "gh: HTTP 403" >&2; exit 1; }
         all="$*"; f="${all##*body=@}"; cp "$f" "$FAKE_BODY" && cp "$f" "$FAKE_LOG.patch" ;;
       *"POST repos/o/r/issues/7/comments"*) # the replay comment (#756): every posted body is kept
+        [ -z "${FAKE_COMMENT_FAIL:-}" ] || { echo "gh: HTTP 403" >&2; exit 1; }
         all="$*"; f="${all##*body=@}"; cat "$f" >> "$FAKE_LOG.comment"
         [ -z "${FAKE_BASE_MOVES:-}" ] || git --git-dir="$FAKE_REMOTE" update-ref refs/heads/main "$FAKE_BASE_MOVES" ;; # a merge lands on the base during the replay
+      *"POST repos/o/r/statuses/"*) # the commit status (#822), the call is in the log; FAKE_STATUS_FAIL errors
+        [ -z "${FAKE_STATUS_FAIL:-}" ] || { echo "gh: HTTP 403" >&2; exit 1; } ;;
       *"issues/"*) ;; *) echo "fake gh: unexpected: $*" >&2; exit 99 ;; esac ;;
   *) echo "fake gh: unexpected: $*" >&2; exit 99 ;;
 esac
@@ -152,7 +161,7 @@ head_of() { git --git-dir="$1/origin.git" rev-parse "${LM_BRANCH:-feat/x}"; }
 run() { # <dir> <body-file> [checks-rc]; serves a review on the CURRENT head unless $d/comments.keep pins the fixture (#157)
   local d="$1"
   [ -e "$d/comments.keep" ] || review_at "$d" "$(head_of "$d")"
-  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.comment" "$d/log.noreq" "$d/log.pending"; mkdir -p "$d/issues"
+  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.comment" "$d/log.noreq" "$d/log.pending" "$d/log.ready"; mkdir -p "$d/issues"
   cp "$2" "$d/body.md" # the served body is a copy: a PATCH rewrites it, never the case's own file
   [ -n "${FAKE_STALE:-}" ] && echo "$FAKE_STALE" > "$d/log.stale"
   printf '#!/bin/sh\necho "$1" >> "%s/pushes"\n' "$d" > "$d/origin.git/hooks/update"; chmod +x "$d/origin.git/hooks/update"
