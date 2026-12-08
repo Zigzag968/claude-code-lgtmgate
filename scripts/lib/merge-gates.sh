@@ -5,9 +5,40 @@
 #   lm_gate_r2_waivers            needs $exc_lines (empty: no exception declared); refuses an R2 fixture neither present nor waived by name
 #   lm_gate_parent_close          refuses a closing keyword on an issue that still has open sub-issues (1b2b, #656)
 #   lm_gate_self_reference        refuses when the PR changes scripts/lead-merge.sh or scripts/lib/ and the running copy is not the PR's (needs $LM_ARGS, $SCRIPT_DIR)
-# Both take (body, pr_head[, tmp dir]), read the globals PR, REPO, WORKFLOW and use die(), issue_refs() of the main script;
+# Both take (body, pr_head[, tmp dir]), read the globals PR, REPO, WORKFLOW, use die() of the main script and issue_refs() below;
 # lm_gate_declared_exceptions runs first and resets $lm_tips. $LM_BASE is the base branch of the PR (diffs, runner, base workflow),
 # $LM_DEFAULT the repository's default branch (every configuration read) (#756).
+
+# issue_refs <keyword alternation> <header|all> [<owner/repo>]: the issue numbers named by `<keyword> <ref>`. Input on stdin:
+# text chunks separated by NUL (the PR body, then one chunk per commit message), each parsed on its own. Fenced code blocks
+# and inline `code` spans are stripped before matching, so proofs quoting `Closes #N` never count. Case-insensitive,
+# deduplicated. Scope `header` (#119): only the lines before the first `## ` line of a chunk (the PR body order puts
+# `Closes #N` first); `all`: the whole chunk. Without <owner/repo> only `#N` matches (owner/repo#N never does); with it
+# `#N`, `<owner/repo>#N` and `https://github.com/<owner/repo>/issues/N` match, a reference to another repo never does.
+issue_refs() {
+  KW="$1" SCOPE="$2" SAME_REPO="${3:-}" python3 -c '
+import os, re, sys
+ref = r"#(\d+)"
+if os.environ["SAME_REPO"]:
+    r = re.escape(os.environ["SAME_REPO"])
+    ref = r"(?:#|" + r + r"#|https://github\.com/" + r + r"/issues/)(\d+)"
+pat = re.compile(r"(?<![\w/])(?:" + os.environ["KW"] + r")\s*:?\s+" + ref + r"\b", re.I)
+seen = []
+for chunk in sys.stdin.read().split("\0"):
+    kept, fenced = [], False
+    for line in chunk.splitlines():
+        if os.environ["SCOPE"] == "header" and not fenced and line.startswith("## "):
+            break
+        if re.match(r"\s*(```|~~~)", line):
+            fenced = not fenced
+            continue
+        if not fenced:
+            kept.append(re.sub(r"`[^`]*`", " ", line))
+    for m in pat.finditer("\n".join(kept)):
+        if m.group(1) not in seen:
+            seen.append(m.group(1))
+print("\n".join(seen))'
+}
 
 exc_fail() { echo "FAIL: declared-exception: $*" >&2; die "PR #$PR declared exception refused; nothing bumped, nothing merged"; }
 # lm_sync_head: the gates below judge the tip(s) that WILL be merged, in $lm_tips: the PR head as the remote has it (fetched,

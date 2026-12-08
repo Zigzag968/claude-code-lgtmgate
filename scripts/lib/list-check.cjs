@@ -14,7 +14,8 @@
 //        the latest frozen list of M records `expectedBranchName` equal to the head branch; else unlinked.
 //   node list-check.cjs refs < body     -> the candidate issue numbers of the body header (`Closes|Fixes|Resolves|Refs|see #N`), one per line
 //   node list-check.cjs gates < block   -> the ids of the unticked human-gate boxes of an acceptance block, one per line; rc 1 when any
-//   node list-check.cjs verify <issue> <comments-file> <lgtm-created-at> <block-file> <r2scope-json>
+//   node list-check.cjs verify <issue> <comments-file> <lgtm-created-at> <block-file> <r2scope-json> [gates-open]
+//        (`gates-open`, #822: the human-gate ticks are not checked)
 //        -> rc 0: the list of the issue is published, unedited, not newer than the LGTM, conforming, and its human gates are ticked in
 //        the block with the same id and text; rc 1: one refusal per stdout line; rc 2: this tool could not run.
 //   node list-check.cjs list <issue> <comments-file> <r2scope-json> <rendered-out>
@@ -176,7 +177,7 @@ function strayBoxes(engine, items, body) {
 }
 
 // The refusals (strings) of a pull request linked to `issue`; [] when the list holds.
-function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope) {
+function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope, gatesOpen = false) {
   const picked = pickLatest(comments, issue)
   if (picked === null) return [`issue #${issue} has no published frozen acceptance list`]
   if (picked.duplicate) return [`issue #${issue} has two frozen-list comments at the highest version (${picked.version}); the latest list cannot be told`]
@@ -187,7 +188,7 @@ function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope) {
   const fixture = fixtureIndex(engine, picked.items, issue, r2Scope)
   const entries = picked.items.map((item, index) => (index === fixture ? { ...item, humanGate: true } : item))
   for (const defect of engine.planContractIssues(entries)) refusals.push(`the frozen list of issue #${issue} is not conforming, ${defect}`)
-  const carried = humanGateCarry(picked, bodyBoxes(engine, block))
+  const carried = gatesOpen ? [] : humanGateCarry(picked, bodyBoxes(engine, block))
   for (const id of carried) refusals.push(`human gate ac:${id} is not ticked in the PR body with the id and text of the frozen list`)
   return refusals
 }
@@ -226,8 +227,8 @@ function main(argv) {
     return 0
   }
   if (command === 'verify') {
-    const [issue, commentsFile, lgtmCreatedAt, blockFile, r2] = parameters
-    const refusals = verify(engine, Number(issue), readComments(commentsFile), lgtmCreatedAt, fs.readFileSync(blockFile, 'utf8'), r2 ? JSON.parse(r2) : null)
+    const [issue, commentsFile, lgtmCreatedAt, blockFile, r2, gatesOpen] = parameters
+    const refusals = verify(engine, Number(issue), readComments(commentsFile), lgtmCreatedAt, fs.readFileSync(blockFile, 'utf8'), r2 ? JSON.parse(r2) : null, gatesOpen === 'gates-open')
     process.stdout.write(refusals.map((r) => `${r}\n`).join(''))
     return refusals.length > 0 ? 1 : 0
   }
