@@ -25,8 +25,8 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { spawn, spawnSync } = require('child_process')
-const { cleanGitEnvironment } = require('./git-env.cjs')
 const { parseConcatenated } = require('./list-check.cjs')
+const { replayGitEnvironment, sandboxNames } = require('./sandbox-env.cjs')
 
 const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths']
 const DEFAULT_TIMEOUT = 600
@@ -82,7 +82,7 @@ function cleanUp() {
 }
 
 function git(folder, parameters) {
-  return spawnSync('git', parameters, { cwd: folder, encoding: 'utf8', env: cleanGitEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
+  return spawnSync('git', parameters, { cwd: folder, encoding: 'utf8', env: replayGitEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 function lastLine(text) {
@@ -146,7 +146,7 @@ function makeClone(run) {
 
 function commandEnvironment(settings, temporary) {
   const environment = {}
-  for (const name of [...ENVIRONMENT_ALLOWED, ...settings.replayEnv]) if (process.env[name] !== undefined) environment[name] = process.env[name]
+  for (const name of [...ENVIRONMENT_ALLOWED, ...sandboxNames(), ...settings.replayEnv]) if (process.env[name] !== undefined) environment[name] = process.env[name]
   environment.TMPDIR = temporary
   return environment
 }

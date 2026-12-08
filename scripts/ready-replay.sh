@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo]
-# Replays the frozen list of a linked pull request before it is ready for review, in one call, outside the harness sandbox. Run from a
+# Replays the frozen list of a linked pull request before it is ready for review, in one call. Inside a harness sandbox it stays in it
+# and redacts the injected values from its output (#830). Run from a
 # checkout of the repository; that checkout is not written, nothing is pushed or merged. docs/proof-replay.md, Ready replay.
-#   1. refuse a sandbox; read the pull request (open), its head, base and body.
+#   1. read the pull request (open), its head, base and body.
 #   2. clone the local repository into a temporary folder, point its origin at the real URL, check out the PR head.
 #   3. pre-checks, writing nothing: review freshness, verdict and frozen list, link, open boxes, declared exceptions, R2 waivers,
 #      replay settings and body boxes, the base merged into the head, the fixture box.
@@ -29,6 +30,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/shared-gates.sh
 . "$SCRIPT_DIR/lib/shared-gates.sh"
 
+export LM_SANDBOX_ACCEPTED=1 # after the sources, which empty it: this script runs inside a sandbox too, the merge does not (#830)
+
 # read by the sourced libraries
 export MANIFEST=".claude-plugin/plugin.json"
 export WORKFLOW="workflows/deliver-pipeline.js"
@@ -46,7 +49,11 @@ rr_git_environment() {
   local names name
   names="$(node -e 'const clean = require(process.argv[1]).cleanGitEnvironment(); for (const name of Object.keys(process.env)) if (!(name in clean)) console.log(name)' "$SCRIPT_DIR/lib/git-env.cjs")" \
     || env_die "the git variables of the environment cannot be read"
-  for name in $names; do unset "$name"; done
+  for name in $names; do
+    # inside a sandbox the injected git settings (proxy, credential helper) must stay (#830)
+    [ "$name" = GIT_CONFIG_PARAMETERS ] && [ -n "${SANDBOX_RUNTIME:-}" ] && continue
+    unset "$name"
+  done
 }
 rr_git_environment
 
@@ -223,13 +230,23 @@ rr_green() {
   echo "ready-replay: record posted, $count boxes ticked, status lgtmgate/proof-replay set, $outcome"
 }
 
+rr_main() {
+  rr_repository
+  rr_read_pull_request
+  rr_clone
+  rr_prechecks
+  rr_merge_and_fixture
+  lm_replay_body ""
+  rr_run
+  rr_green
+}
+
 rr_arguments "$@"
-[ -z "${SANDBOX_RUNTIME:-}" ] || lm_replay_refuse replay-sandbox "SANDBOX_RUNTIME is set, so this run is inside the harness sandbox" 3
-rr_repository
-rr_read_pull_request
-rr_clone
-rr_prechecks
-rr_merge_and_fixture
-lm_replay_body ""
-rr_run
-rr_green
+if [ -z "${SANDBOX_RUNTIME:-}" ]; then
+  rr_main
+else
+  # inside a sandbox every line of the output is redacted; a subshell does not inherit the EXIT trap
+  set +e
+  ( set -e; trap rr_clean EXIT; rr_main ) 2>&1 | node "$SCRIPT_DIR/lib/sandbox-env.cjs" redact
+  exit "${PIPESTATUS[0]}"
+fi

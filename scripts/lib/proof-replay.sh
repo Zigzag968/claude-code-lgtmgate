@@ -27,6 +27,8 @@ LM_NO_POST=""
 LM_PII_DIR=""
 LM_RECORD_TREE=""
 LM_GATES_OPEN=""
+# Set by scripts/ready-replay.sh only (#830): it runs inside a harness sandbox. Emptied here, so an inherited variable never opens the merge.
+LM_SANDBOX_ACCEPTED=""
 
 lm_replay_remedy() {
   case "$1" in
@@ -83,7 +85,7 @@ lm_replay_stray() {
 
 lm_replay_preflight() {
   local r2
-  [ -z "${SANDBOX_RUNTIME:-}" ] || lm_replay_refuse replay-sandbox "SANDBOX_RUNTIME is set, so this run is inside the harness sandbox" 3
+  [ -z "${SANDBOX_RUNTIME:-}" ] || [ -n "$LM_SANDBOX_ACCEPTED" ] || lm_replay_refuse replay-sandbox "SANDBOX_RUNTIME is set, so this run is inside the harness sandbox" 3
   git show "origin/$LM_DEFAULT:.claude/pipeline.config.json" > "$lm_tmp/default-config.json" 2>/dev/null || echo '{}' > "$lm_tmp/default-config.json"
   node "$SCRIPT_DIR/lib/proof-replay.cjs" config < "$lm_tmp/default-config.json" > "$lm_tmp/settings.json" 2> "$lm_tmp/settings.err" \
     || lm_replay_refuse replay-config "$(head -n 1 "$lm_tmp/settings.err") (origin/$LM_DEFAULT)" 3
@@ -122,10 +124,12 @@ lm_replay_body() {
 
 # lm_replay_post <verdict>: the replay comment (codes only), checked by pii-guard, posted over REST
 lm_replay_post() {
+  local sandbox=no
+  [ -z "${SANDBOX_RUNTIME:-}" ] || sandbox=yes
   printf '%s\n' "${exc_lines-}" | cut -f3- | sed '/^$/d' > "$lm_tmp/exceptions.txt"
   node "$SCRIPT_DIR/lib/proof-replay.cjs" comment --out "$lm_tmp/comment.md" --list "$lm_tmp/list.json" --results "$lm_tmp/results.json" --verdict "$1" \
     --pr "$PR" --issue "$LM_ISSUE" --base "$LM_BASE" --base-sha "$LM_BASE_SHA" --sha "$LM_REPLAY_SHA" --fixture "$LM_FIXTURE" --exceptions "$lm_tmp/exceptions.txt" \
-    --tree "${LM_RECORD_TREE:-$(git rev-parse --verify --quiet "$LM_REPLAY_SHA^{tree}" || true)}" --settings "$lm_tmp/settings.json" --sandbox no --fixture-state "$LM_FIXTURE_STATE" \
+    --tree "${LM_RECORD_TREE:-$(git rev-parse --verify --quiet "$LM_REPLAY_SHA^{tree}" || true)}" --settings "$lm_tmp/settings.json" --sandbox "$sandbox" --fixture-state "$LM_FIXTURE_STATE" \
     --by "${LM_RERUN:-scripts/lead-merge.sh}" --gates-open "$LM_GATES_OPEN" \
     || lm_replay_refuse replay-write "the replay comment cannot be rendered" 3
   bash "$SCRIPT_DIR/runtime/pii-guard.sh" check ${LM_PII_DIR:+--dir "$LM_PII_DIR"} < "$lm_tmp/comment.md" > "$lm_tmp/pii.txt" 2>/dev/null \
