@@ -108,7 +108,7 @@ What is not cleaned: the tools found on `PATH`, the caches under the real `HOME`
 
 ## Empty `replayPrepare`
 
-When `replayPrepare` is empty and every command box is red, the replay refuses `replay-prepare` (exit 3) instead of posting a red record: a fresh clone with nothing installed says nothing about the code. This holds for the merge replay and the ready replay.
+When `replayPrepare` is empty and every command box is red, the replay refuses `replay-prepare` (exit 3) instead of posting a red record: a fresh clone with nothing installed says nothing about the code. This holds for the ready replay only; the merge replay does not apply it.
 
 ## Limits
 
