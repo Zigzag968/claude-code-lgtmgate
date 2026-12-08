@@ -101,8 +101,8 @@
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false}]}\"]}"
     },
     "probe-123-pr-write-list-sync-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=e3fc5f3caee32c829c1570f16c1e26e78d3a3068641aea5a6f9bb8138cc7ff34 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=e3fc5f3caee32c829c1570f16c1e26e78d3a3068641aea5a6f9bb8138cc7ff34 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
+      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=272028aff8c2c6fadf84e197431a875829a3eeab732b2e7fbabebae264d465bf json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=272028aff8c2c6fadf84e197431a875829a3eeab732b2e7fbabebae264d465bf json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
     }
   },
   "expect": {

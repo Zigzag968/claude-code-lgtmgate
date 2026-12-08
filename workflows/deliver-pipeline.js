@@ -3286,9 +3286,9 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   }
   if (!config.probeRunPath && !pluginRoot) return fail('probe-run-not-found')
   const want = sha256Hex(command)
-  // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`
-  // b64 (#338): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
-  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: command, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 ? base64Utf8(command) : undefined })
+  // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
+  // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
+  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: command, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(command) : undefined })
   const prompt =
     `Run EXACTLY these two commands once each, in this order, from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character:\n\n` +
     `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
@@ -5497,7 +5497,7 @@ if (after('review', entryStage)) {
   // #808: a list inherited from an earlier plan is written into the PR description before the first review (unchanged human
   // gates keep their tick, see spliceAcceptanceBlock). Fail-closed: a stale tick on a changed gate would count as settled.
   if (publishedListInherited && acceptanceBlock) {
-    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text-b64', base64Utf8(acceptanceBlock)])
+    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text', acceptanceBlock])
     if (synced?.result !== 'written' && synced?.result !== 'skipped') {
       await updateStatus('Blocked')
       return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round: 0, trace })
