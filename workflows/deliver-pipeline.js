@@ -3059,6 +3059,13 @@ function base64Utf8(string_) {
   }
   return out
 }
+// #846: a command sent as base64 is first completed with spaces (ignored by the shell) until its token ends with canonical
+// `==`: the probe agent mis-copies the end of an unpadded token, and of one with `=` appended by hand
+function padForBase64(command) {
+  let padded = String(command)
+  while (!base64Utf8(padded).endsWith('==')) padded += ' '
+  return padded
+}
 // --- base64Utf8:end ---
 
 // --- launchArguments:start --- (pure & self-contained, no regex, no module-level const: it is called near the top of the script)
@@ -3149,11 +3156,9 @@ function probeCommands({ worktreePath: worktreeDirectory, issue: issueNumber, pl
   return {
     // #338: cmdB64 (the caller's base64 of `cmd`) replaces --cmd with one bare token: no nested quoting for a copier to drop
     // #485: the b64 token is NOT last on purpose: the line ends with `--model haiku`, so a stray closing quote lands on a short flag value
-    // #846: the token always ends with `=` (`==` appended when unpadded; the decoder ignores it): a copier given a token with no
-    // visible end kept encoding the rest of the line into it
     // #212: --expect-cmd (the sha256 of `cmd`) BEFORE --cmd: the script refuses to run a copy that does not hash to it
     run: cmdB64
-      ? `${head}${common}${noReuse ? ' --no-reuse' : ''} --cmd-b64 ${cmdB64}${cmdB64.endsWith('=') ? '' : '=='}${expectCmd ? ` --expect-cmd ${expectCmd}` : ''} --model haiku`
+      ? `${head}${common}${noReuse ? ' --no-reuse' : ''} --cmd-b64 ${cmdB64}${expectCmd ? ` --expect-cmd ${expectCmd}` : ''} --model haiku`
       : `${head}${common} --model haiku${noReuse ? ' --no-reuse' : ''}${expectCmd ? ` --expect-cmd ${expectCmd}` : ''} --cmd ${q(cmd)}`,
     verify: `${head}--verify ${common} --attest ${q(worktreeDirectory + '/.pipeline/probe-attest.jsonl')}`,
   }
@@ -3299,10 +3304,11 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     throw new Error(`probe ${name}/${label}: ${reason}`)
   }
   if (!config.probeRunPath && !pluginRoot) return fail('probe-run-not-found')
-  const want = sha256Hex(command)
+  const sent = b64 || gateCommand ? padForBase64(command) : command
+  const want = sha256Hex(sent)
   // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
   // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
-  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: command, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(command) : undefined })
+  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
   const prompt =
     `Run EXACTLY these two commands once each, in this order, from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character:\n\n` +
     `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +

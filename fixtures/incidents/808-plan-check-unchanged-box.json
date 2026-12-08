@@ -23,12 +23,12 @@
       "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
     },
     "probe-808-pr-write-run-state-plan-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2599b936e5d49294f62564d89e089ebafd438550dcc1a729ca3542e6668f7ba9 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2599b936e5d49294f62564d89e089ebafd438550dcc1a729ca3542e6668f7ba9 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8954929fd386e7152b827a668ecf1a6a7bbf25a236b2b8885b0ca9e9637b03c1 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8954929fd386e7152b827a668ecf1a6a7bbf25a236b2b8885b0ca9e9637b03c1 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-808-pr-write-run-state-plan-ready-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=35433ab9eb7309cdd01e69ea36d6c07295d76654d6dab65c9fa2bec961e95317 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=35433ab9eb7309cdd01e69ea36d6c07295d76654d6dab65c9fa2bec961e95317 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=b5144ea733bb7edaa8ced36ce9db4bd5c64e1334ad2f9c759be82777274a2453 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=b5144ea733bb7edaa8ced36ce9db4bd5c64e1334ad2f9c759be82777274a2453 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "diagnose-issue-808": {
       "confirmed": true,
@@ -77,12 +77,12 @@
       "issues": []
     },
     "probe-808-lines-frozen-list-r0": {
-      "line": "PROBE name=lines exit=0 sha=7df5d9ae04e7c9ae6f85127c9340eaede8f9061a4b90ba68a73afca41ac66e62 cmd=6acb0eef9410b983cd1bcd3ff212be97aa2ab8a869d19d5f922894e37ff19ada json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout\\\",\\\"humanGate\\\":true}]}\"]}",
-      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=7df5d9ae04e7c9ae6f85127c9340eaede8f9061a4b90ba68a73afca41ac66e62 cmd=6acb0eef9410b983cd1bcd3ff212be97aa2ab8a869d19d5f922894e37ff19ada json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout\\\",\\\"humanGate\\\":true}]}\"]}"
+      "line": "PROBE name=lines exit=0 sha=7df5d9ae04e7c9ae6f85127c9340eaede8f9061a4b90ba68a73afca41ac66e62 cmd=de2df01786d737fb6f19afb2db50c6d9f11f3fbe9a49cdfe7ee914c5efbd9051 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout\\\",\\\"humanGate\\\":true}]}\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=7df5d9ae04e7c9ae6f85127c9340eaede8f9061a4b90ba68a73afca41ac66e62 cmd=de2df01786d737fb6f19afb2db50c6d9f11f3fbe9a49cdfe7ee914c5efbd9051 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout\\\",\\\"humanGate\\\":true}]}\"]}"
     },
     "probe-808-pr-write-frozen-list-v2-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=1cff7b89d38d6c64cc56a416d3e39f51cb91f4f52386dd8b556f9ea639b79909 cmd=8d1cbfb3b0b82cfd1558e1b6f5ec6c690132a69493c08c375fe7266abd32e120 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=1cff7b89d38d6c64cc56a416d3e39f51cb91f4f52386dd8b556f9ea639b79909 cmd=8d1cbfb3b0b82cfd1558e1b6f5ec6c690132a69493c08c375fe7266abd32e120 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}"
+      "line": "PROBE name=pr-write exit=0 sha=1cff7b89d38d6c64cc56a416d3e39f51cb91f4f52386dd8b556f9ea639b79909 cmd=730890aadb6530ea127a97c65f2ebe7605495be0e5e8123d9e400cdf7118078e json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=1cff7b89d38d6c64cc56a416d3e39f51cb91f4f52386dd8b556f9ea639b79909 cmd=730890aadb6530ea127a97c65f2ebe7605495be0e5e8123d9e400cdf7118078e json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}"
     },
     "probe-808-lines-plan-artifact-r0": {
       "line": "PROBE name=lines exit=0 sha=add3008aadbfddd619c0d412db4a89c8c3b88e19960a69badc1c92e808e4f6fe cmd=72cc69391bac7e800261c658b2846f4d7f9c61abb6f6f1932a0fb7a9b39923cf json={\"lines\":[\"c67dcd72827913e0cf0d1c439db50dd375e8e94fae14fbb2b9af7872962bd61d\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}",
