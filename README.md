@@ -14,6 +14,7 @@
 [![Maturity](https://img.shields.io/badge/maturity-beta-orange)](#status)
 [![Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FZigzag968%2Fclaude-code-lgtmgate%2Fbadges%2Ftests.json)](#engineering-highlights)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Zigzag968/claude-code-lgtmgate/badge)](https://scorecard.dev/viewer/?uri=github.com/Zigzag968/claude-code-lgtmgate)
+[![HOL trust score](https://img.shields.io/endpoint?url=https%3A%2F%2Fhol.org%2Fapi%2Fregistry%2Fbadges%2Fplugin%3Fslug%3Dzigzag968%252Flgtmgate%26metric%3Dtrust%26style%3Dflat)](https://hol.org/registry/plugins/zigzag968%2Flgtmgate)
 
 **You hand a GitHub issue to agents and get back a pull request ready to merge, with its acceptance checklist proven.**
 
@@ -274,7 +275,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 | `stack` | target stack string handed to the plan auditor; empty → inferred from the worktree |
 | `preflight.envNote` | free-form operator note injected verbatim ahead of every preflight check, notably the HARD test-command check (see the trust warning below) |
 | `preflight.envSymlink` | `required` (default, current behavior) / `forbidden` (envless-by-contract projects: preflight asserts `.env` is ABSENT) / `ignore` (check omitted; the template written by init ships `ignore`, and init sets `required` when a `.env`/`.env.example` exists); enum-validated, the value is never interpolated into agent text |
-| `provision.extraLinks` | `[{ "src": "<path>", "dst": "<path>" }]`: links from the main checkout into the worktree. `src` and `dst` are relative paths made of `[A-Za-z0-9._/-]` only, with no leading `-` or `/` and no empty, `.` or `..` segment; an entry that breaks this throws `Invalid provision.extraLinks entry` before anything runs |
+| `provision.extraLinks` | `[{ "src": "<path>", "dst": "<path>" }]`: links from the main checkout into the worktree. `src` and `dst` are relative paths made of `[A-Za-z0-9._/-]` only, with no leading `-` or `/` and no empty, `.` or `..` segment; an entry that breaks this throws `Invalid provision.extraLinks entry` before anything runs. A created link that no ignore rule matches (a directory-only `name/` rule does not match a link) gets `/<dst>` in the clone's `info/exclude`, shared by the main checkout and every worktree, so `lead-merge` and the cleanup see a clean tree |
 | `provision.extraLinks[].optional` | marks a configured link as soft: it reaches the script after a `--soft` marker; absent at provision time it is skipped with a warning (`WARN optional src missing:`) instead of a hard `provision-failed` escalate, present it is linked; a config with only optional links and no script skips loudly. A run with a plugin root uses the plugin's own script, so there is nothing to refresh; a worktree copy of `scripts/provision-worktree.sh` is read only on a run without one (an older copy fails with a usage error when an optional link is configured) |
 
 A dependency install blocked by sandbox TLS is reported as a blocker, never bypassed. The two

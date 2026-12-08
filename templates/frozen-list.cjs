@@ -9,10 +9,12 @@
 // the full comment objects with it: scripts/lib/list-check.cjs). The engine owns the shape check (latestFrozenList).
 //
 // #798: the publication, so no list body travels on a command line (op `frozen-list` of scripts/runtime/pr-write.sh):
-//   node frozen-list.cjs render <issue> <version> <out> <branch> [repo]
+//   node frozen-list.cjs render <issue> <version> <out> <branch> [repo] [fixtureDir]
 //        writes to <out> the comment body of that version, rendered by the engine's own marked regions from
 //        .pipeline/plans/issue-<issue>-items.json ({acceptanceItems, listChangeReasons}) and -sam.md of the current directory,
 //        compared with the highest published version below <version>. Prints nothing; any failure exits non-zero.
+//        A non-empty [fixtureDir] (#809) appends the engine's fixture box (the engine decides the scope, the digest check guards);
+//        an empty [repo] is the current directory's repository.
 //   node frozen-list.cjs digest <file>        sha256 of the text, every CR removed and the end trimmed
 //   node frozen-list.cjs verify <issue> <version> <digest> [repo]
 //        `ok` | `mismatch` | `error`: the published comment of that version against <digest> (same digest rule).
@@ -97,18 +99,19 @@ function loadEngine() {
     if (from < 0 || to < from) throw new Error(`region ${name}`)
     return source.slice(from, to)
   }
-  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, diffFrozenList, renderFrozenList, latestFrozenList }`)()
+  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, diffFrozenList, renderFrozenList, latestFrozenList }`)()
 }
 
 // The comment body of one version, from the files Sam wrote and the latest version published below it.
-function renderVersion(issue, version, branch, repository) {
+function renderVersion(issue, version, branch, repository, fixtureDirectory) {
   const engine = loadEngine()
   const base = path.join('.pipeline', 'plans', `issue-${issue}`)
   const data = JSON.parse(fs.readFileSync(`${base}-items.json`, 'utf8'))
   const plan = fs.readFileSync(`${base}-sam.md`, 'utf8')
   const entries = data.acceptanceItems
   if (!Array.isArray(entries) || entries.length === 0) throw new Error('items')
-  const items = engine.bindCommands(engine.withContract(engine.numberItems(entries), entries), entries, plan)
+  const own = engine.bindCommands(engine.withContract(engine.numberItems(entries), entries), entries, plan)
+  const items = fixtureDirectory ? engine.withR2Item(own, engine.fixtureItemText(fixtureDirectory, issue)) : own
   const below = fetchBodies(issue, repository).filter((comment) => {
     const published = versionOf(comment.body, issue)
     return published !== null && published < Number(version)
@@ -146,9 +149,9 @@ function main([command, ...parameters]) {
   const version = String(parameters[1] ?? '')
   if (!isDigits(version)) throw new Error('version')
   if (command === 'render') {
-    const [, , out, branch, repository] = parameters
+    const [, , out, branch, repository, fixtureDirectory] = parameters
     if (!out || !branch) throw new Error('usage')
-    const body = renderVersion(issue, version, branch, repository)
+    const body = renderVersion(issue, version, branch, repository, fixtureDirectory)
     fs.mkdirSync(path.dirname(out), { recursive: true })
     fs.writeFileSync(out, body)
     return

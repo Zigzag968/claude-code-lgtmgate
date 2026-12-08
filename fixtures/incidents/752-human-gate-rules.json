@@ -113,6 +113,7 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
+      "plan-proof-commands-absent:2",
       "probe:pr-write:haiku"
     ],
     "promptIncludes": [
