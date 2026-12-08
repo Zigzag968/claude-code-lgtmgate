@@ -102,8 +102,10 @@ class FakeRunner:
     WRITE_VERBS = (("issue", "edit"), ("label", "create"), ("label", "edit"))
 
     def __init__(self, issues=None, prs=None, labels=None, create_url="https://github.com/o/r/issues/1\n", fail=None,
-                 fail_write_at=None, before_write=None, fail_dep_at=None):
+                 fail_write_at=None, before_write=None, fail_dep_at=None, statuses=None, rest_issues=None):
         self.calls = []
+        self.statuses = statuses  # `planning-statuses` answer; None = the repository has none (HTTP 404)
+        self.rest_issues = [] if rest_issues is None else rest_issues  # one page of the REST open-issue list
         self.fail_dep_at = fail_dep_at  # 1-based number of the dependency write (POST/DELETE) that fails
         self.fail_write_at = fail_write_at  # 1-based number of the write call that fails
         self.before_write = before_write  # called with argv before each write is applied
@@ -144,6 +146,12 @@ class FakeRunner:
             if self.fail_dep_at is not None and len(self.dep_writes()) == self.fail_dep_at:
                 raise subprocess.CalledProcessError(1, argv)
             return ""
+        if argv[2].endswith("/planning-statuses"):
+            if self.statuses is None:
+                raise subprocess.CalledProcessError(1, argv, stderr="gh: Not Found (HTTP 404)")
+            return json.dumps(self.statuses)
+        if "/issues?" in argv[2]:
+            return json.dumps([self.rest_issues])
         number = int(argv[2].rsplit("/", 1)[1])
         return "%d\n" % (1000 + number)
 
