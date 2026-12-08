@@ -229,7 +229,7 @@ Read by the merge script from `.claude/pipeline.config.json` on the default bran
 
 ## Proof replay refusals
 
-Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <remedy>`. Exit 3 is an environment refusal, exit 1 a red proof or a body box the list does not hold. Boxes are ticked only just before the merge, so a refusal ticks nothing and merges nothing, and a `GREEN` replay comment states the replay result, not a merge. The command to rerun is always `scripts/lead-merge.sh <N>`; a refusal after the push is also posted as the replay comment (except `replay-write`).
+Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <remedy>`. Exit 3 is an environment refusal, exit 1 a red proof or a body box the list does not hold. Boxes are ticked only just before the merge, so a refusal ticks nothing and merges nothing, and a `GREEN` replay comment states the replay result, not a merge. The command to rerun is always `scripts/lead-merge.sh <N>`; a refusal after the push is also posted as the replay comment (except `replay-write`). A merge on a replay record (below) runs no replay and posts no comment, a refusal after it included.
 
 | name | raised at | what the user sees | remedy |
 |---|---|---|---|
@@ -246,6 +246,23 @@ Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <rem
 | `replay-fixture` | `lm_replay_fixture` of `scripts/lib/proof-replay.sh` | Exit 1: the engine's fixture box has no fixture of the issue that is red on the base and green on the branch, and no exception line names it | Add the fixture, or declare an `exception:` line naming `<fixtureDir>/<issue>-`, then run `scripts/lead-merge.sh <N>` again. |
 | `replay-body` | `lm_replay_stray` and `lm_replay_final_gate` of `scripts/lib/proof-replay.sh` | Exit 1: `body box ac:N is not in the frozen list vX`: an id box of the acceptance block of the PR body has no line with the same id, tag and text in the list (checked before any push and at every rewrite of the block); or `the body still holds an open box`: the merge gate, run on the ticked body before it is written, finds an open box other than the waived fixture box (nothing is ticked) | Publish the list again through a new plan, or put the block back to the lines of the list; a person ticks an open human gate. Then run `scripts/lead-merge.sh <N>` again. |
 | `base-moved` | `lm_replay_base_moved` of `scripts/lib/proof-replay.sh` | Exit 1: the base moved after it was merged into the head | Nothing to fix: run `scripts/lead-merge.sh <N>` again, it merges the new base and replays. |
+
+## Replay record
+
+The first line of a replay comment is a record (`docs/proof-replay.md`, Replay record). When it is valid, `scripts/lead-merge.sh` merges on it and replays nothing; otherwise it prints `lead-merge: replay record ignored (<name>): <cause>` or `lead-merge: replay record not used (<name>): <cause>; the proofs are replayed` and replays. None of these lines refuses a merge. Only the latest unedited record of the merging account is judged.
+
+| name | raised at | what the user sees | remedy |
+|---|---|---|---|
+| `record-edited` | `recordCommandLine` of `scripts/lib/proof-replay.cjs` | `ignored`: the comment was edited after it was posted (`updated_at` differs from `created_at`) | Nothing to do: the merge replays, or uses another record. Never edit a replay comment. |
+| `record-account` | `recordCommandLine` of `scripts/lib/proof-replay.cjs` | `ignored`: the comment was not posted by the account `gh api user` names | Merge with the account that posted the record, or let the merge replay. |
+| `record-unread` | `recordCommandLine` of `scripts/lib/proof-replay.cjs` | `not used`: the login of the merging account cannot be read | Check `gh auth status` if it persists; the merge replays. |
+| `record-red` | `recordRefusal` of `scripts/lib/proof-replay.cjs` | `not used`: the latest record reads `red` or `proof-wrong` | Fix what that replay refused; the merge replays now. |
+| `record-base` | `recordRefusal` of `scripts/lib/proof-replay.cjs` | `not used`: the base moved since the record was made | Nothing to do: the merge replays on the new base. |
+| `record-list` | `recordRefusal` of `scripts/lib/proof-replay.cjs` | `not used`: the record was made on another version of the frozen list | Nothing to do: the merge replays the current list. |
+| `record-keys` | `recordRefusal` of `scripts/lib/proof-replay.cjs` | `not used`: `replayPrepare`, `replayEnv`, `replayTimeout` or `testPaths` changed since the record was made | Nothing to do: the merge replays with the current keys. |
+| `record-tree` | `recordRefusal` of `scripts/lib/proof-replay.cjs` | `not used`: the head merged with its base, version bump left out, does not hold the tree the record proved | Nothing to do: the merge replays the tree it merges. |
+| `record-sandbox` | `recordRefusal` of `scripts/lib/proof-replay.cjs` | `not used`: a record made in a sandbox, with a box that expects a failure (non-zero expected exit, or the word `!` in its command) | Nothing to do: the merge replays outside the sandbox. |
+| `record-fixture` | `recordRefusal` of `scripts/lib/proof-replay.cjs` | `not used`: the list has the engine's fixture box, the record did not prove it and no current `exception:` line names the fixture | Nothing to do: the merge runs the fixture replay. |
 
 ## Template drift lines
 

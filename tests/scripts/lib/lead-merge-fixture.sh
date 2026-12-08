@@ -20,7 +20,8 @@ case "$1 $2" in
           echo $((stale - 1)) > "$FAKE_LOG.stale"
           echo '{"headRefOid":"0000000","statusCheckRollup":[]}'
         else
-          echo "{\"headRefOid\":\"$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")\",\"statusCheckRollup\":[{\"name\":\"ci\"}]}"
+          roll="${FAKE_ROLLUP:-}"; [ -n "$roll" ] || roll='[{"name":"ci"}]' # FAKE_ROLLUP: the statusCheckRollup of the head (#821)
+          echo "{\"headRefOid\":\"$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")\",\"statusCheckRollup\":$roll}"
         fi ;;
       *headRefName*) echo "$FAKE_BRANCH" ;;
       *) cat "$FAKE_BODY" ;;
@@ -47,6 +48,10 @@ case "$1 $2" in
       *--required*none404|*--required*none403) # a base without required checks never reports one (#156)
         echo "no required checks reported on the 'feat/x' branch"; exit 1 ;;
     esac
+    case "$*" in # FAKE_REQUIRED_ROW: the rows the required-checks registration poll prints (#821), `\t` and `\n` escapes
+      *--watch*) ;;
+      *--required*) [ -z "${FAKE_REQUIRED_ROW:-}" ] || { printf '%b\n' "$FAKE_REQUIRED_ROW"; exit 0; } ;;
+    esac
     noreq="$(cat "$FAKE_LOG.noreq" 2>/dev/null || echo "${FAKE_NOREQ:-0}")"
     if [ "$noreq" -gt 0 ]; then
       echo $((noreq - 1)) > "$FAKE_LOG.noreq"
@@ -54,9 +59,13 @@ case "$1 $2" in
     fi
     [ "${FAKE_CHECKS_RC:-0}" -eq 0 ] || exit "$FAKE_CHECKS_RC" ;;
   "pr merge") [ -z "${FAKE_DIRTY_FILE:-}" ] || : > "$FAKE_DIRTY_FILE"; [ "${FAKE_MERGE_RC:-0}" -eq 0 ] || exit "$FAKE_MERGE_RC" ;; # FAKE_DIRTY_FILE: a file left untracked by the merge (#168)
-  "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit
+  "api user") # the account of the replay record (#821): `gh api user --jq .login`; FAKE_LOGIN=unreadable errors
+    [ "${FAKE_LOGIN:-lead}" != unreadable ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    echo "${FAKE_LOGIN:-lead}" ;;
+  "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit | replayonly | rulesetreplay
     case "${FAKE_PROTECTION:-classic}" in
       classic) echo '{"strict":true,"contexts":["ci"],"checks":[{"context":"ci","app_id":null}]}' ;;
+      replayonly) echo '{"strict":true,"contexts":["lgtmgate/proof-replay"],"checks":[{"context":"lgtmgate/proof-replay","app_id":null}]}' ;;
       none403) echo '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}'
                echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
       error) echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1 ;;
@@ -67,6 +76,7 @@ case "$1 $2" in
     case "${FAKE_PROTECTION:-classic}" in
       ruleset) echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"ci"}]},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;;
       none403) echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
+      rulesetreplay) echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lgtmgate/proof-replay"}]}}]' ;;
       *) echo '[]' ;;
     esac ;;
   "api repos/"*"/pulls?state=all"*) echo "${FAKE_PR_STATE:-MERGED}" ;; # post-merge cleanup lookup (#168): the PR state word of the branch

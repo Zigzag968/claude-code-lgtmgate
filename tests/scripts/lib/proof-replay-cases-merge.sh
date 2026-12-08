@@ -34,7 +34,7 @@ case_comment() {
   check_that "comment: posted before the merge" test "$(grep -n 'POST repos/o/r/issues/7/comments' "$D/log" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'gh pr merge' "$D/log" | cut -d: -f1)"
   rsetup comment-red; rlist 'change|0|bash t.sh' 'non-regression|3|test -f f.txt'; rbody; rrun
   expect_refusal "comment: a red box refuses" replay-red 1
-  check_that "comment: posted on a refusal citing the pushed SHA" said "<!-- pipeline-proof-replay pr=7 sha=$(head_of "$D") -->"
+  check_that "comment: posted on a refusal citing the pushed SHA" said "<!-- pipeline-proof-replay pr=7 sha=$(head_of "$D") "
   check_that "comment: the verdict line names the refusal" said 'REFUSED replay-red'
 }
 
