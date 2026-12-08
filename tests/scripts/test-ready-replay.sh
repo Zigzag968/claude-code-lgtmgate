@@ -23,7 +23,7 @@ export ROOT
 # shellcheck source=lib/ready-replay-session-cases.sh
 . "$ROOT/tests/scripts/lib/ready-replay-session-cases.sh"
 
-ALL="green write-failure all-reds prechecks status sandbox"
+ALL="green write-failure all-reds prechecks status slices sandbox"
 SELECTED="${1:-$ALL}"
 for name in $SELECTED; do
   case " $ALL " in

@@ -1,6 +1,92 @@
 #!/usr/bin/env bash
-# The cases of tests/scripts/test-ready-replay.sh about the calling session (sourced, never executed; #830): a harness sandbox. On the
-# helpers of ready-replay-cases.sh. RUN_ENV is word-split by run(): its values hold no space.
+# The cases of tests/scripts/test-ready-replay.sh about the calling session (sourced, never executed; #830): a call that must end
+# before the replay does (--slice), and a harness
+# sandbox. On the helpers of ready-replay-cases.sh. RUN_ENV is word-split by run(): its values hold no space.
+
+# ---- slices ----------------------------------------------------------------------------------
+SLICE=15
+
+# sl_setup <name> [further list specs]: a linked pull request whose slice folder lands in $D/t
+sl_setup() {
+  qsetup "sl-$1" "${@:2}"
+  mkdir -p "$D/t"
+  SL_FOLDER="$D/t/ready-replay-slice.o.r.7"
+}
+srun() { RUN_FLAGS="--slice $SLICE" RUN_ENV="TMPDIR=$D/t" SCRIPT="$READY" run "$D" "$D/pr.md"; rc=$?; }
+lines_of() { wc -l < "$1" | tr -d ' '; }
+no_slice_folder() { [ ! -e "$SL_FOLDER" ]; }
+expect_paused() { # <label>: exit 4, nothing posted, ticked or set, still in draft
+  if [ "$rc" -eq 4 ] && has 'ready-replay: PAUSED replay-resume:' && has "run scripts/ready-replay.sh 7 --slice $SLICE again" \
+    && has 'see docs/consumer-reference.md (replay-resume)'; then ok "$1"; else bad "$1 (rc=$rc): $(tail -n 6 "$D/out")"; fi
+  check_that "$1: nothing written, still in draft" nothing_written
+  check_that "$1: the folder is kept" test -d "$SL_FOLDER"
+}
+# a box that outlasts the first slice, then proves it was run again on a clean tree
+sl_slow_box() { printf "non-regression|0|if [ -e '%s/slow' ]; then test ! -e partial; else touch '%s/slow' partial; sleep 60; fi" "$D" "$D"; }
+sl_resume_setup() { # <name>: replayPrepare and the `bash t.sh` box count their runs, a second box is slow once
+  sl_setup "$1"
+  rcfg "{\"replayPrepare\": \"echo ran >> '$D/prepared'\"}"
+  rlist 'change|0|bash t.sh' "$(sl_slow_box)"; rbody
+}
+
+slices_resume() {
+  local first
+  sl_resume_setup resume
+  first="$(base_tip)"; srun
+  expect_paused "slices: a replay longer than the slice pauses"
+  rmain base.txt moved; srun
+  expect_ready "slices: the next call resumes and ends ready"
+  check_that "slices: replayPrepare ran once" test "$(lines_of "$D/prepared")" = 1
+  check_that "slices: the finished box did not run again on the final tree" test "$(lines_of "$D/ran")" = 1
+  check_that "slices: the record names the base the replay started with" field_is "$D/log.comment" "base=$first"
+  check_that "slices: no folder left after a conclusion" no_slice_folder
+
+  sl_resume_setup new-head
+  srun
+  expect_paused "slices: control before a new head"
+  rbranch more.txt x; srun
+  expect_ready "slices: a head pushed between two calls ends ready"
+  check_that "slices: a new head restarts from zero" test "$(lines_of "$D/prepared")" = 2
+}
+
+slices_whole_slice() {
+  sl_setup whole 'non-regression|0|sleep 60'
+  srun
+  expect_paused "slices: a step cut after others pauses"
+  srun
+  expect_ready_refusal "slices: a step that fills a whole slice" \
+    'ready-replay: REFUSED replay-slice: box ac:2 on the final tree started at the beginning of the slice and did not finish before its end' 3
+  check_that "slices: replay-slice: no folder left" no_slice_folder
+  check_that "slices: replay-slice: nothing written" nothing_written
+}
+
+slices_lock() {
+  local gone
+  sl_setup lock-live
+  mkdir -p "$SL_FOLDER"; echo "$$" > "$SL_FOLDER/lock.1"; srun
+  expect_refused_before "slices: a live lock" "ready-replay: REFUSED replay-lock: process $$ is replaying in $SL_FOLDER" 3
+  check_that "slices: a live lock: the folder is kept" test -e "$SL_FOLDER/lock.1"
+  sl_setup lock-dead
+  mkdir -p "$SL_FOLDER"; sleep 0 & gone=$!; wait "$gone"; echo "$gone" > "$SL_FOLDER/lock.1"; srun
+  expect_ready "slices: the lock of an exited process is ignored"
+}
+
+case_ready_slices() {
+  slices_resume
+  slices_whole_slice
+  slices_lock
+
+  sl_setup unsliced
+  RUN_ENV="TMPDIR=$D/t" qrun
+  expect_ready "slices: without --slice the replay runs to the end"
+  check_that "slices: unsliced: no slice folder" no_slice_folder
+  rm "$D/ran"
+  RUN_FLAGS="--slice 600" qrun
+  expect_refused_before "slices: --slice above 540 is a usage error" 'usage: scripts/ready-replay.sh' 1
+
+  awk '/^## /{ mine = ($0 == "## Ready replay") } mine' "$ROOT/docs/consumer-reference.md" > "$BASE/ready-section.md"
+  check_that "slices: each name of a sliced run has one entry under Ready replay" rows_of "$BASE/ready-section.md" replay-slice replay-resume replay-lock
+}
 
 # ---- sandbox ---------------------------------------------------------------------------------
 SB_PASSWORD='fake-proxy-password-830'

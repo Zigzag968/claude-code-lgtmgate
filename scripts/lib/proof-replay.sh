@@ -50,6 +50,8 @@ lm_replay_remedy() {
     ready-audit) echo "fix the audit findings in the branch, never raise the baseline" ;;
     ready-head-moved) echo "get the new head reviewed" ;;
     replay-body) echo "or put the acceptance block back to the lines of the list" ;;
+    replay-slice) echo "make the step shorter than the slice, or run without --slice from a call with no 10 minute cap" ;;
+    replay-lock) echo "wait for the other replay to end, or remove the folder it names when no replay runs" ;;
   esac
 }
 

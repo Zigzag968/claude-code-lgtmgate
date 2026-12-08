@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo]
+# The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>]
 # Replays the frozen list of a linked pull request before it is ready for review, in one call. Inside a harness sandbox it stays in it
 # and redacts the injected values from its output (#830). Run from a
 # checkout of the repository; that checkout is not written, nothing is pushed or merged. docs/proof-replay.md, Ready replay.
@@ -12,10 +12,12 @@
 #   6. red: print every refusal, post one red record.
 #   7. green: the head must not have moved; post the record, tick, set the commit status `lgtmgate/proof-replay`, and, unless a human
 #      gate was open at step 3, take the pull request out of draft.
+# With --slice (1 to 540, #830) the call ends by that many seconds after its start: exit 4, and the same call again goes on.
 # When a human gate is open at the start, neither the verdict nor the gates are checked and the pull request stays in draft.
-# Exit codes: 0 green; 1 refusal (a proof or a pre-check); 3 the environment or a failed write.
+# Exit codes: 0 green; 1 refusal (a proof or a pre-check); 3 the environment or a failed write; 4 the slice ended, run again.
 set -euo pipefail
 
+RR_STARTED="$(date +%s)" # the deadline of a slice counts the pre-checks too
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/acceptance-check.sh
 . "$SCRIPT_DIR/lib/acceptance-check.sh"
@@ -64,16 +66,24 @@ rr_clean() {
 }
 trap rr_clean EXIT
 
+RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>]"
+rr_slice() { # <seconds>
+  case "$1" in ''|*[!0-9]*|????*) die "$RR_USAGE" ;; esac
+  RR_SLICE=$((10#$1))
+  [ "$RR_SLICE" -ge 1 ] && [ "$RR_SLICE" -le 540 ] || die "$RR_USAGE"
+}
+
 rr_arguments() {
-  PR=""; REPO=""
+  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
+      --slice) [ $# -ge 2 ] || die "$1 needs a value"; rr_slice "$2"; shift 2 ;;
       -*) die "unknown option: $1" ;;
       *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
     esac
   done
-  case "$PR" in ''|*[!0-9]*) die "usage: scripts/ready-replay.sh <pr-number> [-R owner/repo]" ;; esac
+  case "$PR" in ''|*[!0-9]*) die "$RR_USAGE" ;; esac
 }
 
 # Repo resolution, as the merge script: -R flag, else .claude/pipeline.config.json "repo", else gh repo view.
@@ -156,9 +166,19 @@ rr_prechecks() {
   lm_replay_preflight
 }
 
+# A resumed slice keeps the base it started with, as an unsliced run does, even when the base moved between two calls (#830).
+rr_pin_base() {
+  local pinned
+  pinned="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" pinned "$RR_WORK" "$pr_head")" || env_die "cannot read the slice folder $RR_WORK"
+  [ -n "$pinned" ] && git merge-base --is-ancestor "$pinned" "origin/$LM_BASE" 2>/dev/null || return 0
+  LM_BASE_SHA="$pinned"
+  git update-ref "refs/remotes/origin/$LM_BASE" "$pinned" || env_die "cannot set origin/$LM_BASE to $pinned"
+}
+
 # The base merged into the head (LM_BASE_SHA, merged_sha), the tree a record names, the fixture box.
 rr_merge_and_fixture() {
   LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || env_die "cannot resolve origin/$LM_BASE"
+  [ -z "$RR_SLICE" ] || rr_pin_base
   lm_merge_base_in "$LM_BASE" >/dev/null \
     || lm_replay_refuse mergeable-conflicting "merging $LM_BASE at $LM_BASE_SHA into the head conflicts ($(printf '%s' "${LM_CONFLICTS:-unknown}" | tr '\n' ' '))" 1
   merged_sha="$(git rev-parse HEAD)"
@@ -192,11 +212,13 @@ rr_run() {
   local out rc=0
   set -- run "$lm_tmp/list.json" "$lm_tmp/settings.json" "$LM_BASE" "$LM_BASE_SHA" "$merged_sha" "$lm_tmp/results.json" --source "$PWD" --all-reds
   if lm_audit_applies; then set -- "$@" --before "$LM_AUDIT_COMMAND"; fi
+  if [ -n "$RR_SLICE" ]; then set -- "$@" --resume "$RR_WORK" --deadline "$((RR_STARTED + RR_SLICE))"; fi
   out="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" "$@")" || rc=$?
   case "$rc" in
     0) ;;
     1) rr_red "$out" ;;
     3) lm_replay_say "${out%%	*}" "${out#*	}"; exit 3 ;;
+    4) echo "ready-replay: PAUSED replay-resume: ${out#*	}; run scripts/ready-replay.sh $PR --slice $RR_SLICE again; see docs/consumer-reference.md (replay-resume)" >&2; exit 4 ;;
     *) env_die "the proof replay did not finish (exit $rc); nothing ticked" ;;
   esac
 }
@@ -232,6 +254,7 @@ rr_green() {
 
 rr_main() {
   rr_repository
+  [ -z "$RR_SLICE" ] || RR_WORK="${TMPDIR:-/tmp}/ready-replay-slice.$(printf '%s' "$REPO" | tr '/' '.').$PR"
   rr_read_pull_request
   rr_clone
   rr_prechecks
