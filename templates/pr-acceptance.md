@@ -35,7 +35,7 @@ Morgan runs / inspects each item, then :
   the proof.
 - Cites that proof (command + output, or the artifact) in his review comment.
 - Only renders **LGTM once every box is checked** (with ids: once every box is proven in `boxes`;
-  only the merge script ticks command boxes of a linked pull request). A single remaining `- [ ]` (with ids: a box not proven), or a box that
+  only the ready replay and the merge script tick command boxes of a linked pull request). A single remaining `- [ ]` (with ids: a box not proven), or a box that
   contradicts the diff, is **REQUIRED_CHANGES** — never LGTM.
 - An absent or empty acceptance block (no `acceptance:start`/`acceptance:end` marker pair, or no
   `- [ ]`/`- [x]` line between them) is **REQUIRED_CHANGES**, never LGTM; Morgan's `items` carries the
@@ -117,7 +117,8 @@ at the second occurrence of such an edit.
 - **Proof replay (P-15).** For a linked pull request the script replays the commands of the frozen list in a
   fresh clone of the pushed SHA, rewrites the acceptance block from the list, ticks the command boxes it proved and
   posts the codes as a comment; any refusal ticks nothing and merges nothing (`docs/consumer-reference.md`, Proof
-  replay refusals). Only the merge script ticks command boxes; a human gate stays a person's.
+  replay refusals). Only a green replay ticks command boxes (the ready replay after the LGTM, then the merge script);
+  a human gate stays a person's.
 - **Verdict, not ticks (P-10).** Every merge needs the latest sha-bearing review marker to read LGTM
   on the head, read by script from the first non-blank line after the marker and any
   leading attribution lines (a line starting `Agent note` or `Lead note`, Markdown decoration aside):

@@ -99,6 +99,7 @@ case_ready_resume_sandbox() {
 # a sliced call in a sandbox that also leaves its result line
 sandbox_call() {
   RUN_ENV="SANDBOX_RUNTIME=1 TMPDIR=$D/t" RUN_FLAGS="--slice $SLICE --dir $D/work --token tok.1" SCRIPT="$READY" run "$D" "$D/pr.md"; rc=$?
+  return "$rc" # rc is also the exit code the expect_* helpers read
 }
 
 case_ready_resume_prepare() {
