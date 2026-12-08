@@ -704,6 +704,35 @@ await testCase('T174b partial/non-absorbed issue is excluded from the Closes # l
   return error ? error : { ok: true }
 })
 
+// T656a (#656) — the parent of the dispatched issue (`epic`) is named `Refs`, even when Sam declares it absorbed.
+await testCase('T656a parent of the issue is referenced, never closed, even when declared absorbed', async () => {
+  const r = await run({
+    issue: 651,
+    epic: 652,
+    mode: 'auto',
+    simulate: { sam: 'GO', samAbsorbedIssues: ['652', '91'], morgan: [{ verdict: 'LGTM' }] },
+  })
+  const p = r.nickPromptPreview
+  const error1 = includes('nickPromptPreview', p, '`Closes #651, Closes #91, Refs #652`')
+  const error2 = p.includes('Closes #652')
+    ? { ok: false, msg: `expected nickPromptPreview NOT to include "Closes #652" (parent), got ${JSON.stringify(p)}` }
+    : null
+  const error = error1 || error2
+  return error ? error : { ok: true }
+})
+
+// T656b (#656) — the sub-issues gate on the issue itself and the parent reference compose.
+await testCase('T656b blocked own issue keeps "(see #N)" and still references the parent', async () => {
+  const r = await run({
+    issue: 651,
+    epic: 652,
+    mode: 'auto',
+    simulate: { sam: 'GO', openSubIssues: ['9'], morgan: [{ verdict: 'LGTM' }] },
+  })
+  const error = includes('nickPromptPreview', r.nickPromptPreview, '`(see #651), Refs #652`')
+  return error ? error : { ok: true }
+})
+
 // T183c (#183, validation) — an unrecognized resumeReason value throws under dryRun, same idiom
 // as T70d (zero agent spawns).
 await testCase('T183c resumeReason invalid value → throws under dryRun (zero agent spawns)', async () => {
