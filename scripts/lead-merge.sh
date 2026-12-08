@@ -58,7 +58,8 @@
 #   5b. proof replay (#756, linked PR only; docs/proof-replay.md): the acceptance block rewritten from the frozen list with every
 #      command box unticked, each command run in a fresh clone of the pushed SHA (`change` boxes also on the old version), the
 #      fixture box replayed red/green, one comment posted. Environment refusal: exit 3; red proof: exit 1; nothing ticked on a
-#      refusal.
+#      refusal. A valid green replay record on the same base, list, keys and tree stands for the run (#821): no command, no comment.
+#      The commit status `lgtmgate/proof-replay` is not a CI check in any reading of step 6.
 #   6. wait until the PR reports the pushed sha with at least one check (bounded poll, cli/cli#7401), then ask whether
 #      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
 #      refuses). Required (mode: required-checks): bounded wait for them to register, then
@@ -317,6 +318,9 @@ elif op == "next":
 PYSEMVER
 }
 
+# the tree a replay record must name (#821): the base merged in, the version bump left out
+LM_PREBUMP_TREE="$(review_prebump_tree)" || die "cannot read the tree of the merged head; nothing pushed"
+
 # --- 4. bump from the merged tree (idempotent; plugin repo only, #145) ----------
 # merged_ver / plugin_name: the version this merge lands and its plugin, for the update hint at the end (#233); empty in a consumer repo (no manifest).
 merged_ver=""; plugin_name=""
@@ -370,19 +374,22 @@ else
 fi
 
 # --- 5b. proof replay (#756; linked PR only) -----------------------------------
-[ -z "$LM_ISSUE" ] || lm_replay "$pushed_sha" "$LM_BASE_SHA"
+[ -z "$LM_ISSUE" ] || lm_replay "$pushed_sha" "$LM_BASE_SHA" "$LM_PREBUMP_TREE"
 
 # --- 6. CI on the pushed sha ---------------------------------------------------
 # cli/cli#7401: right after a push `gh pr checks` can exit 1 ("no checks reported") or show the
 # previous sha. Poll until the PR head is the pushed sha and at least one check is reported.
 poll_max="${LEAD_MERGE_POLL_MAX:-30}"; poll_sleep="${LEAD_MERGE_POLL_SLEEP:-10}"
+# The commit status of a replay record is not a CI check (#821): no reading below counts it.
+REPLAY_STATUS="lgtmgate/proof-replay"
 seen=0; n=0
 while [ "$n" -lt "$poll_max" ]; do
   n=$((n + 1))
-  if gh pr view "$PR" -R "$REPO" --json headRefOid,statusCheckRollup 2>/dev/null | PUSHED="$pushed_sha" python3 -c '
+  if gh pr view "$PR" -R "$REPO" --json headRefOid,statusCheckRollup 2>/dev/null | PUSHED="$pushed_sha" STATUS="$REPLAY_STATUS" python3 -c '
 import json, os, sys
 d = json.load(sys.stdin)
-sys.exit(0 if d.get("headRefOid") == os.environ["PUSHED"] and len(d.get("statusCheckRollup") or []) > 0 else 1)' 2>/dev/null; then
+checks = [c for c in d.get("statusCheckRollup") or [] if c.get("context") != os.environ["STATUS"]]
+sys.exit(0 if d.get("headRefOid") == os.environ["PUSHED"] and checks else 1)' 2>/dev/null; then
     seen=1; break
   fi
   sleep "$poll_sleep"
@@ -403,18 +410,28 @@ api_probe() {
 }
 # base_requires_checks: rc 0 = $base_branch requires status checks, 1 = none, 2 = probe inconclusive. Two sources, the
 # two `gh pr checks --required` reads: classic protection (200 only with required status checks enabled) and rulesets
-# (`rules/branches/<base>` lists the active rules, one of type required_status_checks with contexts).
+# (`rules/branches/<base>` lists the active rules, one of type required_status_checks with contexts). The replay status
+# alone, in either source, is none; an unreadable protection body is required.
 base_requires_checks() {
   local body rc=0 verdict
   body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
-  case "$rc" in 0) return 0 ;; 1) ;; *) return 2 ;; esac
+  case "$rc" in
+    0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
+sys.exit(0 if names and all(n == os.environ["STATUS"] for n in names) else 1)' 2>/dev/null || return 0 ;;
+    1) ;;
+    *) return 2 ;;
+  esac
   rc=0
   body="$(api_probe "rules/branches/$base_branch")" || rc=$?
   case "$rc" in 0) ;; 1) return 1 ;; *) return 2 ;; esac
-  verdict="$(printf '%s' "$body" | python3 -c '
-import json, sys
+  verdict="$(printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
 rules = json.load(sys.stdin)
-print("yes" if any(r.get("type") == "required_status_checks" and (r.get("parameters") or {}).get("required_status_checks") for r in rules) else "no")' 2>/dev/null)" || verdict=""
+required = [c for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
+print("yes" if any(c.get("context") != os.environ["STATUS"] for c in required) else "no")' 2>/dev/null)" || verdict=""
   case "$verdict" in yes) return 0 ;; no) return 1 ;; *) return 2 ;; esac
 }
 # watch_head_checks (mode no-required-checks): `gh pr checks` has no name filter and rejects --watch with --json, so poll
@@ -424,13 +441,13 @@ watch_head_checks() {
   local n=0 out state
   while :; do
     out="$(gh pr checks "$PR" -R "$REPO" --json name,bucket 2>/dev/null || true)"
-    state="$(printf '%s' "$out" | python3 -c '
-import json, sys
+    state="$(printf '%s' "$out" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
 try:
     names = json.load(open(".claude/pipeline.config.json")).get("ciChecks") or []
 except (OSError, ValueError):
     names = []
-rows = json.load(sys.stdin)
+rows = [r for r in json.load(sys.stdin) if r.get("name") != os.environ["STATUS"]]
 have = [r.get("name") for r in rows]
 scope = [r for r in rows if not names or r.get("name") in names]
 gone = [x for x in names if x not in have] if names else ([] if rows else ["(none)"])
@@ -452,6 +469,10 @@ else:
     sleep "$poll_sleep"
   done
 }
+# only_replay_status <`gh pr checks` text: one tab separated row per check, name first>: rc 0 when every row is the replay status
+only_replay_status() {
+  printf '%s\n' "$1" | awk -F '\t' -v name="$REPLAY_STATUS" 'NF == 0 { next } $1 == name { mine = 1; next } { other = 1 } END { exit !(mine && !other) }'
+}
 req=""
 if gh pr checks --help 2>&1 | grep -q -- --required; then req="--required"; fi
 mode="required-checks"
@@ -472,7 +493,7 @@ else
   if [ -n "$req" ]; then
     n=0
     # Capture first: under pipefail a `gh ... | grep -q` condition takes gh's exit 1 and never loops.
-    while out="$(gh pr checks "$PR" -R "$REPO" --required 2>&1 || true)"; printf '%s' "$out" | grep -q 'no required checks reported'; do
+    while out="$(gh pr checks "$PR" -R "$REPO" --required 2>&1 || true)"; printf '%s' "$out" | grep -q 'no required checks reported' || only_replay_status "$out"; do
       n=$((n + 1))
       [ "$n" -lt "$poll_max" ] || die "PR #$PR never reported its required checks after $poll_max polls (mode: $mode on $base_branch); not merging"
       sleep "$poll_sleep"
