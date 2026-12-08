@@ -2571,6 +2571,7 @@ await testCase('T272 probeCommands() extracted from source markers (#82)', async
         eq('cmdB64 run ends with --model haiku, not with the token (#485)', b.endsWith(' --model haiku') && !b.endsWith('ZWNobyAnaGknCg=='), true),
         eq('cmdB64 run carries --cmd-b64 <token> --expect-cmd <digest> (#338)', b.includes(` --cmd-b64 ZWNobyAnaGknCg== --expect-cmd ${d} `), true),
         eq('cmdB64 run has no --cmd flag and no quote after the token (#338, #485)', b.includes(' --cmd ') || b.slice(b.indexOf('--cmd-b64')).includes("'"), false),
+        eq('an unpadded cmdB64 token is closed with == (#846)', pc({ ...base, pluginRoot: '/plug', expectCmd: d, cmdB64: 'ZWNobyBoaSAx' }).run.includes(` --cmd-b64 ZWNobyBoaSAx== --expect-cmd ${d} `), true),
       ]
     })(),
     eq('noReuse never reaches the verify command', pc({ ...base, pluginRoot: '/plug', noReuse: true }).verify.includes('--no-reuse'), false),

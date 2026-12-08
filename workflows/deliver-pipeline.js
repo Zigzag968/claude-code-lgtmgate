@@ -3149,9 +3149,11 @@ function probeCommands({ worktreePath: worktreeDirectory, issue: issueNumber, pl
   return {
     // #338: cmdB64 (the caller's base64 of `cmd`) replaces --cmd with one bare token: no nested quoting for a copier to drop
     // #485: the b64 token is NOT last on purpose: the line ends with `--model haiku`, so a stray closing quote lands on a short flag value
+    // #846: the token always ends with `=` (`==` appended when unpadded; the decoder ignores it): a copier given a token with no
+    // visible end kept encoding the rest of the line into it
     // #212: --expect-cmd (the sha256 of `cmd`) BEFORE --cmd: the script refuses to run a copy that does not hash to it
     run: cmdB64
-      ? `${head}${common}${noReuse ? ' --no-reuse' : ''} --cmd-b64 ${cmdB64}${expectCmd ? ` --expect-cmd ${expectCmd}` : ''} --model haiku`
+      ? `${head}${common}${noReuse ? ' --no-reuse' : ''} --cmd-b64 ${cmdB64}${cmdB64.endsWith('=') ? '' : '=='}${expectCmd ? ` --expect-cmd ${expectCmd}` : ''} --model haiku`
       : `${head}${common} --model haiku${noReuse ? ' --no-reuse' : ''}${expectCmd ? ` --expect-cmd ${expectCmd}` : ''} --cmd ${q(cmd)}`,
     verify: `${head}--verify ${common} --attest ${q(worktreeDirectory + '/.pipeline/probe-attest.jsonl')}`,
   }
