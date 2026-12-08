@@ -10,13 +10,19 @@
 //   node proof-replay.cjs ids <list.json> <gates|fixture|proven> [results.json]   a comma list of ids
 //   node proof-replay.cjs comment --out <file> --list <list.json> --results <results.json> --verdict <text> --pr N --issue N
 //        --base <name> --base-sha <sha> --sha <sha> --fixture <text> --exceptions <file>
+//        [--tree <sha> --settings <settings.json> --sandbox no --fixture-state none|waived|proven]   the record fields (#821)
+//   node proof-replay.cjs record <pr> <comments.json> <login> <list.json> <settings.json> <base-sha> <tree> <waived yes|no>
+//        the replay record the merge may reuse, as tab separated lines: `none`, `ignored <name> <cause>`, `invalid <name> <cause>`,
+//        `valid <proved sha> <ids to tick>`. Only the last unedited record of <login> is judged (docs/proof-replay.md).
 // `list.json` is the output of `list-check.cjs list`. Command output never enters the results file or the comment.
 
+const crypto = require('crypto')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { spawn, spawnSync } = require('child_process')
 const { cleanGitEnvironment } = require('./git-env.cjs')
+const { parseConcatenated } = require('./list-check.cjs')
 
 const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths']
 const DEFAULT_TIMEOUT = 600
@@ -24,6 +30,11 @@ const ENVIRONMENT_ALLOWED = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG',
 const MIN_FREE_KILOBYTES = 2 * 1024 * 1024
 const COMMENT_LIMIT = 60000
 const OUTPUT_TAIL_LINES = 20
+const RECORD_START = '<!-- pipeline-proof-replay '
+const RECORD_END = ' -->'
+// The verdicts that state a proof outcome; any other one (environment, base-moved, replay-body) leaves the marker bare.
+const RECORD_VERDICTS = { GREEN: 'green', 'REFUSED replay-red': 'red', 'REFUSED replay-timeout': 'red', 'REFUSED replay-fixture': 'red', 'REFUSED replay-hollow': 'proof-wrong' }
+const WORD_BREAKS = ' \t\r\n;&|()<>\'"`'
 
 class Refusal extends Error {
   constructor(name, cause, environment) {
@@ -33,7 +44,7 @@ class Refusal extends Error {
   }
 }
 const environmentRefusal = (name, cause) => new Refusal(name, cause, true)
-const proofRefusal = (name, cause) => new Refusal(name, cause, false)
+const proofRefusal = (name, cause, box) => Object.assign(new Refusal(name, cause, false), { box })
 
 const isTextList = (value) => Array.isArray(value) && value.every((entry) => typeof entry === 'string' && entry !== '')
 
@@ -48,6 +59,9 @@ function settingsOf(config) {
   if (!isTextList(settings.testPaths)) throw new Error('testPaths must be an array of paths')
   return settings
 }
+
+// What a record was replayed with: the four keys, defaults applied.
+const keysDigest = (settings) => crypto.createHash('sha256').update(JSON.stringify(KEYS.map((key) => settings[key]))).digest('hex').slice(0, 16)
 
 // ---- processes -----------------------------------------------------------------------------
 const state = { workFolder: null, child: null }
@@ -142,7 +156,7 @@ async function prepare(run) {
 // One run of a box; over the timeout the replay stops (no retry).
 async function runBox(run, item, where) {
   const result = await runShell(item.command, run.shell)
-  if (result.timedOut) throw proofRefusal('replay-timeout', `box ac:${item.id} ran over ${run.settings.replayTimeout} s on the ${where}; its process group was killed`)
+  if (result.timedOut) throw proofRefusal('replay-timeout', `box ac:${item.id} ran over ${run.settings.replayTimeout} s on the ${where}; its process group was killed`, item.id)
   return result.code
 }
 
@@ -159,7 +173,7 @@ async function proveFinal(run, item) {
   if (box.code === item.expectedExit) return
   showOutput(run.shell.log, `ac:${item.id} exited ${box.code} (retry)`)
   const note = box.first === 141 || box.code === 141 ? PIPE_NOTE : ''
-  throw proofRefusal('replay-red', `box ac:${item.id} expected ${item.expectedExit}, got ${box.first} then ${box.code} (retry)${note}`)
+  throw proofRefusal('replay-red', `box ac:${item.id} expected ${item.expectedExit}, got ${box.first} then ${box.code} (retry)${note}`, item.id)
 }
 
 // The old version: the base the head was merged with, overlaid with the pull request's test files. Ignored files stay.
@@ -179,7 +193,7 @@ async function proveNotHollow(run, items) {
   for (const item of changes) {
     const code = await runBox(run, item, 'old version')
     run.results.boxes[item.id].old = code
-    if (code === item.expectedExit) throw proofRefusal('replay-hollow', `change box ac:${item.id} already gives its expected code ${code} on the old version`)
+    if (code === item.expectedExit) throw proofRefusal('replay-hollow', `change box ac:${item.id} already gives its expected code ${code} on the old version`, item.id)
   }
 }
 
@@ -209,6 +223,7 @@ async function runCommandLine(parameters) {
     return 0
   } catch (error) {
     if (!(error instanceof Refusal)) throw error
+    if (error.box !== undefined) run.results.red = [error.box]
     process.stdout.write(`${error.refusal}\t${error.message}\n`)
     return error.exitCode
   } finally {
@@ -248,12 +263,25 @@ function diffLines(list) {
   ]
 }
 
+// The machine line (first line of the comment). The record fields only for a proof outcome whose tree and settings are known.
+function markerLine(facts, list, results) {
+  const fields = [`pr=${facts.pr}`, `sha=${facts.sha}`]
+  const verdict = RECORD_VERDICTS[facts.verdict]
+  if (verdict && facts.tree && facts.settings) {
+    const fixtureRed = facts.verdict === 'REFUSED replay-fixture' ? list.items.filter((item) => item.fixture).map((item) => item.id) : []
+    const red = results.red || fixtureRed
+    fields.push(`base=${facts['base-sha']}`, `tree=${facts.tree}`, `list=${list.version}`, `keys=${keysDigest(facts.settings)}`,
+      `sandbox=${facts.sandbox || 'yes'}`, `verdict=${verdict}`, `red=${red.length > 0 ? red.join(',') : 'none'}`, `fixture=${facts['fixture-state'] || 'unproven'}`)
+  }
+  return `${RECORD_START}${fields.join(' ')}${RECORD_END}`
+}
+
 // The comment text: codes only, cut at a line boundary under COMMENT_LIMIT with a pointer to the list.
 function renderComment(facts, list, results) {
   const boxes = results.boxes || {}
   const gates = list.items.filter((item) => item.humanGate).map((item) => item.id)
   const lines = [
-    `<!-- pipeline-proof-replay pr=${facts.pr} sha=${facts.sha} -->`,
+    markerLine(facts, list, results),
     `Proof replay posted by scripts/lead-merge.sh: ${facts.verdict}`,
     `List used: issue #${facts.issue} version ${list.version}. Replayed SHA: ${facts.sha}. Base: ${facts.base} at ${facts['base-sha']}.`,
     'Boxes (command, expected, final code, old version):',
@@ -276,7 +304,70 @@ function commentCommandLine(parameters) {
   for (let index = 0; index + 1 < parameters.length; index += 2) facts[parameters[index].slice(2)] = parameters[index + 1]
   facts.exceptionLines = fs.existsSync(facts.exceptions || '') ? fs.readFileSync(facts.exceptions, 'utf8').split('\n').filter((line) => line !== '') : []
   const results = fs.existsSync(facts.results) ? readJson(facts.results) : {}
+  facts.settings = fs.existsSync(facts.settings || '') ? readJson(facts.settings) : null
   fs.writeFileSync(facts.out, renderComment(facts, readJson(facts.list), results))
+  return 0
+}
+
+// ---- record ----------------------------------------------------------------------------------
+// The fields of a comment whose first line is a record line of this pull request, else null.
+function recordOf(comment, pr) {
+  const first = String(comment.body ?? '').split('\n')[0].trim()
+  if (!first.startsWith(RECORD_START) || !first.endsWith(RECORD_END)) return null
+  const record = {}
+  for (const field of first.slice(RECORD_START.length, -RECORD_END.length).split(' ')) {
+    const at = field.indexOf('=')
+    if (at > 0) record[field.slice(0, at)] = field.slice(at + 1)
+  }
+  return record.pr === pr && record.verdict !== undefined ? record : null
+}
+
+// True when a shell word of the command is exactly `!`. Reads more words than a shell would: over-rejecting only costs a replay.
+function hasNegation(command) {
+  let word = ''
+  for (const character of `${command} `) {
+    if (character === '\\') continue
+    if (!WORD_BREAKS.includes(character)) { word += character; continue }
+    if (word === '!') return true
+    word = ''
+  }
+  return false
+}
+
+// Why a record does not stand for the replay of this merge: [name, cause], or null.
+function recordRefusal(record, merge) {
+  const { list, settings, baseSha, tree, waived } = merge
+  if (record.verdict !== 'green') return ['record-red', `the latest replay record reads ${record.verdict}`]
+  if (record.base !== baseSha) return ['record-base', `it was made on base ${record.base}, the base merged now is ${baseSha}`]
+  if (record.list !== String(list.version)) return ['record-list', `it was made on list version ${record.list}, the list is at version ${list.version}`]
+  if (record.keys !== keysDigest(settings)) return ['record-keys', 'it was made with other replay keys']
+  if (record.tree !== tree) return ['record-tree', `it proved tree ${record.tree}, the merged head holds tree ${tree}`]
+  const inverted = commandItems(list).some((item) => item.expectedExit !== 0 || hasNegation(item.command))
+  if (record.sandbox !== 'no' && inverted) return ['record-sandbox', 'it was made in a sandbox and a box expects a failure (non-zero expected exit or `!`)']
+  if (list.items.some((item) => item.fixture) && !waived && record.fixture !== 'proven') return ['record-fixture', 'it did not prove the fixture box and no exception line waives it']
+  return null
+}
+
+function recordCommandLine(parameters) {
+  const [pr, commentsFile, login, listFile, settingsFile, baseSha, tree, waived] = parameters
+  const print = (...cells) => console.log(cells.join('\t'))
+  const candidates = parseConcatenated(fs.readFileSync(commentsFile, 'utf8'))
+    .map((comment) => ({ comment, record: recordOf(comment, pr) }))
+    .filter((entry) => entry.record !== null)
+  if (candidates.length === 0) { print('none'); return 0 }
+  if (!login) { print('invalid', 'record-unread', 'the login of the gh account cannot be read'); return 0 }
+  let latest = null
+  for (const { comment, record } of candidates) {
+    if (!comment.updated_at || comment.updated_at !== comment.created_at) print('ignored', 'record-edited', `the record of ${comment.created_at} was edited after it was posted`)
+    else if (comment.user?.login !== login) print('ignored', 'record-account', `the record of ${comment.created_at} was not posted by the account that merges`)
+    else latest = record
+  }
+  if (latest === null) { print('none'); return 0 }
+  const merge = { list: readJson(listFile), settings: readJson(settingsFile), baseSha, tree, waived: waived === 'yes' }
+  const refusal = recordRefusal(latest, merge)
+  if (refusal) { print('invalid', ...refusal); return 0 }
+  const proven = [...commandItems(merge.list), ...merge.list.items.filter((item) => item.fixture && !merge.waived)]
+  print('valid', latest.sha || 'unknown', proven.map((item) => item.id).join(','))
   return 0
 }
 
@@ -309,11 +400,12 @@ async function main(argv) {
   if (command === 'run') return runCommandLine(parameters)
   if (command === 'ids') return idsCommandLine(parameters)
   if (command === 'comment') return commentCommandLine(parameters)
-  console.error('usage: proof-replay.cjs keys|config|run|ids|comment ...')
+  if (command === 'record') return recordCommandLine(parameters)
+  console.error('usage: proof-replay.cjs keys|config|run|ids|comment|record ...')
   return 2
 }
 
-module.exports = { KEYS, settingsOf, renderComment }
+module.exports = { KEYS, settingsOf, keysDigest, renderComment }
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((status) => { process.exitCode = status }, (error) => {
