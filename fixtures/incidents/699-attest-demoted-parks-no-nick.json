@@ -270,9 +270,19 @@
       "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=c084dbc800c34816b148c3d47b14a357136ea485d282519c1e77cbbf01bb2a9f json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
       "verify": "VERIFY ok linesha=2d7c43181f8186f751a201abf9c0fad9fb118e481692b5e066bd4c426926a254"
     },
-    "probe-624-pr-state-merge-r0": {
-      "line": "_",
-      "verify": "_"
+    "probe-624-pr-state-merge-r0": [
+      {
+        "line": "_",
+        "verify": "_"
+      },
+      {
+        "line": "PROBE name=pr-state exit=0 sha=947e91415ec2829eff0ab7131d5a64e9ed5ec690a3edb4e019c5428aea526bec cmd=fae7a1accc5155f9c25f1a47daca6f267800b39b5011fb4f2ba4a9fcca9e9aa0 json={\"now\":\"2026-01-01T02:00:00Z\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\"}",
+        "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=947e91415ec2829eff0ab7131d5a64e9ed5ec690a3edb4e019c5428aea526bec cmd=fae7a1accc5155f9c25f1a47daca6f267800b39b5011fb4f2ba4a9fcca9e9aa0 json={\"now\":\"2026-01-01T02:00:00Z\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\"}"
+      }
+    ],
+    "probe-624-lines-ready-replay-r1": {
+      "line": "PROBE name=lines exit=0 sha=7b27abe20f2a3d150180d708716028917c405186c36c3ae5f0080d12e90019a7 cmd=b775e541d39faec7a25feed58673bcdf1c4535b0b104ec2f9396191f5d0106bf json={\"lines\":[\"REPLAY 2026-01-01T02:00:00Z.1 0 no 0 -\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=7b27abe20f2a3d150180d708716028917c405186c36c3ae5f0080d12e90019a7 cmd=b775e541d39faec7a25feed58673bcdf1c4535b0b104ec2f9396191f5d0106bf json={\"lines\":[\"REPLAY 2026-01-01T02:00:00Z.1 0 no 0 -\"]}"
     },
     "probe-624-pr-write-run-state-ready-r0": {
       "line": "_",
@@ -310,7 +320,8 @@
       "probe:pr-write:haiku",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
-      "probe-failed:pr-state:merge:unparseable-line:0",
+      "probe:lines:haiku",
+      "replay:green",
       "probe:pr-write:haiku"
     ],
     "traceExact": true,
@@ -342,8 +353,9 @@
       "probe-624-pr-write-decision-log-r0",
       "probe-624-pr-state-merge-r0",
       "probe-624-pr-state-merge-r0",
+      "probe-624-lines-ready-replay-r1",
       "probe-624-pr-write-run-state-ready-r0"
     ]
   },
-  "note": "Raw shape of issue 699 (five proven boxes, none of their commands in the review record). Since issue 756 the record is informative: the boxes stay proven, each is traced box-unattested, nothing is parked and no Nick round starts. ciChecks was edited after capture (the anonymized names matched no check) so the ready gate reads the recorded green check. The probes after the former stop (probe-624-pr-state-merge-r0, probe-624-pr-write-run-state-ready-r0) were added after capture as unusable answers (fail-open)."
+  "note": "Raw shape of issue 699 (five proven boxes, none of their commands in the review record). Since issue 756 the record is informative: the boxes stay proven, each is traced box-unattested, nothing is parked and no Nick round starts. ciChecks was edited after capture (the anonymized names matched no check) so the ready gate reads the recorded green check. The probes after the former stop (probe-624-pr-state-merge-r0, probe-624-pr-write-run-state-ready-r0) were added after capture as unusable answers (fail-open). Since issue 823 the ready replay needs the clock of the merge-state read, so the retry of that probe answers it and the replay answer follows."
 }
