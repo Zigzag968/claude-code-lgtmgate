@@ -5299,9 +5299,11 @@ if (after('review', entryStage)) {
   // failing names are all in the baseline log is pre-existing and must not park every PR.
   // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
   // worktree configuration; the model types one short line and never the configured command text.
+  // --expect carries the sha256 of the command the run launched with: the script refuses a worktree configuration that changed it.
   const check3Line = (key) =>
     `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
-    (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
+    (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '') +
+    ` --expect ${sha256Hex(key === 'baseline' ? baselineCommand : testCommand)}`
   const check3BaselineRule = baselineCommand
     ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself), ` +
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +

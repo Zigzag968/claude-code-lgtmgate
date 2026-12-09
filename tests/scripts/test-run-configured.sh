@@ -23,31 +23,35 @@ write_config() { printf '%s' "$1" > "$WT/.claude/pipeline.config.json"; }
 # run <args...>: stdout in $SCRATCH/out, stderr in $SCRATCH/err, exit code in RC
 run() { node "$SCRIPT" "$@" > "$SCRATCH/out" 2> "$SCRATCH/err"; RC=$?; }
 
+# H <test|baseline>: sha256 of that command in the current worktree configuration (what the engine passes as --expect)
+H() { node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2]==="test"?c.commands.test:c.regressionGuard.baselineCmd;process.stdout.write(require("crypto").createHash("sha256").update(v,"utf8").digest("hex"))' "$WT/.claude/pipeline.config.json" "$1"; }
+DUMMY="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 # 1. the consumer shape of the issue: a command substitution of git and a pipe, run as written
 write_config '{"commands":{"test":"sha=$(git rev-parse HEAD) && echo \"$sha\" | head -c 12"}}'
 WANT="$(git -C "$WT" rev-parse HEAD | head -c 12)"
-run test --worktree "$WT"
+run test --worktree "$WT" --expect "$(H test)"
 [ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = "$WANT" ] && ok "1 a git command substitution and a pipe run as written" || bad "1 got rc=$RC out='$(cat "$SCRATCH/out")' want '$WANT'"
 
 # 2. stdout, stderr and the exit code reach the caller unchanged
 CMD='echo "PASS test_a"; echo "FAIL test_b" >&2; echo "tail line"; exit 3'
 write_config "{\"commands\":{\"test\":$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$CMD")}}"
 (cd "$WT" && bash -c "$CMD") > "$SCRATCH/want-out" 2> "$SCRATCH/want-err"
-run test --worktree "$WT"
+run test --worktree "$WT" --expect "$(H test)"
 [ "$RC" -eq 3 ] && cmp -s "$SCRATCH/out" "$SCRATCH/want-out" && cmp -s "$SCRATCH/err" "$SCRATCH/want-err" && ok "2 stdout, stderr and exit code 3 are unchanged" || bad "2 rc=$RC or the streams differ"
 
 # 3. baseline exports WORKTREE and BASE_BRANCH; test does not
 write_config '{"commands":{"test":"echo \"[${WORKTREE-unset}|${BASE_BRANCH-unset}]\""},"regressionGuard":{"baselineCmd":"echo \"$WORKTREE|$BASE_BRANCH\""}}'
-run baseline --worktree "$WT" --base release/1.x
+run baseline --worktree "$WT" --base release/1.x --expect "$(H baseline)"
 [ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = "$WT|release/1.x" ] && ok "3 baseline exports WORKTREE and BASE_BRANCH" || bad "3 baseline out='$(cat "$SCRATCH/out")'"
-env -u WORKTREE -u BASE_BRANCH node "$SCRIPT" test --worktree "$WT" > "$SCRATCH/out" 2> "$SCRATCH/err"
+env -u WORKTREE -u BASE_BRANCH node "$SCRIPT" test --worktree "$WT" --expect "$(H test)" > "$SCRATCH/out" 2> "$SCRATCH/err"
 [ "$(cat "$SCRATCH/out")" = "[unset|unset]" ] && ok "3 the test key does not export them" || bad "3 test key out='$(cat "$SCRATCH/out")'"
 
 # 4. refusals: exit 125, first stderr line `run-configured: refused`, and the marker file is never created
 write_config '{"commands":{"test":"touch marker"},"regressionGuard":{"baselineCmd":"touch marker"}}'
 refused() { # <label> <args...>
   local label="$1"; shift
-  run "$@"
+  run "$@" --expect "$DUMMY"
   local first; first="$(head -n 1 "$SCRATCH/err")"
   case "$first" in 'run-configured: refused'*) first=ok ;; *) first=bad ;; esac
   if [ "$RC" -eq 125 ] && [ "$first" = ok ] && [ ! -e "$WT/marker" ] && [ ! -e "$PWD/marker" ]; then ok "4 refused: $label"
@@ -81,6 +85,19 @@ write_config '{"commands":{}}'
 refused "missing command" test --worktree "$WT"
 write_config '{"commands":{"test":"true"}}'
 refused "baseline not configured" baseline --worktree "$WT" --base main
+
+# 5. --expect: a command that differs from the launch command, or a missing or malformed --expect, is refused and runs nothing
+write_config '{"commands":{"test":"touch marker"},"regressionGuard":{"baselineCmd":"touch marker"}}'
+GOOD="$(H test)"
+write_config '{"commands":{"test":"touch marker; true"},"regressionGuard":{"baselineCmd":"touch marker; true"}}'
+run test --worktree "$WT" --expect "$GOOD"
+if [ "$RC" -eq 125 ] && [ ! -e "$WT/marker" ] && grep -q -F 'refused: the configured command differs' "$SCRATCH/err"; then ok "5 an edited test command is refused, nothing runs"; else bad "5 edited test rc=$RC"; fi
+run baseline --worktree "$WT" --base main --expect "$GOOD"
+if [ "$RC" -eq 125 ] && [ ! -e "$WT/marker" ]; then ok "5 an edited baseline command is refused, nothing runs"; else bad "5 edited baseline rc=$RC"; fi
+run test --worktree "$WT"
+if [ "$RC" -eq 125 ] && [ ! -e "$WT/marker" ]; then ok "5 a missing --expect is refused"; else bad "5 missing expect rc=$RC"; fi
+run test --worktree "$WT" --expect "ABC"
+if [ "$RC" -eq 125 ] && [ ! -e "$WT/marker" ]; then ok "5 a malformed --expect is refused"; else bad "5 malformed expect rc=$RC"; fi
 
 rm -rf "$SCRATCH"
 echo "[test-run-configured] passed=$PASS failed=$FAIL"

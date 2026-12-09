@@ -8,8 +8,12 @@
 // script reads the command and runs it as written; the model only runs this one short line and judges the output.
 //
 // Usage:
-//   node run-configured.cjs test --worktree /abs/dir
-//   node run-configured.cjs baseline --worktree /abs/dir --base <branch>
+//   node run-configured.cjs test --worktree /abs/dir --expect <sha256 hex>
+//   node run-configured.cjs baseline --worktree /abs/dir --base <branch> --expect <sha256 hex>
+//
+// --expect is the sha256 (lowercase hex) of the command the engine launched with: the script refuses when the command it
+// reads from the worktree configuration hashes to anything else, so a pull request that edits `commands.test` or
+// `regressionGuard.baselineCmd` cannot run a different command through the preflight.
 //
 // key `test`     -> commands.test of <worktree>/.claude/pipeline.config.json
 // key `baseline` -> regressionGuard.baselineCmd of the same file; WORKTREE and BASE_BRANCH are exported to it.
@@ -20,6 +24,7 @@
 // unreadable or invalid config, a missing, non-string or blank command, a --base outside letters, digits and ._/-.
 // The command text is never read from an argument or the environment and never printed on stdout.
 
+const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { spawnSync } = require('child_process')
@@ -35,10 +40,10 @@ const refuse = (reason) => {
 
 // Returns { key, worktree, base } or { error }.
 const parseArguments = (argv) => {
-  const parsed = { key: null, worktree: null, base: null }
+  const parsed = { key: null, worktree: null, base: null, expect: null }
   for (let index = 0; index < argv.length; index++) {
     const argument_ = argv[index]
-    if (argument_ === '--worktree' || argument_ === '--base') {
+    if (argument_ === '--worktree' || argument_ === '--base' || argument_ === '--expect') {
       if (index + 1 >= argv.length) return { error: `${argument_} needs argument_ value` }
       parsed[argument_.slice(2)] = argv[++index]
     } else if (argument_.startsWith('-')) {
@@ -83,8 +88,12 @@ function main(argv) {
   } else if (parsed.base !== null) {
     return refuse('--base is only for baseline')
   }
+  if (typeof parsed.expect !== 'string' || !/^[0-9a-f]{64}$/.test(parsed.expect)) return refuse('--expect must be the sha256 (64 lowercase hex) of the launch command')
   const read = readCommand(parsed.worktree, parsed.key)
   if (read.error) return refuse(read.error)
+  if (crypto.createHash('sha256').update(read.command, 'utf8').digest('hex') !== parsed.expect) {
+    return refuse('the configured command differs from the one this run launched with (the worktree configuration changed)')
+  }
   const result = spawnSync('bash', ['-c', read.command], { cwd: parsed.worktree, env: environment, stdio: 'inherit' })
   if (result.error) return refuse(`bash could not start: ${result.error.message}`)
   if (result.signal) {
