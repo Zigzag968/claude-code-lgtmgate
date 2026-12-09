@@ -91,6 +91,8 @@ jobs:
         run: bash tests/hooks/test-Stop-supervise-runs.sh
       - name: deny-destructive-git hook regression test
         run: bash tests/hooks/test-deny-destructive-git.sh
+      - name: deny sandbox-bypass hook regression test
+        run: bash tests/hooks/test-deny-sandbox-bypass.sh
       - name: pii-guard hook regression test
         run: bash tests/hooks/test-pii-guard.sh
       - name: workflow-args-expand hook regression test
