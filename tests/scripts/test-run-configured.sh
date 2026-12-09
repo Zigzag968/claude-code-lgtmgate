@@ -26,6 +26,7 @@ sync_base() {
   git -C "$WT" add .claude/pipeline.config.json
   git -C "$WT" commit -q --allow-empty -m cfg
   git -C "$WT" update-ref refs/remotes/origin/main HEAD
+  git -C "$WT" commit -q --allow-empty -m branch
 }
 # write_config <json text>: worktree and origin/main hold the same configuration
 write_config() { write_wt "$1"; sync_base; }

@@ -27,7 +27,7 @@ write_wt() { printf '%s' "$1" > "$WT/.claude/pipeline.config.json"; }
 # commit_wt: commit the worktree file on the branch (origin/main does not move)
 commit_wt() { git -C "$WT" add .claude/pipeline.config.json; git -C "$WT" commit -q --allow-empty -m wt; }
 # reset_base: the reviewed base holds GOOD, the worktree starts equal to it
-reset_base() { write_wt "$GOOD"; commit_wt; git -C "$WT" update-ref refs/remotes/origin/main HEAD; rm -f "$WT/marker"; }
+reset_base() { write_wt "$GOOD"; commit_wt; git -C "$WT" update-ref refs/remotes/origin/main HEAD; git -C "$WT" commit -q --allow-empty -m branch; rm -f "$WT/marker"; }
 # run <test|baseline> <expect>
 run() { node "$SCRIPT" "$1" --worktree "$WT" --base main --expect "$2" > "$SCRATCH/out" 2> "$SCRATCH/err"; RC=$?; }
 # refused_clean <label> <stderr fragment>
@@ -62,7 +62,7 @@ for KEY in test baseline; do
   reset_base; git -C "$WT" update-ref refs/remotes/origin/absent HEAD
   node "$SCRIPT" "$KEY" --worktree "$WT" --base nothere --expect "$BASE_D" > "$SCRATCH/out" 2> "$SCRATCH/err"; RC=$?
   refused_clean "d $KEY: no origin/<base> ref" 'git fetch origin nothere'
-  reset_base; write_wt '{not json'; commit_wt; git -C "$WT" update-ref refs/remotes/origin/main HEAD; write_wt "$GOOD"
+  reset_base; write_wt '{not json'; commit_wt; git -C "$WT" update-ref refs/remotes/origin/main HEAD; git -C "$WT" commit -q --allow-empty -m branch; write_wt "$GOOD"
   run "$KEY" "$BASE_D"
   refused_clean "d $KEY: invalid base configuration" 'origin/main configuration'
 

@@ -24,6 +24,7 @@
 // Refusal (nothing runs): first stderr line `run-configured: refused: <reason>`, exit 125. Refused: any key other
 // than test/baseline, any other flag (--cmd, -c, ...), an extra positional, a relative or missing worktree, an
 // unreadable or invalid config (worktree or origin/<base>), a missing, non-string or blank command, a missing --base or one outside letters, digits and ._/-.
+// Also refused: a branch head that is an ancestor of origin/<base> (already in the base, or equal to it).
 // The command text is never read from an argument or the environment and never printed on stdout.
 
 const crypto = require('crypto')
@@ -109,6 +110,12 @@ function main(argv) {
   if (baseText === null) return refuse(`.claude/pipeline.config.json on origin/${parsed.base} is unreadable: run git fetch origin ${parsed.base}`)
   const fromBase = commandOf(baseText, parsed.key, `origin/${parsed.base}`)
   if (fromBase.error) return refuse(fromBase.error)
+  // A branch head already part of origin/<base> is no reviewed reference: a configuration pushed on the branch itself would guard itself.
+  const ancestry = spawnSync('git', ['-C', parsed.worktree, 'merge-base', '--is-ancestor', 'HEAD', `origin/${parsed.base}`], { encoding: 'utf8' })
+  if (ancestry.error || (ancestry.status !== 0 && ancestry.status !== 1)) return refuse(`HEAD could not be compared with origin/${parsed.base}`)
+  if (ancestry.status === 0) {
+    return refuse(`the branch head is an ancestor of origin/${parsed.base}: it is already part of the base, so that configuration is no reviewed reference for this pull request; check the baseBranch of the launch configuration`)
+  }
   if (crypto.createHash('sha256').update(fromBase.command, 'utf8').digest('hex') !== parsed.expect) {
     return refuse(`the configured command differs from the one this run launched with (origin/${parsed.base} configuration)`)
   }

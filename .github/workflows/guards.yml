@@ -165,6 +165,8 @@ jobs:
         run: bash tests/scripts/test-run-configured.sh
       - name: run-configured base anchor test
         run: bash tests/scripts/test-run-configured-base.sh
+      - name: run-configured ancestor test
+        run: bash tests/scripts/test-run-configured-ancestor.sh
       - name: tick equivalence test
         run: bash tests/scripts/test-tick-equivalence.sh
       - name: frozen acceptance list test
