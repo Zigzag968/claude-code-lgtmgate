@@ -175,7 +175,11 @@ frozen_list_op() {
   node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" "$REPO" "$FIXTURE_DIR" >/dev/null 2>&1 || { emit failed render-failed; return; }
   [ "$(node "$fl" digest "$file" 2>/dev/null)" = "$DIGEST" ] || { emit failed digest-mismatch; return; }
   # #831: the proofs of the pull request were replayed against the list this one replaces
-  if [ "$(redraft_op | jq -r .result 2>/dev/null)" = failed ]; then emit failed redraft-failed; return; fi
+  # only an answer that says the pull request is a draft, or that there is none, lets the list out (#824)
+  case "$(redraft_op | jq -r .result 2>/dev/null)" in
+    written|skipped) ;;
+    *) emit failed redraft-failed; return ;;
+  esac
   MARKER="<!-- pipeline-frozen-list:issue-$NUMBER v=$VERSION -->"
   BODY="$(cat "$file")"
   out="$(comment_op issue "$NUMBER")"

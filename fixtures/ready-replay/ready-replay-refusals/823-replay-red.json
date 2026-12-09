@@ -1,6 +1,6 @@
 {
   "name": "823-replay-red",
-  "note": "Synthetic shape (no raw run data): a review resume on a published list, Morgan LGTM, then the ready replay of issue 823. Outside a sandbox the first refusal of a red list is the reason.",
+  "note": "Synthetic shape (no raw run data): a review resume on a published list, Morgan LGTM, then the ready replay of issue 823. Outside a sandbox the first refusal of a red list is the reason; in a mode that pauses, it is handed back (issue 824).",
   "args": {
     "pluginRoot": "_",
     "issue": 123,
@@ -97,17 +97,20 @@
       "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=4e1d03601eceef2f6c2bdc467e28afc97cb3eb44e8f5ec06ea6ba1db143e9aab json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=4e1d03601eceef2f6c2bdc467e28afc97cb3eb44e8f5ec06ea6ba1db143e9aab json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
     },
-    "probe-123-pr-write-run-state-escalate-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a8fbb700bdb7668318669e08c7608046bd9371415e1803a90e15af820ed5e834 cmd=dead35a97c598a310fd2295dfbce4a87f2af6ae810d7bbc13f7e926f06998c23 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":61}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a8fbb700bdb7668318669e08c7608046bd9371415e1803a90e15af820ed5e834 cmd=dead35a97c598a310fd2295dfbce4a87f2af6ae810d7bbc13f7e926f06998c23 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":61}"
+    "probe-123-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=7d5904dad73b33c31514f03bae54c4f19417e1b255360bd476f65fbb07cfec2b cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=7d5904dad73b33c31514f03bae54c4f19417e1b255360bd476f65fbb07cfec2b cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "probe-123-pr-write-run-state-needs-revision-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=7f3d4d799cc7c6d54da6c4ae4e65259c03e467e2b7d7f48d0f9ae2dae61eb4e2 cmd=341efe662edefac787722b11791bc214aa229a7f5c28b755ec5ab2628fa9abca json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":60}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=7f3d4d799cc7c6d54da6c4ae4e65259c03e467e2b7d7f48d0f9ae2dae61eb4e2 cmd=341efe662edefac787722b11791bc214aa229a7f5c28b755ec5ab2628fa9abca json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":60}"
     }
   },
   "expect": {
-    "status": "escalate",
+    "status": "needs-revision",
     "reason": "replay-red",
     "resultIncludes": {
-      "refusal": "replay-red",
-      "sandbox": "no"
+      "pr": 42
     },
     "callLabelsAbsent": [
       "nick-"

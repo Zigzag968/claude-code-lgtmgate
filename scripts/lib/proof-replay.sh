@@ -45,6 +45,8 @@ lm_replay_remedy() {
     replay-hollow) echo "give the box a command that fails without the change, through a new plan" ;;
     replay-timeout) echo "make the command faster or raise replayTimeout on the default branch" ;;
     replay-fixture) echo "add a fixture red on the base and green on the branch, or declare an exception line naming it" ;;
+    replay-proof-wrong) echo "publish a new list through a new plan" ;;
+    replay-proof-wrong-twice) echo "a person decides: fix the branch and relaunch the review, or close the pull request and plan again" ;;
     base-moved) echo "nothing to fix, the next run merges the new base" ;;
     mergeable-conflicting) echo "merge the base into the branch, resolve, push and get it reviewed" ;;
     ready-closed) echo "reopen the pull request" ;;
@@ -156,6 +158,9 @@ lm_replay_r2_dir() {
   r2_dir="$(printf '%s\n' "$scope" | sed -n 2p)"
 }
 
+# lm_fixture_refuse <cause>: the refusal of the fixture box; scripts/ready-replay.sh redefines it (a red record, #824)
+lm_fixture_refuse() { lm_replay_refuse replay-fixture "$1" 1; }
+
 # The engine's fixture box (list-check.cjs flags it): proven by the red/green replay of a fixture of the linked issue, or waived by an
 # exception line naming that fixture. Sets LM_FIXTURE; LM_FIXTURE_ID is the id to tick ('' = none).
 lm_replay_fixture() {
@@ -172,9 +177,9 @@ lm_replay_fixture() {
   while IFS= read -r -d '' fx; do
     if git show "$LM_REPLAY_SHA:$fx" 2>/dev/null | python3 -c 'import json,sys; json.load(sys.stdin)' >/dev/null 2>&1; then found="$fx"; break; fi
   done < "$lm_tmp/fixtures.list"
-  [ -n "$found" ] || lm_replay_refuse replay-fixture "box ac:$id has no valid $r2_dir/$LM_ISSUE-*.json in the diff and no exception line naming it" 1
+  [ -n "$found" ] || lm_fixture_refuse "box ac:$id has no valid $r2_dir/$LM_ISSUE-*.json in the diff and no exception line naming it"
   (r2_replay_tip "$LM_REPLAY_SHA" "$found" "$lm_tmp") 2> "$lm_tmp/fixture.err" \
-    || lm_replay_refuse replay-fixture "$(grep -m 1 '^FAIL:' "$lm_tmp/fixture.err" || tail -n 1 "$lm_tmp/fixture.err")" 1
+    || lm_fixture_refuse "$(grep -m 1 '^FAIL:' "$lm_tmp/fixture.err" || tail -n 1 "$lm_tmp/fixture.err")"
   LM_FIXTURE="ac:$id proven by $found"
   LM_FIXTURE_ID="$id"
   LM_FIXTURE_STATE="proven"

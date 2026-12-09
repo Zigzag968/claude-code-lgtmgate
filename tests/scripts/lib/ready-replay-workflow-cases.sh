@@ -67,7 +67,7 @@ probe_rule_result_lines() {
   qsetup pr-red 'non-regression|0|false'; mkdir -p "$D/t" "$D/work/.pipeline"
   echo untouched > "$D/victim"; ln -s "$D/victim" "$D/work/.pipeline/ready-replay-7"
   call_engine tok.2
-  check_that "probe-rule: a red run writes its exit and refusal" result_is 'REPLAY tok.2 1 no 0 replay-red'
+  check_that "probe-rule: a red run writes its exit and refusal" result_is 'REPLAY tok.2 1 no 0 replay-red 2:0:1:1:-'
   check_that "probe-rule: a link is replaced, its target is not written" test ! -L "$D/work/.pipeline/ready-replay-7" -a "$(cat "$D/victim")" = untouched
 
   qsetup pr-precheck; mkdir -p "$D/t"; review_at "$D" 0000000000000000000000000000000000000000; : > "$D/comments.keep"

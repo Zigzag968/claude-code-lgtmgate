@@ -24,6 +24,8 @@ export ROOT
 . "$ROOT/tests/scripts/lib/ready-replay-session-cases.sh"
 # shellcheck source=lib/ready-replay-workflow-cases.sh
 . "$ROOT/tests/scripts/lib/ready-replay-workflow-cases.sh"
+# shellcheck source=lib/ready-replay-verdict-cases.sh
+. "$ROOT/tests/scripts/lib/ready-replay-verdict-cases.sh"
 
 # ---- draft-refusal (#831): the merge script and the draft state of a pull request ------------
 case_ready_draft_refusal() {
@@ -84,8 +86,18 @@ rdsetup() { # <name>: a ready pull request whose command box and human gate are 
 }
 undos() { grep -c 'gh pr ready 7 --undo' "$D/log" || true; }
 
+rdlist() { # an approved plan whose list is not published yet: RDLIST holds the frozen-list call that publishes it
+  local version_file="$D/version.md" digest
+  rm "$D/issues/9.comments"
+  mkdir -p "$D/work/.pipeline/plans"
+  printf '%s\n' '{"acceptanceItems":[{"text":"the tests pass","humanGate":false,"expectedExit":0,"type":"change","command":"bash t.sh"}],"listChangeReasons":[]}' > "$D/work/.pipeline/plans/issue-9-items.json"
+  printf 'proof-command ac:1: bash t.sh\n' > "$D/work/.pipeline/plans/issue-9-sam.md"
+  ( cd "$D/work" && PATH="$BASE/bin:$PATH" FAKE_LOG="$D/log" FAKE_ISSUES="$D/issues" node "$ROOT/templates/frozen-list.cjs" render 9 1 "$version_file" features/issue-9 o/r "" ) >/dev/null 2>&1
+  digest="$(node "$ROOT/templates/frozen-list.cjs" digest "$version_file")"
+  RDLIST=(frozen-list --number 9 --version 1 --digest "$digest" --branch features/issue-9)
+}
+
 case_ready_redraft() {
-  local version_file digest
   rdsetup ok
   check_that "redraft: a ready ticked pull request, found by its branch" test "$(rdraft redraft --branch features/issue-9)" = 'written/'
   check_that "redraft: it is a draft again" test "$(undos)" = 1
@@ -101,22 +113,15 @@ case_ready_redraft() {
   check_that "redraft: a failed undo" test "$(FAKE_READY_RC=1 rdraft redraft --branch features/issue-9)" = 'failed/write-failed'
   check_that "redraft: failed undo: the ticks are kept" test "$(boxes 1 2)" = '[x][x]'
 
-  rdsetup list
-  rm "$D/issues/9.comments"
-  mkdir -p "$D/work/.pipeline/plans"
-  printf '%s\n' '{"acceptanceItems":[{"text":"the tests pass","humanGate":false,"expectedExit":0,"type":"change","command":"bash t.sh"}],"listChangeReasons":[]}' > "$D/work/.pipeline/plans/issue-9-items.json"
-  printf 'proof-command ac:1: bash t.sh\n' > "$D/work/.pipeline/plans/issue-9-sam.md"
-  version_file="$D/version.md"
-  ( cd "$D/work" && PATH="$BASE/bin:$PATH" FAKE_LOG="$D/log" FAKE_ISSUES="$D/issues" node "$ROOT/templates/frozen-list.cjs" render 9 1 "$version_file" features/issue-9 o/r "" ) >/dev/null 2>&1
-  digest="$(node "$ROOT/templates/frozen-list.cjs" digest "$version_file")"
-  set -- frozen-list --number 9 --version 1 --digest "$digest" --branch features/issue-9
+  rdsetup list; rdlist
+  set -- "${RDLIST[@]}"
   check_that "redraft: a new list is not posted when the redraft fails" test "$(FAKE_READY_RC=1 rdraft "$@")" = 'failed/redraft-failed'
   check_that "redraft: failed redraft: no comment on the issue" test "$(grep -c 'gh issue comment' "$D/log" || true)" = 0
   check_that "redraft: a new list is published" test "$(rdraft "$@")" = 'written/'
   check_that "redraft: the pull request is redrafted before the post" test "$(line_of 'gh pr ready 7 --undo')" -lt "$(line_of 'gh issue comment 9')"
 }
 
-ALL="green write-failure all-reds prechecks status slices sandbox probe-rule resume-sandbox resume-prepare empty-prepare draft-refusal record-reuse redraft"
+ALL="green write-failure all-reds prechecks status slices sandbox probe-rule resume-sandbox resume-prepare empty-prepare draft-refusal record-reuse redraft proof-wrong standing stale-slice redraft-unreadable"
 SELECTED="${1:-$ALL}"
 for name in $SELECTED; do
   case " $ALL " in

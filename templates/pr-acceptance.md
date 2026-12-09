@@ -43,7 +43,7 @@ Morgan runs / inspects each item, then :
 - With ids (an `<!-- ac:N -->` comment after each checkbox) Morgan does not edit the body: she returns
   `boxes` (`{id, proven, proof}` for EACH box, one that already reads `[x]` included: she proves every box
   again at every round, and a box with no proven entry this round is not proven whatever the body shows) and
-  the engine ticks nothing: the merge script replays each command box of a linked pull request and ticks it. A `[human-gate]` box is never ticked by the
+  the engine ticks nothing: the ready replay and the merge script replay each command box of a linked pull request and tick it. A `[human-gate]` box is never ticked by the
   script or the engine and is settled only by the body showing it checked by a person (her `proven` means nothing for it).
   A proven box whose command is not in the review record is informative: the verdict is unchanged, the replay at merge
   judges the command. A run without ids keeps the manual tick: Morgan checks the box

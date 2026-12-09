@@ -157,8 +157,8 @@ case_ready_all_reds() {
   check_that "all-reds: the second red box is returned too" has 'ready-replay: REFUSED replay-red: box ac:3 expected 0, got 2 then 2 (retry)'
   check_that "all-reds: a hollow box is returned beside them" has 'ready-replay: REFUSED replay-hollow: change box ac:4'
   check_that "all-reds: the refusal names the script to run again" has 'then run scripts/ready-replay.sh 7 again; see docs/consumer-reference.md (replay-red)'
-  check_that "all-reds: one record, reading red" test "$(grep -c '^<!-- pipeline-proof-replay ' "$D/log.comment")" = 1
-  check_that "all-reds: the record verdict" field_is "$D/log.comment" verdict=red
+  check_that "all-reds: one record" test "$(grep -c '^<!-- pipeline-proof-replay ' "$D/log.comment")" = 1
+  check_that "all-reds: the record verdict: a hollow box is a wrong proof" field_is "$D/log.comment" verdict=proof-wrong
   check_that "all-reds: the record names every refused box" field_is "$D/log.comment" red=2,3,4
   check_that "all-reds: a red box does not run on the old version" said "- ac:3 change: \`bash -c 'exit 2'\` expected 0, got 2 then 2 (retry), old version not run"
   check_that "all-reds: the command boxes are unticked" test "$(boxes 1 2 3 4)" = '[ ][ ][ ][ ]'
@@ -179,7 +179,10 @@ case_ready_prechecks() {
   r2_setup ready-pc-fx-control 'open type:feature' 1; rbranch t.sh "echo ran >> '$D/ran'"; qrun
   expect_ready "prechecks: control, a fixture proven"
   r2_setup ready-pc-fx 'open type:feature' 0; rbranch t.sh "echo ran >> '$D/ran'"; qrun
-  expect_refused_before "prechecks: a missing fixture" 'ready-replay: REFUSED replay-fixture:' 1
+  expect_ready_refusal "prechecks: a missing fixture" 'ready-replay: REFUSED replay-fixture:' 1
+  check_that "prechecks: a missing fixture: no box command ran" test ! -e "$D/ran"
+  check_that "prechecks: a missing fixture: one record" test "$(grep -c '^<!-- pipeline-proof-replay ' "$D/log.comment")" = 1
+  check_that "prechecks: a missing fixture: no tick, status or undraft" test ! -e "$D/log.patch" -a "$(status_calls)" = 0 -a "$(grep -c 'gh pr ready' "$D/log" || true)" = 0
 
   pc_refusals
   pc_merge
