@@ -202,7 +202,8 @@ for x in p:
     print(x)' "$1" 2>/dev/null
 }
 # r2_replay_tip <tip> <fixture-path> <tmp>: the fixture must replay green with the PR workflow and red with the base one
-# (offline, OFFLINE_STRICT=1: a failed run exits non-zero). Refused when the base has no runner.
+# (offline). The runner is the one on origin/base, which may predate #872 and then exits 0 on a failed run unless
+# OFFLINE_STRICT=1 is set: the prefix stays on purpose (ignored by a newer runner). Refused when the base has no runner.
 r2_replay_tip() {
   local t="$1" fx="$2" d="$3/r2-replay" out
   git cat-file -e "origin/$LM_BASE:scripts/run-offline.cjs" 2>/dev/null || r2_fail "r2-replay: no scripts/run-offline.cjs on origin/$LM_BASE, the fixture cannot be replayed (replay-fixture)"

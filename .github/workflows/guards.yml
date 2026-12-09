@@ -58,9 +58,9 @@ jobs:
       - name: Canonical guard net
         run: bash tests/templates/test-canonical-guards.sh
       - name: Offline flow suite
-        run: FLOW_SUITE_STRICT=1 node scripts/run-flow-suite.cjs
+        run: node scripts/run-flow-suite.cjs
       - name: Offline record/replay harness (raw fixtures, real parsers)
-        run: OFFLINE_STRICT=1 node scripts/run-offline.cjs --all fixtures
+        run: node scripts/run-offline.cjs --all fixtures
       - name: run-offline self-test
         run: bash tests/scripts/test-run-offline.sh
       - name: capture-incident self-test

@@ -363,6 +363,18 @@ Printed by `hooks/SessionStart/inject_stub.py` at session start; the guard does 
 |---|---|---|---|
 | `.pipeline/ not ignored` | `_pipeline_ignore_hint` of `hooks/SessionStart/inject_stub.py` | `- Fast launches by reference are not used: .pipeline/ is not git-ignored in this repository (a missed gain, not an error). Add the line .pipeline/ to .gitignore.` | Add the line `.pipeline/` to the repository `.gitignore` (or run `/lgtmgate:init`), commit and push; nothing is lost but the faster launch. |
 
+## Test runner exit codes
+
+A proof box that runs `scripts/run-offline.cjs` or `scripts/run-flow-suite.cjs` is decided by its exit code; the guard does not check this section.
+
+| name | raised at | what the user sees | remedy |
+|---|---|---|---|
+| `run-offline exit 1` | `scripts/run-offline.cjs`, a fixture failed or the harness errored | `FAIL: <fixture> ...` lines, last line `[offline] status=fail|harness-error passed=<n> failed=<n>`, exit 1 | Read the FAIL lines above the last line, fix the engine or the fixture, rerun. |
+| `run-offline exit 0` | `scripts/run-offline.cjs`, every fixture passed, or `--report-only` was given | `[offline] status=ok ...` (or the `fail` trailer with `--report-only`), exit 0 | None when the trailer reads `status=ok`; with `--report-only` read the trailer, the exit code says nothing. |
+| `run-flow-suite exit 1` | `scripts/run-flow-suite.cjs`, a flow case failed or the harness errored | `FAIL — <case>` lines, last line `[flow-suite] status=<status> passed=<n> failed=<n>` or `status=harness-error`, exit 1 | Read the FAIL lines above the last line, fix the engine or the case, rerun. |
+| `run-flow-suite exit 0` | `scripts/run-flow-suite.cjs`, every case passed, or `--report-only` was given | `[flow-suite] status=test-ok ...`, exit 0 | None when no case failed; with `--report-only` read the trailer. |
+| `--report-only` | both runners | exit 0 after a completed run even when a fixture or case failed; a harness error still exits 1 | Use it only for a baseline capture that diffs FAIL names; never in a proof box. |
+
 ## Prerequisites
 
 | name | raised at | what the user sees | remedy |
