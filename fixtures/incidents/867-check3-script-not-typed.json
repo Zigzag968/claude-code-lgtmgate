@@ -1,0 +1,143 @@
+{
+  "name": "867-check3-script-not-typed",
+  "note": "Check 3 of the review preflight carries the run-configured.cjs lines (test and baseline), never the configured command text: a test command with a command substitution of git and a pipe is read from the worktree configuration by the script, so the session guard has no compound git form to refuse (#867).",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 132,
+    "brief": "fix slugify accents",
+    "worktreePath": "/wt/root/issue-132",
+    "config": {
+      "commands": {
+        "test": "sha=$(git rev-parse HEAD) && echo \"$sha\" | head -c 12"
+      },
+      "regressionGuard": {
+        "baselineCmd": "bash scripts/baseline.sh"
+      }
+    },
+    "mode": "auto"
+  },
+  "calls": {
+    "probe-132-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-132-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=0d0db32cc24b7506d235ccd0a34ec99f02ce4373fdbd1305b00aab1497b811c4 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=0d0db32cc24b7506d235ccd0a34ec99f02ce4373fdbd1305b00aab1497b811c4 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-132-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "diagnose-issue-132": {
+      "confirmed": true,
+      "evidence": "reproduced: `node -e` prints the wrong slug",
+      "actualCause": "accent stripping",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-132-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] `npm test` passes",
+      "rationale": "",
+      "targetFiles": [
+        "src/slugify.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceChecklist": "- [ ] `npm test` passes"
+    },
+    "plan-check-132-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-132-preflight-dev-r0": {
+      "line": "PROBE name=preflight exit=0 sha=4bdeda47f0f6da268b4ba8e6c9859cf4722df806996b568458597946eb068401 cmd=1ba4b2d61954e846a886238f386d1c271371b8b1d11d2cb7fa1e5d227a319676 json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/wt/root/.git/worktrees/issue-132\",\"writable\":true}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=4bdeda47f0f6da268b4ba8e6c9859cf4722df806996b568458597946eb068401 cmd=1ba4b2d61954e846a886238f386d1c271371b8b1d11d2cb7fa1e5d227a319676 json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/wt/root/.git/worktrees/issue-132\",\"writable\":true}"
+    },
+    "nick-issue-132": {
+      "prNumber": 42,
+      "branch": "features/issue-132",
+      "testsPass": true,
+      "summary": "opened PR #42"
+    },
+    "probe-132-preflight-branch-r0": {
+      "line": "PROBE name=preflight exit=0 sha=406ca30a9535d79799e921ad32d26944d2f86e9ea34b60d2f2a7a325a421d02f cmd=fe4e42af49bf2933e91beb721047df05703387e52ee531b16adc276ba1293ba1 json={\"mode\":\"branch\",\"headRef\":\"features/issue-132\",\"branchPrefix\":\"\"}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=406ca30a9535d79799e921ad32d26944d2f86e9ea34b60d2f2a7a325a421d02f cmd=fe4e42af49bf2933e91beb721047df05703387e52ee531b16adc276ba1293ba1 json={\"mode\":\"branch\",\"headRef\":\"features/issue-132\",\"branchPrefix\":\"\"}"
+    },
+    "probe-132-git-rev-list-count-worktree-behind-42-r0": {
+      "line": "PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}",
+      "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
+    },
+    "preflight-132-42-0": {
+      "pass": false,
+      "issues": [
+        "check 3 failed: test 'tests.test_a::test_new' fails on HEAD and is absent from the baseline log"
+      ],
+      "failedChecks": [],
+      "testCommandRun": "_"
+    },
+    "preflight-132-42-1": {
+      "pass": false,
+      "issues": [
+        "check 3 failed: test 'tests.test_a::test_new' fails on HEAD and is absent from the baseline log"
+      ],
+      "failedChecks": [],
+      "testCommandRun": "_"
+    },
+    "nick-preflight-fix-132-42": {
+      "prNumber": 42,
+      "branch": "features/issue-132",
+      "testsPass": true,
+      "summary": "opened PR #42"
+    },
+    "probe-132-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ab8dd48d013a77d7fee480fe00cd8d1bdd9412ca7c727771934077002950b9ed json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ab8dd48d013a77d7fee480fe00cd8d1bdd9412ca7c727771934077002950b9ed json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-132-pr-write-run-state-dev-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=fc4efd7df9cf5cd2524572d4cf6912330b1a5177c375f8f58917606579e80504 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=fc4efd7df9cf5cd2524572d4cf6912330b1a5177c375f8f58917606579e80504 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-132-pr-write-run-state-review-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=122d1a106a8a2a19a7495e53db04f28244f8d64b22b2350d9a3976263d07c739 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=122d1a106a8a2a19a7495e53db04f28244f8d64b22b2350d9a3976263d07c739 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-132-pr-write-run-state-preflight-stuck-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=bcedd25b73236bc2d92703749dec503955aa1a4aa3dab409373815256f8e2e4d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=bcedd25b73236bc2d92703749dec503955aa1a4aa3dab409373815256f8e2e4d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-132-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=ce8ad82d9a603cb2b3cbc3abcc83a14421a34c8b0950b5006e3a68c76106d1dc json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=74853f21deb9b722b883d9048fc70597327b5d015a3351ab8a5aa782afe54e4b"
+    }
+  },
+  "expect": {
+    "status": "preflight-stuck",
+    "logsInclude": [
+      "tests.test_a::test_new"
+    ],
+    "promptIncludes": [
+      {
+        "label": "preflight-132-42-0",
+        "nth": 0,
+        "includes": [
+          "run-configured.cjs' test --worktree '/wt/root/issue-132'",
+          "run-configured.cjs' baseline --worktree '/wt/root/issue-132' --base 'develop'",
+          "otherwise testCommandRun is report-only and never changes the verdict"
+        ]
+      }
+    ],
+    "promptExcludes": [
+      {
+        "label": "preflight-132-42-0",
+        "nth": 0,
+        "excludes": [
+          "$(git rev-parse HEAD)",
+          "bash scripts/baseline.sh"
+        ]
+      }
+    ]
+  }
+}

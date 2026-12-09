@@ -465,6 +465,8 @@ const regressionGuard = config.regressionGuard || {}
 const testGlob = regressionGuard.testGlob || ''
 const testFunctionPattern = regressionGuard.testFnPattern || 'func test'
 const baselineCommand = regressionGuard.baselineCmd || ''
+// #867: the first issue of a check-3 failure when the session refused the script call (nothing ran: not a red test)
+const CHECK3_NOT_RUN = 'check-3-not-run:'
 const provisionLinks = config.provision?.extraLinks || []
 const canonicalStringBan = config.preflight?.canonicalStringBan || []
 // preflight.envNote: free-form, run-specific environment constraints from the Lead (e.g. "the browser
@@ -5295,12 +5297,17 @@ if (after('review', entryStage)) {
 
   // Preflight check 3 — same set-diff rule as the regression guard, stated once (#617): a red whose
   // failing names are all in the baseline log is pre-existing and must not park every PR.
+  // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
+  // worktree configuration; the model types one short line and never the configured command text.
+  const check3Line = (key) =>
+    `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
+    (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
   const check3BaselineRule = baselineCommand
-    ? `BASELINE RULE: run the baseline capture command below (export WORKTREE="${worktreePath}" and BASE_BRANCH="${baseBranch}" first), ` +
+    ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself), ` +
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
       `or its source file is in \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`. ` +
       `Failures whose exact name is in the baseline log (and not in that list) are PRE-EXISTING: check 3 PASSES and each is listed in issues[] as advisory \`pre-existing failure: <name>\`.\n` +
-      `${baselineCommand}\n`
+      `${check3Line('baseline')}\n`
     : `BASELINE RULE: no regression baseline is configured (regressionGuard.baselineCmd is empty), so any failing or erroring test fails check 3.\n`
 
   // Artifact-proof gate — lane-agnostic, shared by both Morgan prompts below (initial +
@@ -5370,6 +5377,10 @@ if (after('review', entryStage)) {
       return
     }
     log(`Preflight check-3 command as run: ${ran}`)
+    if (commands.test) {
+      if (!ran.includes(check3Line('test'))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
+      return
+    }
     const head = String(testCommand).split(';')[0].trim()
     if (head && !ran.includes(head)) log(`WARNING: preflight check-3 drift — reported command does not contain the configured head "${head}"`)
   }
@@ -5395,15 +5406,25 @@ if (after('review', entryStage)) {
           ? `1. test ! -e "${worktreePath}/.env" — env file/symlink MUST be ABSENT (this project runs envless by contract)\n`
           : `1. test -L "${worktreePath}/.env" — env symlink present\n`) +
       `2. git -C "${worktreePath}" diff --cached --name-only | head -5 — no stray staged files\n` +
-      `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
-      `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
-      `re-quote or improvise another runner — a bare \`pytest\` is NOT this command. ` +
-      `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
-      `Report in \`testCommandRun\` the command you actually ran, verbatim: a command that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
-      `--- BEGIN TEST COMMAND (run verbatim) ---\n` +
-      `cd "${worktreePath}"\n` +
-      `${testCommand}\n` +
-      `--- END TEST COMMAND ---\n` +
+      (commands.test
+        ? `3. Unit suite still green. Run EXACTLY the one line below, ONCE, with the Bash timeout set to 600000. ` +
+          `The script reads the configured test command and runs it as written: its output and exit code are the suite's own. ` +
+          `Do NOT run the configured test command yourself, nor any other command for this check; do NOT substitute, simplify, split, re-quote or improvise another runner. ` +
+          `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
+          `NOT-RUN RULE: if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, the suite did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form. ` +
+          `Report in \`testCommandRun\` the line you ran, verbatim: a line that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
+          `--- BEGIN CHECK-3 COMMAND (run verbatim) ---\n` +
+          `${check3Line('test')}\n` +
+          `--- END CHECK-3 COMMAND ---\n`
+        : `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
+          `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
+          `re-quote or improvise another runner — a bare \`pytest\` is NOT this command. ` +
+          `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
+          `Report in \`testCommandRun\` the command you actually ran, verbatim: a command that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
+          `--- BEGIN TEST COMMAND (run verbatim) ---\n` +
+          `cd "${worktreePath}"\n` +
+          `${testCommand}\n` +
+          `--- END TEST COMMAND ---\n`) +
       `${check3BaselineRule}` +
       `ADVISORY checks (require live GitHub/gh access):\n` +
       (banPattern
@@ -5480,15 +5501,18 @@ if (after('review', entryStage)) {
       `second preflight fails and the workflow escalates for the Lead/human.`
     )
     if (simulate) preflightFixPromptPreview = nickFixPrompt
-    const redraftStop = await redraftBeforeNick({ pr, round: currentRound })
+    // #867: a refused script call is not a defect Nick can fix: no Nick call, one more preflight with a fresh agent
+    const notRun = foldedIssues.some((entry) => String(entry).startsWith(CHECK3_NOT_RUN))
+    if (notRun) log('Preflight check 3 did not run (session guard refusal): skipping the Nick fix, retrying the preflight once')
+    const redraftStop = notRun ? null : await redraftBeforeNick({ pr, round: currentRound })
     if (redraftStop) return redraftStop
-    const nickFix = await callAgentSafe(
+    const nickFix = notRun ? null : await callAgentSafe(
       'nick',
       nickFixPrompt,
       { agentType: 'Nick', label: `nick-preflight-fix-${issue}-${pr}`, model: 'sonnet' },
       currentRound,
     )
-    if (isAgentDeath(nickFix)) {
+    if (!notRun && isAgentDeath(nickFix)) {
       return finish(STATUS['dev-died'], { pr, issue, round: currentRound, trace })
     }
 
