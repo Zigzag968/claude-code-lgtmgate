@@ -28,7 +28,8 @@ A replay comment whose verdict states a proof outcome starts with one machine li
 - `sha`: the commit proved. `base`: the base tip merged into it. `tree`: the git tree of `sha`. `list`: the frozen list version.
 - `keys`: the first 16 hex digits of the sha256 of the JSON array of `replayPrepare`, `replayEnv`, `replayTimeout` and `testPaths`, defaults applied.
 - `sandbox`: `no` when the replay ran outside the harness sandbox, `yes` inside it (the ready replay only).
-- `verdict`: `green`; `red` (`replay-red`, `replay-timeout`, `replay-fixture`); `proof-wrong` (`replay-hollow`). `red`: the refused box ids, or `none`.
+- `verdict`: `green`; `red` (`replay-red`, `replay-timeout`, `replay-fixture`); `proof-wrong` (`replay-hollow` on the merge replay; a wrong proof on the ready replay, Ready replay). `red`: the refused box ids, or `none`; a refused fixture box is named too.
+- `codes`: `id:expected:first:final:old` per red box, comma separated, `-` for a code that does not exist; the field is there when `red` names a box.
 - `fixture`: `proven`, `waived`, `none` or `unproven`.
 
 Any other outcome (an environment refusal, `base-moved`, `replay-body`) keeps the bare `pr= sha=` line, which is not a record and cancels none.
@@ -53,7 +54,7 @@ Any doubt, an unreadable input included, replays. The refusal names are in [cons
 3. Pre-checks, which write nothing: review freshness, the verdict and the frozen list, the link to an issue, open boxes without id, declared exceptions, R2 waivers, the replay keys and body boxes, the base merged into the head, the fixture box.
 4. A valid green record of this pull request (Replay record) stands for the proofs: no box runs and no comment is posted; the head is read again, then the proven boxes are ticked, the status is set and, with no open human gate, the pull request is taken out of draft. With `--record-only` and no such record the script writes nothing and exits 1. Otherwise, untick the command boxes.
 5. On the merged commit, in a fresh clone of `origin` to which only that commit is added (branches and tags are those the merge replay sees): `replayPrepare`, the audit of the merged tree when the repository holds one, every command box, then the old version. Every refused box is reported, not only the first.
-6. A red posts one record and changes nothing else.
+6. A red posts one record and changes nothing else. Outside a sandbox, a red whose proof is at fault is recorded `proof-wrong` (`replay-proof-wrong`), in three cases: a `change` box already passes on the old version; a box is red on two heads of one list version; or, with `--after-no-change` (the caller's fix round changed nothing), it is still red on the same head. A second wrong proof on the pull request prints `replay-proof-wrong-twice`. A missing fixture posts one `red` record.
 7. On green, in this order: the PR head is read again, the record is posted, the proven boxes are ticked, the commit status `lgtmgate/proof-replay` is set on the PR head, the pull request is taken out of draft.
 
 When a human gate is unticked at the start, the verdict and the gates are not checked, and the pull request stays in draft.
@@ -66,7 +67,7 @@ The status `lgtmgate/proof-replay` is set by this script and by the merge script
 
 ### Run by the workflow
 
-A run that holds a frozen list replays it before it answers `ready` (after the reviewer's LGTM) or `ready-pending-human` (only human gates are left: the pull request stays in draft and nothing is squashed), by the bare plugin command `lgtmgate-ready-replay <N> [-R owner/repo] --dir <worktree> --slice 540 --token <t>`, which runs `scripts/ready-replay.sh`. `ready` then means the replay was green (`replay: green`). A run with no frozen list, or a pull request the script finds unlinked, is `ready` with `replay: none`: nothing was replayed. Any other outcome ends the run `escalate` and starts no fix round (reasons in [consumer-reference.md](consumer-reference.md), Run reasons). The permission and sandbox settings are in [consumer-reference.md](consumer-reference.md) (Prerequisites).
+A run that holds a frozen list replays it before it answers `ready` (after the reviewer's LGTM) or `ready-pending-human` (only human gates are left: the pull request stays in draft and nothing is squashed), by the bare plugin command `lgtmgate-ready-replay <N> [-R owner/repo] --dir <worktree> --slice 540 --token <t>`, which runs `scripts/ready-replay.sh`. `ready` then means the replay was green (`replay: green`). A run with no frozen list, or a pull request the script finds unlinked, is `ready` with `replay: none`: nothing was replayed. A red (`replay-red`, `replay-timeout`, `replay-fixture`) is a fix round: Nick gets the red boxes, then the reviewer reads the new head and the replay runs again; when Nick changes nothing, the same head is replayed with `--after-no-change`. A wrong proof ends the run `needs-revision` (back to the plan) and a second one `escalate`. A review relaunch on a head whose standing record is red calls Nick first; a red seen in a sandbox only leaves no standing record. Any other outcome ends the run `escalate` and starts no fix round (reasons in [consumer-reference.md](consumer-reference.md), Run reasons). The permission and sandbox settings are in [consumer-reference.md](consumer-reference.md) (Prerequisites).
 
 The token of the call comes from the clock of the merge-state read, else from one read of the clock. After the person ticked the gate, the relaunched review reuses the record: when a squash is due, the run first asks with `--record-only`, and a valid record means nothing is squashed or replayed again.
 
@@ -75,7 +76,7 @@ A pull request that changes goes back to draft: before its first call to Nick, a
 With `--dir <checkout>` the script moves into that checkout and writes one result line in `<checkout>/.pipeline/ready-replay-<N>`, which the workflow reads back:
 
 ```
-REPLAY <token> <exit> <yes|no sandbox> <steps done> <refusal names, or ->
+REPLAY <token> <exit> <yes|no sandbox> <steps done> <refusal names, or -> [<box codes>]
 ```
 
 A line whose token is not the one of the call is not read as its result.
@@ -155,6 +156,10 @@ When `replayPrepare` is empty and every command box is red, the replay refuses `
 - With `--slice`, the branches and tags of the kept clone are those read at the first call.
 - With `--slice`, the folder stays when a pause is never resumed, its state is not authenticated (a command of the pull request could write it) and its step logs hold raw output until the replay concludes.
 - With `--slice`, a lock whose process id was reused by another process reads as held.
+- A code that is wrong in a way the first fix round does not repair reads as a wrong proof: a bad fix and a wrong proof each cost one new plan.
+- A box whose result depends on an action done after the LGTM cannot be proven: it stays red until it is read as a wrong proof.
+- The replay records are not authenticated beyond the account and the edit time of the comment.
+- A red record posted by the merge replay is not judged when it is posted; the next ready replay reads it.
 
 ## What the review record does and does not say
 
