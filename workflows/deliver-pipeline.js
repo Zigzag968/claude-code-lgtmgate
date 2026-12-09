@@ -5501,18 +5501,21 @@ if (after('review', entryStage)) {
       `second preflight fails and the workflow escalates for the Lead/human.`
     )
     if (simulate) preflightFixPromptPreview = nickFixPrompt
-    // #867: a refused script call is not a defect Nick can fix: no Nick call, one more preflight with a fresh agent
+    // #867: a refused script call is not a defect Nick can fix: no Nick call, the run ends preflight-stuck with the label
     const notRun = foldedIssues.some((entry) => String(entry).startsWith(CHECK3_NOT_RUN))
-    if (notRun) log('Preflight check 3 did not run (session guard refusal): skipping the Nick fix, retrying the preflight once')
-    const redraftStop = notRun ? null : await redraftBeforeNick({ pr, round: currentRound })
+    if (notRun) {
+      log('Preflight check 3 did not run (session guard refusal): skipping the Nick fix, ending preflight-stuck')
+      return finish(STATUS['preflight-stuck'], { pr, issue, round: currentRound, issues: foldedIssues, relaunch: { entryStage: 'review', prNumber: pr, planPath }, trace })
+    }
+    const redraftStop = await redraftBeforeNick({ pr, round: currentRound })
     if (redraftStop) return redraftStop
-    const nickFix = notRun ? null : await callAgentSafe(
+    const nickFix = await callAgentSafe(
       'nick',
       nickFixPrompt,
       { agentType: 'Nick', label: `nick-preflight-fix-${issue}-${pr}`, model: 'sonnet' },
       currentRound,
     )
-    if (!notRun && isAgentDeath(nickFix)) {
+    if (isAgentDeath(nickFix)) {
       return finish(STATUS['dev-died'], { pr, issue, round: currentRound, trace })
     }
 

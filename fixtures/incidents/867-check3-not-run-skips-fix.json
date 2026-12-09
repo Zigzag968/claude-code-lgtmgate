@@ -1,6 +1,6 @@
 {
   "name": "867-check3-not-run-skips-fix",
-  "note": "A refused script call is labelled check-3-not-run: (nothing ran, not a red test) and no Nick fix is called: the preflight is run once more and the run ends preflight-stuck with the label (#867).",
+  "note": "A refused script call is labelled check-3-not-run: (nothing ran, not a red test) and no Nick fix is called and the run ends preflight-stuck with the label (#867).",
   "args": {
     "pluginRoot": "/plugin",
     "issue": 132,
@@ -71,14 +71,6 @@
       "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
     },
     "preflight-132-42-0": {
-      "pass": false,
-      "issues": [
-        "check-3-not-run: Refusing to run it"
-      ],
-      "failedChecks": [],
-      "testCommandRun": "_"
-    },
-    "preflight-132-42-1": {
       "pass": false,
       "issues": [
         "check-3-not-run: Refusing to run it"
