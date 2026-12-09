@@ -2910,7 +2910,9 @@ await testCase('T848c probe(): the retry of a gated write omits --no-reuse; a re
   if (!t) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
   const gated = await t.run([t.miscopy, t.exact])
   const read = await t.run([t.miscopy, t.exact], { gateCmd: false })
+  const notRun = await t.run([t.refused, t.exact])
   const checks = [
+    eq('after command-not-run the retry keeps --no-reuse (no record of this call to reuse)', notRun.prompts[1].includes('--no-reuse'), true),
     eq('the first prompt of a gated write holds --no-reuse', gated.prompts[0].includes('--no-reuse'), true),
     eq('its retry does not', gated.prompts[1].includes('--no-reuse'), false),
     eq('the retry keeps the expect-cmd guard', gated.prompts[1].includes('--expect-cmd'), true),

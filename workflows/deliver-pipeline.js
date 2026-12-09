@@ -3434,12 +3434,14 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     return { parsed }
   }
   // #486/#678/#848: a probe that ends command-not-run, sha-mismatch, line-mismatch, unparseable-verify (or, for a read,
-  // unparseable-line) runs once more with a fresh agent. A gated write is retried WITHOUT --no-reuse: the script then prints
-  // its stored record and never writes twice.
+  // unparseable-line) runs once more with a fresh agent. A gated write whose result copy failed is retried WITHOUT --no-reuse:
+  // the script then prints its stored record and never writes twice; after command-not-run it keeps --no-reuse.
   let outcome = await attempt()
   if (probeRetryable(outcome.reason, gateCommand)) {
     log(`probe ${name}/${label}: ${outcome.reason} — running the probe once more with a fresh agent`)
-    if (gateCommand && noReuse) {
+    // Only a copy-class failure follows a PROBE line printed by this call's own --no-reuse run, so only then may the script
+    // re-print its stored record; after command-not-run no record of this call exists (an earlier launch's must not be served).
+    if (gateCommand && noReuse && outcome.reason !== 'command-not-run') {
       prompt = promptFor(probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse: false, expectCmd: want, cmdB64: base64Utf8(sent) }))
     }
     outcome = await attempt()
