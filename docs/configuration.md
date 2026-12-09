@@ -49,9 +49,10 @@ Restart Claude Code to apply. The marketplace's `lgtmgate` entry carries `ref: "
 The default behavior is deliberately conservative, but most of it can be tuned per project or per run through `.claude/pipeline.config.json`:
 
 - **Model per role** (`models`): run Sam/Morgan/the plan auditor on a cheaper or faster model than the sonnet default, or a stronger one for a codebase where the plan quality matters more than the cost. Theo and Nick stay fixed: diagnosis and implementation are where a weaker model costs the most downstream.
-- **Adversarial plan audit** (`planAudit`, off by default): for changes where a bad plan is expensive to unwind; see [How a run goes](../README.md#how-a-run-goes).
+- **Adversarial plan audit** (`planAudit`, off by default): for changes where a bad plan is expensive to unwind; see the `planAudit` row of the table below.
 - **Plan-freshness gate** (`planFreshness`): `advisory` (warn and continue), `gate` (stop and wait), or `off`, controlling how strictly the pipeline reacts when a file Sam's plan targeted has moved on the base branch before Nick starts.
 - **Regression guard** (`regressionGuard`): point `baselineCmd` at your own baseline-capture command so "did this change break something else" means something specific to your suite, not a generic re-run.
+- **Direction docs**: `/lgtmgate:init` offers to scaffold `VISION.md`, `ARCHITECTURE.md` and `docs/codemap.md`; the agents read them only through the `@VISION.md` and `@ARCHITECTURE.md` imports in `CLAUDE.md`.
 - **`.env` policy** (`preflight.envSymlink`): `required`, `forbidden`, or `ignore`, matching projects that assume a `.env`, projects that forbid one by design, and everything in between.
 
 ## Configuration reference
@@ -87,7 +88,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 | `stack` | target stack string handed to the plan auditor; empty → inferred from the worktree |
 | `preflight.envNote` | free-form operator note injected verbatim ahead of every preflight check, notably the HARD test-command check (see the trust warning below) |
 | `preflight.envSymlink` | `required` (default, current behavior) / `forbidden` (envless-by-contract projects: preflight asserts `.env` is ABSENT) / `ignore` (check omitted; the template written by init ships `ignore`, and init sets `required` when a `.env`/`.env.example` exists); enum-validated, the value is never interpolated into agent text |
-| `provision.extraLinks` | `[{ "src": "<path>", "dst": "<path>" }]`: links from the main checkout into the worktree. `src` and `dst` are relative paths made of `[A-Za-z0-9._/-]` only, with no leading `-` or `/` and no empty, `.` or `..` segment; an entry that breaks this throws `Invalid provision.extraLinks entry` before anything runs |
+| `provision.extraLinks` | `[{ "src": "<path>", "dst": "<path>" }]`: links from the main checkout into the worktree. `src` and `dst` are relative paths made of `[A-Za-z0-9._/-]` only, with no leading `-` or `/` and no empty, `.` or `..` segment; an entry that breaks this throws `Invalid provision.extraLinks entry` before anything runs; each `/<dst>` is written to the clone's `info/exclude`, shared by all its worktrees |
 | `provision.extraLinks[].optional` | marks a configured link as soft: it reaches the script after a `--soft` marker; absent at provision time it is skipped with a warning (`WARN optional src missing:`) instead of a hard `provision-failed` escalate, present it is linked; a config with only optional links and no script skips loudly. A run with a plugin root uses the plugin's own script, so there is nothing to refresh; a worktree copy of `scripts/provision-worktree.sh` is read only on a run without one (an older copy fails with a usage error when an optional link is configured) |
 
 A dependency install blocked by sandbox TLS is reported as a blocker, never bypassed. The two
@@ -105,7 +106,7 @@ constraints.
 Every value in `.claude/pipeline.config.json` reaches an
 agent as command text or as authoritative instruction: `commands.build`, `commands.test`,
 `commands.format`, `regressionGuard.baselineCmd`, `baseBranch`, `branchPrefix`,
-`preflight.envNote`, `stack`, `repo`, `worktreeRoot` (its only check is that it is absolute) and the `ciChecks` names are all interpolated raw into strings an agent is instructed to run or
+`preflight.envNote`, `stack`, `repo`, `replayPrepare` (a shell command the replay runs), `replayEnv` (names of variables the replay exposes to the commands), `worktreeRoot` (its only check is that it is absolute) and the `ciChecks` names are all interpolated raw into strings an agent is instructed to run or
 treat as authoritative, with no quoting or validation, except `provision.extraLinks`, the only one of
 these keys with a path and metacharacter guard in code (`safeLinkPath` in
 `workflows/deliver-pipeline.js`). A pull request touching only `pipeline.config.json` is therefore

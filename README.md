@@ -43,7 +43,7 @@ Boxes (command, expected, final code, old version):
 Human gates: none
 ```
 
-A `change` criterion is also run on the code from before the pull request, where it has to give a different result (`old version 1`): the command measures the change itself. A `non-regression` criterion checks that what worked still works. A red proof stops the pull request from becoming ready, and stops the merge.
+A `change` criterion is also run on the code from before the pull request, where it has to give a different result (`old version 1`): so a command that already passed before the change is refused. A `non-regression` criterion checks that what worked still works. A red proof stops the pull request from becoming ready, and stops the merge.
 
 ## Install
 
@@ -68,6 +68,8 @@ Requirements:
 - `gh`, signed in, and `git` with a GitHub remote.
 - Node.js, `jq`, Python 3.7 or later, and `bash`.
 - At least one CI check on your pull requests: the merge script waits for it.
+
+The proof replay runs in a fresh clone with nothing installed: a project with dependencies sets `replayPrepare` ([keys](docs/consumer-reference.md#proof-replay-keys)). Unattended runs need the permission `Bash(lgtmgate-ready-replay:*)` ([prerequisites](docs/consumer-reference.md#prerequisites)).
 
 Details, manual install and updates: [docs/configuration.md](docs/configuration.md).
 
@@ -95,7 +97,7 @@ Your Claude Code session becomes the **Lead**. It launches a workflow, a script 
 | Replay | a script | runs the criteria's commands on your machine; green ticks the command boxes and takes the pull request out of draft, unless a human gate is open |
 | Merge | the Lead, on your order | the merge script reuses the green replay when nothing changed, otherwise replays, then waits for CI and merges |
 
-When Morgan requests changes, Nick fixes and Morgan reviews again, up to three rounds, then the run comes to you. A red replay is fixed like a review round; a proof that is itself wrong goes back to the plan once, then comes to you. A pull request that changes goes back to draft until the replay is green again. Nick and Morgan are separate agents with separate contexts: the author and the reviewer of the code differ, though both default to the same model.
+When Morgan requests changes, Nick fixes and Morgan reviews again, up to three rounds, then the run comes to you. Outside a sandbox, a red replay is fixed like a review round; a proof that is itself wrong goes back to the plan once, then comes to you. A run that changes a pull request puts it back in draft first. Nick and Morgan are separate agents with separate contexts: the author and the reviewer of the code differ, though both default to the same model.
 
 ### Where you decide
 
@@ -103,7 +105,7 @@ When Morgan requests changes, Nick fixes and Morgan reviews again, up to three r
 |---|---|---|
 | `auto` | for the cases listed below | the default |
 | `semi` | also after Sam's plan, and when Morgan requests changes | `--mode semi` after the brief |
-| `manual` | also after each stage | `--mode manual` after the brief |
+| `manual` | also after the plan, dev and review stages | `--mode manual` after the brief |
 
 In every mode the run comes to you for:
 
@@ -126,7 +128,7 @@ The agents run your build, test and format commands, and read your project rules
 What the replay covers:
 
 - It proves the criteria that have a command. Whether those criteria describe the right work, and whether the code is correct beyond them, remains a judgement.
-- The replay runs the pull request's code on your machine, with your access: during the run, and again at merge unless a green record is reused. The merge replay runs outside the Claude Code sandbox. The replay of the run stays in the sandbox when the session has one, with the proxy credentials it injects; if it fails only there, the run stops (`replay-sandbox-red`) and the Lead replays it outside ([entry](docs/consumer-reference.md#run-reasons)). Read the diff and the list of commands, not only the results ([SECURITY.md](SECURITY.md), [docs/proof-replay.md](docs/proof-replay.md)).
+- The replay runs the pull request's code on your machine, with your access: during the run, and again at merge unless a green record is reused. The merge replay runs outside the Claude Code sandbox. The replay of the run stays in the sandbox when the session has one, with the proxy credentials it injects; if it goes red there, the run stops (`replay-sandbox-red`) and the Lead replays it outside ([entry](docs/consumer-reference.md#run-reasons)). Read the diff and the list of commands, not only the results ([SECURITY.md](SECURITY.md), [docs/proof-replay.md](docs/proof-replay.md)).
 - The list of criteria is an issue comment written from an agent's plan, and is not authenticated.
 - At merge, the base branch is read again just before merging, and a race remains between that read and the merge. A branch ruleset that requires an up-to-date branch narrows it.
 
