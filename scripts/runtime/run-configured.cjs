@@ -35,21 +35,21 @@ const refuse = (reason) => {
 
 // Returns { key, worktree, base } or { error }.
 const parseArguments = (argv) => {
-  const out = { key: null, worktree: null, base: null }
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]
-    if (a === '--worktree' || a === '--base') {
-      if (i + 1 >= argv.length) return { error: `${a} needs a value` }
-      out[a.slice(2)] = argv[++i]
-    } else if (a.startsWith('-')) {
-      return { error: `unknown flag ${a}` }
-    } else if (out.key === null) {
-      out.key = a
+  const parsed = { key: null, worktree: null, base: null }
+  for (let index = 0; index < argv.length; index++) {
+    const argument_ = argv[index]
+    if (argument_ === '--worktree' || argument_ === '--base') {
+      if (index + 1 >= argv.length) return { error: `${argument_} needs argument_ value` }
+      parsed[argument_.slice(2)] = argv[++index]
+    } else if (argument_.startsWith('-')) {
+      return { error: `unknown flag ${argument_}` }
+    } else if (parsed.key === null) {
+      parsed.key = argument_
     } else {
       return { error: 'unexpected extra argument' }
     }
   }
-  return out
+  return parsed
 }
 
 const readCommand = (worktree, key) => {
@@ -68,24 +68,24 @@ const readCommand = (worktree, key) => {
 }
 
 function main(argv) {
-  const args = parseArguments(argv)
-  if (args.error) return refuse(args.error)
-  if (!Object.prototype.hasOwnProperty.call(KEYS, args.key || '')) return refuse('the key must be test or baseline')
-  if (!args.worktree || !path.isAbsolute(args.worktree) || !fs.existsSync(args.worktree)) {
+  const parsed = parseArguments(argv)
+  if (parsed.error) return refuse(parsed.error)
+  if (!Object.prototype.hasOwnProperty.call(KEYS, parsed.key || '')) return refuse('the key must be test or baseline')
+  if (!parsed.worktree || !path.isAbsolute(parsed.worktree) || !fs.existsSync(parsed.worktree)) {
     return refuse('--worktree must be an existing absolute directory')
   }
-  const env = { ...process.env }
-  if (args.key === 'baseline') {
-    if (!args.base) return refuse('--base is required for baseline')
-    for (const ch of args.base) if (!BASE_CHARS.includes(ch)) return refuse('--base holds a character outside letters, digits and ._/-')
-    env.WORKTREE = args.worktree
-    env.BASE_BRANCH = args.base
-  } else if (args.base !== null) {
+  const environment = { ...process.env }
+  if (parsed.key === 'baseline') {
+    if (!parsed.base) return refuse('--base is required for baseline')
+    for (const character of parsed.base) if (!BASE_CHARS.includes(character)) return refuse('--base holds a character outside letters, digits and ._/-')
+    environment.WORKTREE = parsed.worktree
+    environment.BASE_BRANCH = parsed.base
+  } else if (parsed.base !== null) {
     return refuse('--base is only for baseline')
   }
-  const read = readCommand(args.worktree, args.key)
+  const read = readCommand(parsed.worktree, parsed.key)
   if (read.error) return refuse(read.error)
-  const result = spawnSync('bash', ['-c', read.command], { cwd: args.worktree, env, stdio: 'inherit' })
+  const result = spawnSync('bash', ['-c', read.command], { cwd: parsed.worktree, env: environment, stdio: 'inherit' })
   if (result.error) return refuse(`bash could not start: ${result.error.message}`)
   if (result.signal) {
     process.stderr.write(`run-configured: command ended by signal ${result.signal}\n`)
