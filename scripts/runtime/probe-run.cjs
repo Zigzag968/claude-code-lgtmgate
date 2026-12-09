@@ -147,7 +147,13 @@ const PARSERS = {
     }
     if (v.mode === 'branch') {
       // #239: `readFailed` (the named cause of a failed PR read) only from the closed set, no key when absent.
-      return { mode: 'branch', headRef: string_(v.headRef), branchPrefix: typeof v.branchPrefix === 'string' ? v.branchPrefix : null, ...(readClass(v.readFailed) ? { readFailed: v.readFailed } : {}) }
+      // #824: `replay` (the standing red replay record of the PR) only when every field is well formed.
+      const r = v.replay
+      const replay = r !== null && typeof r === 'object' && (r.verdict === 'red' || r.verdict === 'proof-wrong') && typeof r.current === 'boolean' &&
+        Number.isInteger(r.list) && Number.isInteger(r.proofWrong) && typeof r.boxes === 'string' && r.boxes.split('').every((c) => '0123456789-:,'.includes(c))
+        ? { verdict: r.verdict, current: r.current, list: r.list, boxes: r.boxes, proofWrong: r.proofWrong }
+        : null
+      return { mode: 'branch', headRef: string_(v.headRef), branchPrefix: typeof v.branchPrefix === 'string' ? v.branchPrefix : null, ...(readClass(v.readFailed) ? { readFailed: v.readFailed } : {}), ...(replay ? { replay } : {}) }
     }
     if (v.mode === 'already-done') {
       // #585: the already-done guard's reads. A tool failure keeps only its named class; every malformed

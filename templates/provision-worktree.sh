@@ -61,6 +61,8 @@
 #   MISSING-SRC <abs path> (link escapes MAIN)       — src is itself a symlink whose
 #                                                       target escapes MAIN
 #   PROVISION-FAILED: <n> link(s)           — summary, only printed on exit 2
+#   WARN link not excluded from git: <dst>  — the created link could not be added to info/exclude (#814),
+#                                             never fails the run
 set -uo pipefail
 
 echo "PROVISION-VERSION:2"
@@ -185,6 +187,23 @@ existing_ancestor() {
     d="$(dirname "$d")"
   done
   printf '%s\n' "$d"
+}
+
+# keep_out_of_git DST (#814): a link made here must not leave the worktree dirty. A directory-only ignore rule
+# (`.venv/`) does not match a symlink, so an unmatched link gets an anchored line in the clone's info/exclude
+# (shared by the main tree and every linked worktree: git has no per-worktree one). A DST outside the
+# safeLinkPath alphabet is never written (a glob there would hide other files). Never fails the run.
+keep_out_of_git() {
+  local dst="$1" exclude="$GIT_COMMON/info/exclude" rc=0
+  git -C "$WORKTREE" check-ignore -q -- "$dst" 2>/dev/null || rc=$?
+  [ "$rc" -eq 1 ] || return 0
+  case "$dst" in
+    *[!A-Za-z0-9._/-]*) echo "WARN link not excluded from git: $dst" >&2; return 0 ;;
+  esac
+  command grep -qxF -- "/$dst" "$exclude" 2>/dev/null && return 0
+  { mkdir -p "$GIT_COMMON/info" \
+    && { [ -z "$(tail -c 1 "$exclude" 2>/dev/null)" ] || echo >> "$exclude"; } \
+    && printf '/%s\n' "$dst" >> "$exclude"; } || echo "WARN link not excluded from git: $dst" >&2
 }
 
 # Parse argv pairs into indexed arrays (index-based access throughout — no
@@ -369,6 +388,7 @@ while [ "$k" -lt "$final_n" ]; do
   # sandbox-denied filenames as the source (e.g. "<worktree>/.env").
   if ln -sfn "$abs_src" "$abs_dst" 2>/dev/null && src_exists "$abs_dst"; then
     echo "LINKED $dst -> $abs_src"
+    keep_out_of_git "$dst"
   else
     echo "MISSING-SRC $abs_src (link creation/verification failed)" >&2
     if [ "$hard" -eq 1 ]; then

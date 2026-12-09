@@ -16,6 +16,7 @@
 [![Maturity](https://img.shields.io/badge/maturity-beta-orange)](#status)
 [![Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FZigzag968%2Fclaude-code-lgtmgate%2Fbadges%2Ftests.json)](#engineering-highlights)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Zigzag968/claude-code-lgtmgate/badge)](https://scorecard.dev/viewer/?uri=github.com/Zigzag968/claude-code-lgtmgate)
+[![HOL trust score](https://img.shields.io/endpoint?url=https%3A%2F%2Fhol.org%2Fapi%2Fregistry%2Fbadges%2Fplugin%3Fslug%3Dzigzag968%252Flgtmgate%26metric%3Dtrust%26style%3Dflat)](https://hol.org/registry/plugins/zigzag968%2Flgtmgate)
 
 ## Why lgtmgate
 
@@ -23,7 +24,7 @@ For developers who hand GitHub issues to AI agents and want to know that the pla
 
 - **The criteria come first.** The plan holds the acceptance criteria, each with a command and the exit code it must give. The list is published on the issue before the code is written, and stays frozen: it changes through a new plan.
 - **Agents judge, scripts verify.** An agent can report that a task is done. lgtmgate has a script run the planned commands and read their exit codes.
-- **Checked twice.** After the reviewer agent approves, the commands are replayed on your machine, and the pull request becomes ready when the replay passes. The merge checks that it passed, then replays again.
+- **Checked twice.** After the reviewer agent approves, the commands are replayed on your machine. A green replay ticks the command boxes and takes the pull request out of draft; with a human gate still open, it stays a draft. The merge reuses that green record when nothing has changed, and replays otherwise.
 - **Your calls stay yours.** You settle the criteria only a person can judge, and you give the merge order.
 
 ## What a replay looks like
@@ -42,7 +43,7 @@ Boxes (command, expected, final code, old version):
 Human gates: none
 ```
 
-A `change` criterion is also run on the code from before the pull request, where it has to give a different result (`old version 1`): the command measures the change itself. A `non-regression` criterion checks that what worked still works. A red proof stops the merge.
+A `change` criterion is also run on the code from before the pull request, where it has to give a different result (`old version 1`): the command measures the change itself. A `non-regression` criterion checks that what worked still works. A red proof stops the pull request from becoming ready, and stops the merge.
 
 ## Install
 
@@ -91,10 +92,10 @@ Your Claude Code session becomes the **Lead**. It launches a workflow, a script 
 | Plan | **Sam** | reads the codebase and posts on the issue the files to change, the steps and the acceptance criteria |
 | Code | **Nick** | implements the plan and its tests, opens a draft pull request carrying the criteria |
 | Review | **Morgan** | reviews against the plan and your conventions, checks for regressions and CI, proves each criterion |
-| Replay | a script | runs the criteria's commands on your machine; the pull request becomes `ready` when they pass |
-| Merge | the Lead, on your order | the merge script checks the replay passed, replays again, waits for CI and merges |
+| Replay | a script | runs the criteria's commands on your machine; green ticks the command boxes and takes the pull request out of draft, unless a human gate is open |
+| Merge | the Lead, on your order | the merge script reuses the green replay when nothing changed, otherwise replays, then waits for CI and merges |
 
-When Morgan requests changes, Nick fixes and Morgan reviews again, up to three rounds, then the run comes to you. Nick and Morgan are separate agents with separate contexts: the author and the reviewer of the code differ, though both default to the same model.
+When Morgan requests changes, Nick fixes and Morgan reviews again, up to three rounds, then the run comes to you. A red replay is fixed like a review round; a proof that is itself wrong goes back to the plan once, then comes to you. A pull request that changes goes back to draft until the replay is green again. Nick and Morgan are separate agents with separate contexts: the author and the reviewer of the code differ, though both default to the same model.
 
 ### Where you decide
 
@@ -125,7 +126,7 @@ The agents run your build, test and format commands, and read your project rules
 What the replay covers:
 
 - It proves the criteria that have a command. Whether those criteria describe the right work, and whether the code is correct beyond them, remains a judgement.
-- The replay runs the pull request's code on your machine, during the run and again at merge; the merge replay runs outside the Claude Code sandbox, with your credentials. Read the diff and the list of commands, not only the results ([SECURITY.md](SECURITY.md), [docs/proof-replay.md](docs/proof-replay.md)).
+- The replay runs the pull request's code on your machine, with your access: during the run, and again at merge unless a green record is reused. The merge replay runs outside the Claude Code sandbox. The replay of the run stays in the sandbox when the session has one, with the proxy credentials it injects; if it fails only there, the run stops (`replay-sandbox-red`) and the Lead replays it outside ([entry](docs/consumer-reference.md#run-reasons)). Read the diff and the list of commands, not only the results ([SECURITY.md](SECURITY.md), [docs/proof-replay.md](docs/proof-replay.md)).
 - The list of criteria is an issue comment written from an agent's plan, and is not authenticated.
 - At merge, the base branch is read again just before merging, and a race remains between that read and the merge. A branch ruleset that requires an up-to-date branch narrows it.
 
@@ -134,7 +135,7 @@ What guards the merge:
 - The merge hook refuses a direct `gh pr merge` of a pull request linked to an issue, or with an open acceptance box, only in a session where the plugin is loaded. It does not parse a merge hidden in a wrapper (`bash -c`, `eval`, `env`, `xargs`). A merge from the GitHub web page or typed by a person is not intercepted. Treat the hook as a speed bump, not a wall.
 - The merge script refuses to merge while a `[human-gate]` box is unchecked.
 - The Lead waiting for your order before merging is a prompt-level convention; nothing in the tooling enforces it.
-- Nothing technically prevents an edit of the pull request description, where `[human-gate]` boxes are ticked. The engine and the merge script do not tick them; an agent is allowed to only with your agreement.
+- Nothing technically prevents an edit of the pull request description, where `[human-gate]` boxes are ticked. The engine and the replay scripts do not tick them; an agent is allowed to only with your agreement.
 
 Other limits:
 
@@ -161,7 +162,7 @@ Cost grows with the size of the issue and the number of review rounds. Runs coun
 
 ## Engineering highlights
 
-- 1035 offline test cases across 5 suites: `scripts/run-flow-suite.cjs` (423 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests of the separate `backlog` plugin), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). You can reproduce every number by running `node scripts/count-tests.cjs`; the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
+- 1038 offline test cases across 5 suites: `scripts/run-flow-suite.cjs` (426 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests of the separate `backlog` plugin), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). You can reproduce every number by running `node scripts/count-tests.cjs`; the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
 
 ## Learn more
 

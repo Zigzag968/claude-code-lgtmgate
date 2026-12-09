@@ -149,6 +149,10 @@ jobs:
         run: bash tests/scripts/test-lead-merge-list.sh
       - name: lead-merge proof replay test
         run: bash tests/scripts/test-proof-replay.sh
+      - name: replay record test
+        run: bash tests/scripts/test-replay-record.sh
+      - name: ready replay test
+        run: bash tests/scripts/test-ready-replay.sh
       - name: review record informative test
         run: bash tests/scripts/test-review-informative.sh
       - name: marker spelling parity test
@@ -171,6 +175,8 @@ jobs:
         run: bash tests/scripts/test-plugin-versions-remedy.sh
       - name: lead-merge install update regression test
         run: bash tests/scripts/test-lead-merge-install.sh
+      - name: lead-merge parent close gate test
+        run: bash tests/scripts/test-lead-merge-parent.sh
       - name: doctor script regression test
         run: bash tests/scripts/test-doctor.sh
       - name: ca-bundle-check script regression test

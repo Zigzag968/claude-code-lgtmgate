@@ -149,6 +149,13 @@ JS
 out=$(node "$TMP/cmdofprompt.cjs" 2>&1)
 [ "$out" = '{"b64":true,"quoted":true}' ] && ok "commandOfPrompt returns the original command from the b64 line (token then flags) and from the quoted line ($out)" || bad "commandOfPrompt: $out"
 
+# #846: the prompt assertions read the decoded --cmd-b64 command, so promptExcludes is never vacuous on an encoded write
+node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/846-list-sync-quoted-command.json","utf8"));f.expect.promptExcludes={label:f.expect.promptExcludes.label,excludes:["pr-write.sh"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-excludes.json"
+if out=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$TMP/b64-excludes.json" 2>&1); then bad "promptExcludes on a decoded command exited 0: $out"; else case "$out" in *'prompt holds "pr-write.sh"'*) ok "promptExcludes reads the decoded --cmd-b64 command (#846)";; *) bad "decoded promptExcludes: $out";; esac; fi
+# the write the 846 fixture carries decodes to pr-write.sh body-splice (kept here: the merge gate replays the fixture with the base runner)
+node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/846-list-sync-quoted-command.json","utf8"));f.expect.promptIncludes={label:f.expect.promptIncludes.label,includes:["pr-write.sh","body-splice"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-includes.json"
+if out=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$TMP/b64-includes.json" 2>&1); then ok "the 846 list-sync write decodes to pr-write.sh body-splice"; else bad "decoded promptIncludes: $out"; fi
+
 # Two-run fixtures (#185): runs[] replays each run against its own calls; carry hands run N-1's result to run N; phases and
 # callLabelsAbsent are the relaunch assertions. mk2.cjs derives mutants of the committed relaunch fixture.
 cat > "$TMP/mk2.cjs" <<'JS'
@@ -188,8 +195,8 @@ out=$(node scripts/run-offline.cjs "$TMP/relaunch-mixed.json" 2>&1)
 case "$out" in *"FAIL:"*"sets \"runs\" and also a top-level args/calls/expect"*) c2=1;; *) c2=0;; esac
 if [ "$c1$c2" = "11" ]; then ok "two-run carry: a field the previous run did not return fails the fixture, and runs mixed with top-level args/calls/expect is refused"; else bad "two-run carry: missing-field=$c1 mixed=$c2"; fi
 
-# The carry is observable (#185 F1): run 1's plan holds an acceptance id line, so a relaunch that received it logs the rebuilt
-# items. The same fixture without `carry` fails on that log, and so does the harness when its carry assignment does nothing.
+# The carry is observable (#185 F1): run 1 returns the plan, so a relaunch that received it puts the plan's text in Nick's
+# prompt. The same fixture without `carry` fails on that prompt, and so does the harness when its carry assignment does nothing.
 cat > "$TMP/mut.cjs" <<'JS'
 const fs = require('fs')
 const [, , out, from, to] = process.argv
@@ -199,10 +206,10 @@ if (n !== 1) { console.error('mutation target found ' + n + ' time(s): ' + from)
 fs.writeFileSync(out, src.replace(from, () => to))
 JS
 out=$(node scripts/run-offline.cjs "$TMP/relaunch-nocarry.json" 2>&1)
-case "$out" in *"FAIL:"*"run 2: logs: missing \"acceptance item(s) rebuilt from the ids of planText\""*) n1=1;; *) n1=0;; esac
+case "$out" in *"FAIL:"*"run 2: promptIncludes: \"nick-issue-123\"[0] prompt lacks \"src/slugify.js: transliterate before stripping\""*) n1=1;; *) n1=0;; esac
 if node "$TMP/mut.cjs" "$TMP/ro-m3.cjs" 'arguments_[argumentName] = clone(previous.result[field])' 'void 0'; then
   out=$(node "$TMP/ro-m3.cjs" fixtures/relaunch/dev-after-plan.json 2>&1)
-  case "$out" in *"FAIL:"*"run 2: logs: missing \"acceptance item(s) rebuilt from the ids of planText\""*) n2=1;; *) n2=0;; esac
+  case "$out" in *"FAIL:"*"run 2: promptIncludes: \"nick-issue-123\"[0] prompt lacks \"src/slugify.js: transliterate before stripping\""*) n2=1;; *) n2=0;; esac
 else n2=0; fi
 if [ "$n1$n2" = "11" ]; then ok "two-run carry is observable: the relaunch fixture without carry fails, and so does a harness whose carry assignment does nothing"; else bad "carry observable: no-carry=$n1 no-op-harness=$n2"; fi
 

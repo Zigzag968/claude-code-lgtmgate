@@ -35,7 +35,7 @@ Morgan runs / inspects each item, then :
   the proof.
 - Cites that proof (command + output, or the artifact) in his review comment.
 - Only renders **LGTM once every box is checked** (with ids: once every box is proven in `boxes`;
-  only the merge script ticks command boxes of a linked pull request). A single remaining `- [ ]` (with ids: a box not proven), or a box that
+  only the replay scripts, the ready replay and the merge script, tick command boxes of a linked pull request). A single remaining `- [ ]` (with ids: a box not proven), or a box that
   contradicts the diff, is **REQUIRED_CHANGES** — never LGTM.
 - An absent or empty acceptance block (no `acceptance:start`/`acceptance:end` marker pair, or no
   `- [ ]`/`- [x]` line between them) is **REQUIRED_CHANGES**, never LGTM; Morgan's `items` carries the
@@ -43,7 +43,7 @@ Morgan runs / inspects each item, then :
 - With ids (an `<!-- ac:N -->` comment after each checkbox) Morgan does not edit the body: she returns
   `boxes` (`{id, proven, proof}` for EACH box, one that already reads `[x]` included: she proves every box
   again at every round, and a box with no proven entry this round is not proven whatever the body shows) and
-  the engine ticks nothing: the merge script replays each command box of a linked pull request and ticks it. A `[human-gate]` box is never ticked by the
+  the engine ticks nothing: the ready replay and the merge script replay each command box of a linked pull request and tick it. A `[human-gate]` box is never ticked by the
   script or the engine and is settled only by the body showing it checked by a person (her `proven` means nothing for it).
   A proven box whose command is not in the review record is informative: the verdict is unchanged, the replay at merge
   judges the command. A run without ids keeps the manual tick: Morgan checks the box
@@ -92,7 +92,7 @@ when a plan is approved, and it changes only through a new plan — never throug
 relaunch or an edit of the PR description; a run reads the latest published version back. A new plan
 that removes or modifies a box gives a written reason for each such box (`listChangeReasons`), refused
 by script otherwise; adding a box needs none. If the scope changes mid-PR, Sam writes a new plan and
-the checklist follows it (Nick syncs the body). A checklist that contradicts the diff blocks the merge —
+the checklist follows it (the engine writes the new list into the pull request description before the review; a human gate unchanged in the list keeps its tick). A checklist that contradicts the diff blocks the merge —
 a stale criterion is a defect, not a detail.
 
 ### Human gates and the declared limit
@@ -117,7 +117,7 @@ at the second occurrence of such an edit.
 - **Proof replay (P-15).** For a linked pull request the script replays the commands of the frozen list in a
   fresh clone of the pushed SHA, rewrites the acceptance block from the list, ticks the command boxes it proved and
   posts the codes as a comment; any refusal ticks nothing and merges nothing (`docs/consumer-reference.md`, Proof
-  replay refusals). Only the merge script ticks command boxes; a human gate stays a person's.
+  replay refusals). Only the replay scripts (the ready replay and the merge script) tick command boxes; a human gate stays a person's.
 - **Verdict, not ticks (P-10).** Every merge needs the latest sha-bearing review marker to read LGTM
   on the head, read by script from the first non-blank line after the marker and any
   leading attribution lines (a line starting `Agent note` or `Lead note`, Markdown decoration aside):
