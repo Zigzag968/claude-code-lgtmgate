@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]] [--record-only]
+#     [--after-no-change]
 # bin/lgtmgate-ready-replay is the bare command the workflow runs it by (#823).
 # Replays the frozen list of a linked pull request before it is ready for review. Run from a checkout of the repository; that checkout
 # is not written, nothing is pushed or merged. Inside a harness sandbox it stays in it and redacts the injected values from its output
@@ -12,12 +13,15 @@
 #      posted, and step 7 goes on from the ticks. With --record-only and no such record, nothing is written and the exit is 1.
 #   4. untick the command boxes.
 #   5. run every command box on the merged commit (the audit of the merged tree first), then the old version.
-#   6. red: print every refusal, post one red record.
+#   6. red: print every refusal, post one red record, or `proof-wrong` when the records say a box is a wrong proof (#824:
+#      outside a sandbox only; --after-no-change states that a fix round changed nothing since the last replay). A refused fixture
+#      box is a red too.
 #   7. green: the head must not have moved; post the record, tick, set the commit status `lgtmgate/proof-replay`, and, unless a human
 #      gate was open at step 3, take the pull request out of draft.
 # With --slice (1 to 540, #830) no step of step 5 runs past that many seconds after the start: exit 4, the same call again goes on.
 # With --dir (#823) the run works from that checkout; with --token it also leaves one line for the workflow in
-# <dir>/.pipeline/ready-replay-<pr>: REPLAY <token> <exit> <yes|no: sandbox> <steps done> <refusal names, comma separated, or ->.
+# <dir>/.pipeline/ready-replay-<pr>: REPLAY <token> <exit> <yes|no: sandbox> <steps done> <refusal names, comma separated, or ->,
+# plus, after a red record, <box codes> (`id:expected:first:final:old` per red box, comma separated).
 # When a human gate is open at the start, neither the verdict nor the gates are checked and the pull request stays in draft.
 # Exit codes: 0 green; 1 refusal (a proof or a pre-check); 3 the environment or a failed write; 4 the slice ended, run again.
 set -euo pipefail
@@ -72,15 +76,16 @@ rr_clean() {
 
 # The result line of a --token run (#823), written by rename, so an existing link is replaced and never written through.
 rr_result() { # <exit code>
-  local code="$1" sandbox=no steps names line
+  local code="$1" sandbox=no steps names boxes line
   [ -n "$LM_REPLAY_NAMES" ] || return 0
   # an exit 0 that never reached the end of rr_green is not green: bash 3.2 can hand 0 to a trap after an error
   [ "$code" -ne 0 ] || grep -q '^green=' "$LM_REPLAY_NAMES" || code=3
   [ -z "${SANDBOX_RUNTIME:-}" ] || sandbox=yes
   steps="$(sed -n 's/^steps=//p' "$LM_REPLAY_NAMES" | tail -n 1)"
   names="$(grep -v '=' "$LM_REPLAY_NAMES" | paste -sd, -)"
+  boxes="$(sed -n 's/^boxes=//p' "$LM_REPLAY_NAMES" | tail -n 1)"
   mkdir -p "$RR_DIR/.pipeline" && line="$(mktemp "$RR_DIR/.pipeline/ready-replay-new.XXXXXX")" \
-    && printf 'REPLAY %s %s %s %s %s\n' "$RR_TOKEN" "$code" "$sandbox" "${steps:-0}" "${names:--}" > "$line" \
+    && printf 'REPLAY %s %s %s %s %s%s\n' "$RR_TOKEN" "$code" "$sandbox" "${steps:-0}" "${names:--}" "${boxes:+ $boxes}" > "$line" \
     && node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$line" "$RR_DIR/.pipeline/ready-replay-$PR" \
     || echo "ready-replay: the result line cannot be written in $RR_DIR/.pipeline" >&2
   rm -f "$LM_REPLAY_NAMES"
@@ -93,7 +98,7 @@ rr_exit() {
 }
 trap rr_exit EXIT
 
-RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only]"
+RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only] [--after-no-change]"
 rr_slice() { # <seconds>
   case "$1" in ''|*[!0-9]*|????*) die "$RR_USAGE" ;; esac
   RR_SLICE=$((10#$1))
@@ -101,7 +106,7 @@ rr_slice() { # <seconds>
 }
 
 rr_arguments() {
-  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""
+  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""; RR_AFTER_NO_CHANGE=no
   while [ $# -gt 0 ]; do
     case "$1" in
       -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
@@ -109,6 +114,7 @@ rr_arguments() {
       --dir) [ $# -ge 2 ] || die "$1 needs a value"; RR_DIR="$2"; shift 2 ;;
       --token) [ $# -ge 2 ] || die "$1 needs a value"; case "$2" in ''|*[!A-Za-z0-9.:-]*) die "$RR_USAGE" ;; esac; RR_TOKEN="$2"; shift 2 ;;
       --record-only) RR_RECORD_ONLY=1; shift ;;
+      --after-no-change) RR_AFTER_NO_CHANGE=yes; shift ;;
       -*) die "unknown option: $1" ;;
       *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
     esac
@@ -218,6 +224,7 @@ rr_pin_base() {
 # The base merged into the head (LM_BASE_SHA, merged_sha), the tree a record names, the fixture box.
 rr_merge_and_fixture() {
   LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || env_die "cannot resolve origin/$LM_BASE"
+  RR_BASE_TIP="$LM_BASE_SHA"
   [ -z "$RR_SLICE" ] || rr_pin_base
   lm_merge_base_in "$LM_BASE" >/dev/null \
     || lm_replay_refuse mergeable-conflicting "merging $LM_BASE at $LM_BASE_SHA into the head conflicts ($(printf '%s' "${LM_CONFLICTS:-unknown}" | tr '\n' ' '))" 1
@@ -228,24 +235,73 @@ rr_merge_and_fixture() {
   LM_REPLAY_SHA=""
 }
 
-# red: every refused box printed, one red record posted. `ready-audit` is not a proof outcome: nothing is posted.
+# A record is reused only on the base tip of now: a resumed slice that pinned an older base replays (#824).
+rr_recorded() {
+  local pinned="$LM_BASE_SHA" rc=0
+  LM_BASE_SHA="$RR_BASE_TIP"
+  lm_replay_record "$LM_RECORD_TREE" || rc=$?
+  LM_BASE_SHA="$pinned"
+  return "$rc"
+}
+
+# What the records of the pull request say about this red (#824): sets RR_WRONG (the refusal name of a wrong proof, else empty) and
+# RR_CAUSE, and keeps the box codes for the result line.
+rr_judge() { # <hollow yes|no>
+  local login out sandbox=no key value twice=no wrong=no codes=""
+  RR_WRONG=""; RR_CAUSE=""
+  [ -z "${SANDBOX_RUNTIME:-}" ] || sandbox=yes
+  gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/judge-comments.json" \
+    || lm_replay_refuse replay-write "the comments of PR #$PR cannot be read" 3
+  login="$(gh api user --jq .login)" || login=""
+  [ -n "$login" ] || lm_replay_refuse replay-write "the login of the gh account cannot be read" 3
+  out="$(node "$SCRIPT_DIR/lib/replay-history.cjs" judge "$PR" "$lm_tmp/judge-comments.json" "$login" "$lm_tmp/list.json" "$lm_tmp/results.json" \
+    "$pr_head" "$1" "$RR_AFTER_NO_CHANGE" "$sandbox")" || env_die "the replay records of PR #$PR cannot be judged"
+  while IFS=$'\t' read -r key value; do
+    case "$key" in
+      wrong) wrong="$value" ;;
+      twice) twice="$value" ;;
+      codes) codes="$value" ;;
+      cause) RR_CAUSE="$value" ;;
+    esac
+  done <<EOF
+$out
+EOF
+  [ -z "$LM_REPLAY_NAMES" ] || echo "boxes=$codes" >> "$LM_REPLAY_NAMES"
+  [ "$wrong" = yes ] || return 0
+  RR_WRONG=replay-proof-wrong
+  [ "$twice" != yes ] || RR_WRONG=replay-proof-wrong-twice
+}
+
+# red: every refused box printed, one record posted. `ready-audit` is not a proof outcome: nothing is posted.
 rr_red() { # <lines `name<TAB>cause`>
-  local name cause verdict=""
+  local name cause verdict="" hollow=no
   while IFS=$'\t' read -r name cause; do
     [ -n "$name" ] || continue
     lm_replay_say "$name" "$cause"
     case "$name" in
       replay-red|replay-timeout) case "$verdict" in ''|replay-hollow) verdict="$name" ;; esac ;;
-      replay-hollow) [ -n "$verdict" ] || verdict="$name" ;;
+      replay-hollow) hollow=yes; [ -n "$verdict" ] || verdict="$name" ;;
+      replay-fixture) verdict="$name" ;;
     esac
   done <<EOF
 $1
 EOF
   if [ -n "$verdict" ]; then
+    rr_judge "$hollow"
+    if [ -n "$RR_WRONG" ]; then
+      lm_replay_say "$RR_WRONG" "$RR_CAUSE"
+      verdict=replay-proof-wrong
+    fi
     LM_NO_POST=""; LM_REPLAY_SHA="$pr_head"
     lm_replay_post "REFUSED $verdict"
   fi
   exit 1
+}
+
+# A refused fixture box is a red of this replay (a record is posted), except in --record-only, which writes nothing.
+lm_fixture_refuse() { # <cause>
+  [ -z "$RR_RECORD_ONLY" ] || lm_replay_refuse replay-fixture "$1" 1
+  rr_red "replay-fixture"$'\t'"$1"
 }
 
 rr_run() {
@@ -312,7 +368,7 @@ rr_main() {
   rr_clone
   rr_prechecks
   rr_merge_and_fixture
-  if lm_replay_record "$LM_RECORD_TREE"; then
+  if rr_recorded; then
     rr_head_unmoved
     rr_finish "$LM_TICK_IDS" "record reused"
     return 0

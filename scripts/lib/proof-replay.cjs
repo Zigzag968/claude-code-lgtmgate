@@ -31,6 +31,7 @@ const { spawn, spawnSync } = require('child_process')
 const { parseConcatenated } = require('./list-check.cjs')
 const { claim, clearFolder, readProgress, writeProgress, keyOf, pinnedBase } = require('./replay-slice.cjs')
 const { replayGitEnvironment, sandboxNames } = require('./sandbox-env.cjs')
+const { RECORD_START, RECORD_END, recordsOf, redIdsOf, boxCodes } = require('./replay-history.cjs')
 
 const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths']
 const DEFAULT_TIMEOUT = 600
@@ -38,10 +39,8 @@ const ENVIRONMENT_ALLOWED = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG',
 const MIN_FREE_KILOBYTES = 2 * 1024 * 1024
 const COMMENT_LIMIT = 60000
 const OUTPUT_TAIL_LINES = 20
-const RECORD_START = '<!-- pipeline-proof-replay '
-const RECORD_END = ' -->'
 // The verdicts that state a proof outcome; any other one (environment, base-moved, replay-body) leaves the marker bare.
-const RECORD_VERDICTS = { GREEN: 'green', 'REFUSED replay-red': 'red', 'REFUSED replay-timeout': 'red', 'REFUSED replay-fixture': 'red', 'REFUSED replay-hollow': 'proof-wrong' }
+const RECORD_VERDICTS = { GREEN: 'green', 'REFUSED replay-red': 'red', 'REFUSED replay-timeout': 'red', 'REFUSED replay-fixture': 'red', 'REFUSED replay-hollow': 'proof-wrong', 'REFUSED replay-proof-wrong': 'proof-wrong' }
 const WORD_BREAKS = ' \t\r\n;&|()<>\'"`'
 
 class Refusal extends Error {
@@ -406,10 +405,12 @@ function markerLine(facts, list, results) {
   const fields = [`pr=${facts.pr}`, `sha=${facts.sha}`]
   const verdict = RECORD_VERDICTS[facts.verdict]
   if (verdict && facts.tree && facts.settings) {
-    const fixtureRed = facts.verdict === 'REFUSED replay-fixture' ? list.items.filter((item) => item.fixture).map((item) => item.id) : []
-    const red = results.red || fixtureRed
+    // a fixture refusal runs no box: the record still names the fixture box
+    const noResults = ['REFUSED replay-fixture', 'REFUSED replay-proof-wrong'].includes(facts.verdict)
+    const red = noResults ? redIdsOf(list, results) : results.red || []
     fields.push(`base=${facts['base-sha']}`, `tree=${facts.tree}`, `list=${list.version}`, `keys=${keysDigest(facts.settings)}`,
       `sandbox=${facts.sandbox || 'yes'}`, `verdict=${verdict}`, `red=${red.length > 0 ? red.join(',') : 'none'}`, `fixture=${facts['fixture-state'] || 'unproven'}`)
+    if (red.length > 0) fields.push(`codes=${boxCodes(list, { ...results, red })}`)
   }
   return `${RECORD_START}${fields.join(' ')}${RECORD_END}`
 }
@@ -454,18 +455,6 @@ function commentCommandLine(parameters) {
 }
 
 // ---- record ----------------------------------------------------------------------------------
-// The fields of a comment whose first line is a record line of this pull request, else null.
-function recordOf(comment, pr) {
-  const first = String(comment.body ?? '').split('\n')[0].trim()
-  if (!first.startsWith(RECORD_START) || !first.endsWith(RECORD_END)) return null
-  const record = {}
-  for (const field of first.slice(RECORD_START.length, -RECORD_END.length).split(' ')) {
-    const at = field.indexOf('=')
-    if (at > 0) record[field.slice(0, at)] = field.slice(at + 1)
-  }
-  return record.pr === pr && record.verdict !== undefined ? record : null
-}
-
 // True when a shell word of the command is exactly `!`. Reads more words than a shell would: over-rejecting only costs a replay.
 function hasNegation(command) {
   let word = ''
@@ -495,15 +484,12 @@ function recordRefusal(record, merge) {
 function recordCommandLine(parameters) {
   const [pr, commentsFile, login, listFile, settingsFile, baseSha, tree, waived] = parameters
   const print = (...cells) => console.log(cells.join('\t'))
-  const candidates = parseConcatenated(fs.readFileSync(commentsFile, 'utf8'))
-    .map((comment) => ({ comment, record: recordOf(comment, pr) }))
-    .filter((entry) => entry.record !== null)
-  if (candidates.length === 0) { print('none'); return 0 }
+  const records = recordsOf(parseConcatenated(fs.readFileSync(commentsFile, 'utf8')), pr, login)
+  if (records.length === 0) { print('none'); return 0 }
   if (!login) { print('invalid', 'record-unread', 'the login of the gh account cannot be read'); return 0 }
   let latest = null
-  for (const { comment, record } of candidates) {
-    if (!comment.updated_at || comment.updated_at !== comment.created_at) print('ignored', 'record-edited', `the record of ${comment.created_at} was edited after it was posted`)
-    else if (comment.user?.login !== login) print('ignored', 'record-account', `the record of ${comment.created_at} was not posted by the account that merges`)
+  for (const { record, ignored } of records) {
+    if (ignored) print('ignored', ...ignored)
     else latest = record
   }
   if (latest === null) { print('none'); return 0 }
