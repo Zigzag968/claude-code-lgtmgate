@@ -73,9 +73,10 @@ function parseConcatenated(raw) {
 }
 
 // P-20: the issue a pull request is linked to, or null. `candidates` = [{ issue, list }] with the latest list of each candidate issue.
+// An empty prefix (a repository with no pipeline configuration) links no branch by name; the recorded branch still links.
 function link(head, prefix, candidates) {
   const own = `${prefix}issue-`
-  if (head.startsWith(own)) {
+  if (prefix !== '' && head.startsWith(own)) {
     const digits = head.slice(own.length)
     if (isDigits(digits) && digits[0] !== '0') return Number(digits)
   }

@@ -157,7 +157,7 @@ at the second occurrence of such an edit.
   Limit written: a `GH_REPO=o/r` prefix, `command gh` or `exec gh`, and a shell alias or variable standing for `gh` (`$G`) are not resolved to a repository or a merge.
   Limit written: only a `gh api` path starting `repos/<o>/<r>/` names the repository the hook reads; a URL or relative form is judged on the working directory's repository.
   Limit written: a fake `scripts/lead-merge.sh` (another file with that name) is taken for the script path; the hook does not check which file runs.
-  Limit written: the branch prefix that links a pull request is read from the working directory's config, so a command run from another directory can read another prefix.
+  Limit written: the branch prefix that links a pull request is read from the repository the merge targets (its `.claude/pipeline.config.json` on the base branch of the pull request, else on the default branch), never from the working directory's configuration; a repository with that file on neither is taken as not using the pipeline (no branch name links there, a branch recorded in a frozen list still does), a `branchPrefix` of `pipeline.config.local.json` is not read, and `scripts/lead-merge.sh` reads the default branch only (#862).
   Limit written: tools other than Bash (a file write, an MCP call) are not seen by the hook; follow-up #774.
   Limit written: `sudo` and `nohup` are wrappers like `env` and `xargs`: `sudo gh pr merge 5` and `nohup gh pr merge 5` are not parsed.
   Limit written: a query string on the merge path (`pulls/5/merge?x=y`) is not read as the merge path; the hook sees no merge there.
