@@ -5297,12 +5297,12 @@ if (after('review', entryStage)) {
 
   // Preflight check 3 — same set-diff rule as the regression guard, stated once (#617): a red whose
   // failing names are all in the baseline log is pre-existing and must not park every PR.
-  // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
-  // worktree configuration; the model types one short line and never the configured command text.
-  // --expect carries the sha256 of the command the run launched with: the script refuses a worktree configuration that changed it.
+  // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from
+  // origin/<base> (and refuses a worktree configuration that differs); the model types one short line and never the configured command text.
+  // --expect carries the sha256 of the command the run launched with: the digest is anchored on origin/<base>, never the worktree.
   const check3Line = (key) =>
     `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
-    (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '') +
+    ` --base ${shellSingleQuote(baseBranch)}` +
     ` --expect ${sha256Hex(key === 'baseline' ? baselineCommand : testCommand)}`
   const check3BaselineRule = baselineCommand
     ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself), ` +

@@ -123,7 +123,7 @@
         "label": "preflight-132-42-0",
         "nth": 0,
         "includes": [
-          "run-configured.cjs' test --worktree '/wt/root/issue-132' --expect 951cadb5856958848b6d001785053b1604be711446d44f5d782237be8b807bfa",
+          "run-configured.cjs' test --worktree '/wt/root/issue-132' --base 'develop' --expect 951cadb5856958848b6d001785053b1604be711446d44f5d782237be8b807bfa",
           "run-configured.cjs' baseline --worktree '/wt/root/issue-132' --base 'develop' --expect 11a754aeda08525f637342c497ea0cc06a85ca540e014925047edf2210c39f4d",
           "otherwise testCommandRun is report-only and never changes the verdict"
         ]
