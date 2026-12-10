@@ -186,7 +186,12 @@ if command -v jq >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
 case "$*" in
   *"pr view"*) [ -n "${GH_FAIL:-}" ] && { [ -n "${GH_ERR:-}" ] && printf '%s\n' "$GH_ERR" >&2; exit 1; }; echo "feat/issue-83" ;;
   *"issue view"*) [ -n "${GH_FAIL:-}" ] && exit 1; echo "${GH_TOTAL:-0}" ;;
-  *"sub_issues"*) DEF='[{"number":12,"state":"open","body":"a"},{"number":15,"state":"open","body":"b"},{"number":99,"state":"closed","body":"c"}]'; printf '%s\n' "${GH_SUBS:-$DEF}" ;;
+  *"sub_issues"*) if [ -n "${GH_PAGE1:-}" ]; then
+      printf '%s\n' "$GH_PAGE1"
+      case "$*" in *--paginate*) [ -n "${GH_PAGE2_FAIL:-}" ] && exit 1; printf '%s\n' "$GH_PAGE2" ;; esac
+      exit 0
+    fi
+    DEF='[{"number":12,"state":"open","body":"a"},{"number":15,"state":"open","body":"b"},{"number":99,"state":"closed","body":"c"}]'; printf '%s\n' "${GH_SUBS:-$DEF}" ;;
   *) exit 1 ;;
 esac
 GHEOF
@@ -245,6 +250,18 @@ GHEOF
   ok=0
   [ "$(printf '%s' "$OUT" | jq -c '.openSubIssues')" = "null" ] && [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = "1" ] && ok=1
   check "preflight.sh dev: failing gh -> openSubIssues null, still exactly one line" "$ok"
+
+  # [730] 31 sub-issues over two pages; the stub serves page 2 only to a --paginate call, as GitHub does.
+  PAGE1="$(jq -nc '[range(101;131) | {number:., state:"closed", body:""}]')"
+  PAGE2='[{"number":131,"state":"open","body":"x"}]'
+  OUT="$(PATH="$PFD/bin:$PATH" GH_TOTAL=31 GH_PAGE1="$PAGE1" GH_PAGE2="$PAGE2" bash "$PF" dev --worktree "$PFD/repo" --issue 83 --base main --repo o/r --targets '')"
+  ok=0; [ "$(printf '%s' "$OUT" | jq -c '.openSubIssues')" = '["131"]' ] && ok=1
+  check "[730] preflight.sh dev: the only open sub-issue, on page 2 of 31, is listed" "$ok"
+
+  PAGE1_OPEN="$(printf '%s' "$PAGE1" | jq -c '.[0].state = "open"')"
+  OUT="$(PATH="$PFD/bin:$PATH" GH_TOTAL=31 GH_PAGE1="$PAGE1_OPEN" GH_PAGE2_FAIL=1 bash "$PF" dev --worktree "$PFD/repo" --issue 83 --base main --repo o/r --targets '')"
+  ok=0; [ "$(printf '%s' "$OUT" | jq -c '[.mode, .openSubIssues]')" = '["dev",null]' ] && ok=1
+  check "[730] preflight.sh dev: a failed page 2 gives openSubIssues null, never a partial list" "$ok"
 
   OUT="$(bash "$PF" bogus)"; ok=0; [ "$(printf '%s' "$OUT" | jq -c '.mode')" = "null" ] && ok=1
   check "preflight.sh unknown mode -> mode null (parser reports bad-mode)" "$ok"

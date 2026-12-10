@@ -20,8 +20,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/block-merge-unchecked.sh\"",
-            "timeout": 10,
-            "description": "Refuse `gh pr merge` while the PR acceptance checklist still has unchecked boxes"
+            "timeout": 30,
+            "description": "Merge path gate: refuse a direct gh merge of a linked pull request, an open acceptance box or a stale review; REST reads only, fail-closed"
           },
           {
             "type": "command",

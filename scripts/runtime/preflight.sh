@@ -15,7 +15,9 @@
 #            "layout":{"verdict":"CONFORMING"|"NOT_CONFORMING","issues":[..]}|null}
 #   layout (#307): with --engine true, empty files are created at the planned --targets in <wt>/.pipeline/layout-probe and
 #   ls-lint runs on that tree WITHOUT file arguments (the folder and exists rules only fire so). null = not checked.
-# branch -> {"mode":"branch","headRef":"<name>"|null,"branchPrefix":"<string>"|null[,"readFailed":"<class>"]}
+# branch -> {"mode":"branch","headRef":"<name>"|null,"branchPrefix":"<string>"|null[,"readFailed":"<class>"][,"replay":{..}]}
+#   replay (#824): with --pr, the standing red replay record of the PR as scripts/lib/replay-history.cjs `standing` prints it
+#   ({verdict, current, list, boxes, proofWrong}). No key when the PR holds none or a read of it fails.
 #   readFailed (#239): the PR head-ref read failed AND its `gh` stderr was readable; the CAUSE as one word of a closed
 #   set (tls|auth|rate-limit|not-found|other, scripts/runtime/gh-read-class.sh). The stderr goes to a file under
 #   <wt>/.pipeline/ and is classified; only the class leaves the script, never the text. A silent failure keeps
@@ -89,6 +91,7 @@ dev() {
 
   # openSubIssues: open sub-issue numbers of the epic (as strings). The run's own follow-up (body marker
   # pipeline-followup:issue-<N>:, trailing colon so 8 never matches 83) is not a child left uncovered (#685).
+  # Every page is read (#730); a failed page leaves null, never a partial list.
   if [ -n "$ISSUE" ]; then
     repo="$REPO"
     if [ -z "$repo" ] && [ -n "$WORKTREE" ]; then
@@ -97,9 +100,9 @@ dev() {
     if [ -n "$repo" ] && total="$(gh issue view "$ISSUE" -R "$repo" --json subIssuesSummary --jq '.subIssuesSummary.total // 0' 2>/dev/null)"; then
       if [ "$total" = "0" ]; then
         subs="[]"
-      elif raw="$(gh api "repos/$repo/issues/$ISSUE/sub_issues" 2>/dev/null)" \
-        && out="$(printf '%s' "$raw" | jq -c --arg m "pipeline-followup:issue-$ISSUE:" \
-          '[.[] | select(.state=="open") | select(((.body // "") | contains($m)) | not) | .number | tostring]' 2>/dev/null)"; then
+      elif raw="$(gh api --paginate "repos/$repo/issues/$ISSUE/sub_issues?per_page=100" 2>/dev/null)" \
+        && out="$(printf '%s' "$raw" | jq -sc --arg m "pipeline-followup:issue-$ISSUE:" \
+          'if length == 0 then error("empty listing") else [.[][] | select(.state=="open") | select(((.body // "") | contains($m)) | not) | .number | tostring] end' 2>/dev/null)"; then
         subs="$out"
       fi
     fi
@@ -123,8 +126,29 @@ dev() {
     '{mode:"dev", planStale:$ps, openSubIssues:$si, gitDir:$gd, writable:$w, layout:$ly} + (if $w == false and $we != "" then {writeError:$we} else {} end)'
 }
 
+# The standing red replay record of the PR (#824). Three REST reads at most; the login and the head are read only when a
+# comment carries a record line.
+standing_replay() {
+  local repo="$REPO" dir comments login sha out=""
+  if [ -z "$repo" ] && [ -n "$WORKTREE" ]; then
+    repo="$(cd "$WORKTREE" 2>/dev/null && gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)"
+  fi
+  [ -n "$repo" ] || return 0
+  comments="$(gh api "repos/$repo/issues/$PR/comments" --paginate 2>/dev/null)" || return 0
+  case "$comments" in *'<!-- pipeline-proof-replay '*) ;; *) return 0 ;; esac
+  login="$(gh api user --jq .login 2>/dev/null)" || return 0
+  sha="$(gh api "repos/$repo/pulls/$PR" --jq .head.sha 2>/dev/null)" || return 0
+  [ -n "$login" ] && [ -n "$sha" ] || return 0
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/preflight-replay.XXXXXX")" || return 0
+  printf '%s' "$comments" > "$dir/comments.json"
+  out="$(node "$SD/../lib/replay-history.cjs" standing "$PR" "$dir/comments.json" "$login" "$sha" 2>/dev/null)" || out=""
+  unlink "$dir/comments.json"
+  rmdir "$dir"
+  printf '%s' "$out"
+}
+
 branch() {
-  local head="null" prefix="null" ref config errf="/dev/null" cls=""
+  local head="null" prefix="null" ref config errf="/dev/null" cls="" replay=""
 
   # The stderr of the head-ref read, kept in a file so a failure can be NAMED (never printed).
   if [ -n "$WORKTREE" ] && [ -d "$WORKTREE" ] && mkdir -p "$WORKTREE/.pipeline" 2>/dev/null; then errf="$WORKTREE/.pipeline/preflight-branch.err"; fi
@@ -145,8 +169,10 @@ branch() {
     prefix="$(jq -nc --arg p "$ref" '$p')"
   fi
 
-  jq -nc --argjson h "$head" --argjson p "$prefix" --arg rf "$cls" \
-    '{mode:"branch", headRef:$h, branchPrefix:$p} + (if $rf == "" then {} else {readFailed:$rf} end)'
+  [ -z "$PR" ] || replay="$(standing_replay)"
+
+  jq -nc --argjson h "$head" --argjson p "$prefix" --arg rf "$cls" --argjson rp "${replay:-null}" \
+    '{mode:"branch", headRef:$h, branchPrefix:$p} + (if $rf == "" then {} else {readFailed:$rf} end) + (if $rp == null then {} else {replay:$rp} end)'
 }
 
 # already-done (#585): the issue state and the newest merged PR of the branch, over REST. The verdict stays in the engine.

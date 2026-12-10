@@ -17,11 +17,21 @@
 #   bash pr-write.sh <op> [--worktree DIR] [--repo OWNER/REPO] <op args>
 #
 # Ops:
-#   issue-comment --number N --marker M --body B|--body-b64 T
+#   issue-comment --number N --marker M --body B
 #       read the issue's comments; one starting with M -> skipped/marker-present; else gh issue comment.
-#       --body-b64 T (#753): the body as ONE base64 token (UTF-8 bytes, decoded with node, as --text-b64), so a long multi-line
-#       body travels on a command line without a newline, quote or backtick for a copier to reflow. Wins over --body; a token that
-#       decodes to nothing leaves the body empty: bad-args.
+#   frozen-list --number N --version K --digest D --branch B [--fixture-dir F]
+#       (#798) publish one version of the frozen acceptance list. No list body on the command line: templates/frozen-list.cjs
+#       renders it to .pipeline/frozen-list-N-vK.md (else failed/render-failed); its digest must equal D (64 lowercase hex, the
+#       engine's) else failed/digest-mismatch, nothing written; posted as issue-comment does (version marker, same skip); the
+#       published comment is then read back by digest, after a skipped/marker-present too: failed/readback-mismatch or
+#       failed/read-failed, else the line of the post. --fixture-dir F (#809): the renderer appends the engine's fixture box of F.
+#       (#831) after the digest check and before the post, the `redraft` op runs on --branch; its failure -> failed/redraft-failed,
+#       nothing posted.
+#   redraft --branch B
+#       (#831) the open pull request of the branch (REST) goes back to draft (`gh pr ready --undo`, read back) and its id boxes
+#       other than human gates are unticked through body-splice (mode untick: same stale-read check and restore guard, pii-guard
+#       on the new body). No open pull request -> skipped/no-pr; a draft with nothing ticked -> skipped/unchanged; a body with
+#       no acceptance markers is not a failure.
 #   pr-comment --pr N --marker M --body B
 #       same, on the PR.
 #   minimize --id ID
@@ -40,7 +50,8 @@
 #       hash differently -> failed/block-mismatch, nothing written.
 #       read the body, splice (scripts/runtime/pr-body-splice.cjs), unchanged -> skipped/unchanged; acceptance
 #       markers absent -> failed/no-markers (never appends); write; re-read; guard (>= 90 % of the pre
-#       length and both acceptance markers) else restore the pre body -> failed/guard-failed-restored.
+#       length, or of the spliced length in acceptance mode where a new list may be shorter (#808), and both
+#       acceptance markers) else restore the pre body -> failed/guard-failed-restored.
 #       --mode tick (#183): --text is the rendered checklist (every box open, `<!-- ac:N -->` ids); the acceptance
 #       block is re-spliced from it with the ids of --ids ticked `[x]`, the ids of --keep (human gates) keeping the
 #       state the body has and every other id open. --ids/--keep are comma-separated digits (may be empty).
@@ -59,15 +70,15 @@
 #       run-state value). Both always run, results independent (a failed status read never suppresses the local run-state file).
 #       Prints ONE line, op `phase`: the first failed of (status, run-state), else the status line (skipped/written).
 #   comment ops: on a thread of >= 100 comments the marker lookup re-reads ALL comments through REST.
-# pii-guard (#167): issue-comment, pr-comment and body-splice (decision-log|acceptance|tick) pipe their text to pii-guard.sh; a match of a
+# pii-guard (#167): issue-comment, frozen-list, pr-comment and body-splice (decision-log|acceptance|tick) pipe their text to pii-guard.sh; a match of a
 #   pattern of the repository's .pii-patterns file -> failed/pii-refused:<name>, nothing read from or written to GitHub. No file = no effect.
-# reasons on failed: bad-args, read-failed, write-failed, splice-failed, no-markers, unknown-id, human-gate-id, block-mismatch, stale-read, guard-failed-restored, pii-refused:<name>.
+# reasons on failed: redraft-failed, bad-args,read-failed, write-failed, splice-failed, no-markers, unknown-id, human-gate-id, block-mismatch, stale-read, guard-failed-restored, render-failed, digest-mismatch, readback-mismatch, pii-refused:<name>.
 # Requires jq, gh and node (body-splice). bash 3.2 compatible. Never uses rm (the stderr file is overwritten each call).
 
 OP="${1:-}"
 [ $# -ge 1 ] && shift
 
-WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; BODY_B64=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; EXPECT_BLOCK=""; IDS=""; KEEP=""; RSTATUS=""
+WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; VERSION=""; DIGEST=""; BRANCH=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; EXPECT_BLOCK=""; IDS=""; KEEP=""; RSTATUS=""; FIXTURE_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) WORKTREE="${2:-}" ;;
@@ -76,7 +87,10 @@ while [ $# -gt 0 ]; do
     --number) NUMBER="${2:-}" ;;
     --marker) MARKER="${2:-}" ;;
     --body) BODY="${2:-}" ;;
-    --body-b64) BODY_B64="${2:-}" ;;
+    --version) VERSION="${2:-}" ;;
+    --digest) DIGEST="${2:-}" ;;
+    --branch) BRANCH="${2:-}" ;;
+    --fixture-dir) FIXTURE_DIR="${2:-}" ;;
     --id) ID="${2:-}" ;;
     --issue) ISSUE="${2:-}" ;;
     --project-number) PROJECT_NUMBER="${2:-}" ;;
@@ -105,11 +119,6 @@ ERRF=".pipeline/pr-write.err"
 # --text-b64 (#212): the UTF-8 decode of the token replaces --text (a token that decodes to nothing leaves TEXT empty: bad-args).
 if [ -n "$TEXT_B64" ]; then
   TEXT="$(node -e 'process.stdout.write(Buffer.from(process.argv[1], "base64").toString("utf8"))' "$TEXT_B64" 2>/dev/null)" || TEXT=""
-fi
-
-# --body-b64 (#753): the UTF-8 decode of the token replaces --body (a token that decodes to nothing leaves BODY empty: bad-args).
-if [ -n "$BODY_B64" ]; then
-  BODY="$(node -e 'process.stdout.write(Buffer.from(process.argv[1], "base64").toString("utf8"))' "$BODY_B64" 2>/dev/null)" || BODY=""
 fi
 
 emit() {
@@ -155,6 +164,57 @@ comment_op() {
   else
     emit failed write-failed
   fi
+}
+
+# frozen-list (#798): render by script, check against the engine's digest, post once, read back.
+frozen_list_op() {
+  local fl file out
+  fl="$SD/../../templates/frozen-list.cjs"
+  if ! is_num "$NUMBER" || ! is_num "$VERSION" || ! is_hex64 "$DIGEST" || [ -z "$BRANCH" ]; then emit failed bad-args; return; fi
+  file=".pipeline/frozen-list-$NUMBER-v$VERSION.md"
+  node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" "$REPO" "$FIXTURE_DIR" >/dev/null 2>&1 || { emit failed render-failed; return; }
+  [ "$(node "$fl" digest "$file" 2>/dev/null)" = "$DIGEST" ] || { emit failed digest-mismatch; return; }
+  # #831: the proofs of the pull request were replayed against the list this one replaces
+  # only an answer that says the pull request is a draft, or that there is none, lets the list out (#824)
+  case "$(redraft_op | jq -r .result 2>/dev/null)" in
+    written|skipped) ;;
+    *) emit failed redraft-failed; return ;;
+  esac
+  MARKER="<!-- pipeline-frozen-list:issue-$NUMBER v=$VERSION -->"
+  BODY="$(cat "$file")"
+  out="$(comment_op issue "$NUMBER")"
+  if [ "$(printf '%s' "$out" | jq -r .result 2>/dev/null)" = failed ]; then printf '%s\n' "$out"; return; fi
+  case "$(node "$fl" verify "$NUMBER" "$VERSION" "$DIGEST" ${REPO:+"$REPO"} 2>/dev/null)" in
+    ok) printf '%s\n' "$out" ;;
+    mismatch) emit failed readback-mismatch ;;
+    *) emit failed read-failed ;;
+  esac
+}
+
+# redraft (#831): reads first and writes only what differs, so a second call changes nothing.
+redraft_op() {
+  local repo_path owner found number draft ready="" spliced
+  if [ -z "$BRANCH" ]; then emit failed bad-args; return; fi
+  repo_path="repos/{owner}/{repo}"; owner="{owner}"
+  if [ -n "$REPO" ]; then repo_path="repos/$REPO"; owner="${REPO%%/*}"; fi
+  found="$(gh api "$repo_path/pulls?state=open&head=$owner:$BRANCH" --jq '.[] | "\(.number) \(.draft)"' 2>"$ERRF")" || { read_failed; return; }
+  if [ -z "$found" ]; then emit skipped no-pr; return; fi
+  found="${found%%$'\n'*}"; number="${found%% *}"; draft="${found#* }"
+  is_num "$number" || { emit failed read-failed; return; }
+  case "$draft" in
+    true) ;;
+    false)
+      gh pr ready "$number" --undo ${REPO:+-R "$REPO"} >/dev/null 2>&1 || { emit failed write-failed; return; }
+      [ "$(gh api "$repo_path/pulls/$number" --jq .draft 2>/dev/null)" = true ] || { emit failed write-failed; return; }
+      ready=1 ;;
+    *) emit failed read-failed; return ;;
+  esac
+  PR="$number"; MODE=untick
+  spliced="$(body_splice_op)"
+  case "$(printf '%s' "$spliced" | jq -r '.result + "/" + (.reason // "")' 2>/dev/null)" in
+    skipped/*|failed/no-markers) if [ -n "$ready" ]; then emit written; else emit skipped unchanged; fi ;;
+    *) printf '%s\n' "$spliced" ;;
+  esac
 }
 
 minimize_op() {
@@ -236,21 +296,26 @@ body_digest() { printf '%s\n' "$(cat "$1")" | { shasum -a 256 2>/dev/null || sha
 body_splice_op() {
   local pre_len post_len rc
   if ! is_num "$PR"; then emit failed bad-args; return; fi
-  case "$MODE" in decision-log|acceptance|tick|tick-ids) ;; *) emit failed bad-args; return ;; esac
-  if [ "$MODE" = "tick-ids" ]; then
-    if [ -z "$IDS" ]; then emit failed bad-args; return; fi
-  elif [ -z "$TEXT" ]; then emit failed bad-args; return; fi
-  if [ "$MODE" != "tick-ids" ]; then pii_check "$TEXT" || return; fi
+  case "$MODE" in
+    tick-ids) if [ -z "$IDS" ]; then emit failed bad-args; return; fi ;;
+    untick) ;; # no text: the new body is checked below
+    decision-log|acceptance|tick)
+      if [ -z "$TEXT" ]; then emit failed bad-args; return; fi
+      pii_check "$TEXT" || return ;;
+    *) emit failed bad-args; return ;;
+  esac
   case "$IDS$KEEP" in *[!0-9,]*) emit failed bad-args; return ;; esac
   if [ -n "$EXPECT_BLOCK" ] && ! { [ "$MODE" = "tick-ids" ] && is_hex64 "$EXPECT_BLOCK"; }; then emit failed bad-args; return; fi
   mkdir -p .pipeline
   gh pr view "$PR" ${REPO:+-R "$REPO"} --json body -q .body > ".pipeline/pr-body-$PR.pre.md" 2>"$ERRF" || { read_failed; return; }
   if [ -n "$EXPECT" ] && [ "$(body_digest ".pipeline/pr-body-$PR.pre.md")" != "$EXPECT" ]; then emit failed stale-read; return; fi
   pre_len="$(wc -c < ".pipeline/pr-body-$PR.pre.md" | tr -d ' ')"
-  if [ "$MODE" != "tick-ids" ]; then
+  if [ "$MODE" != "tick-ids" ] && [ "$MODE" != "untick" ]; then
     printf '%s\n' "$TEXT" > ".pipeline/pr-body-$PR.text.md" || { emit failed splice-failed; return; }
   fi
-  if [ "$MODE" = "tick-ids" ]; then
+  if [ "$MODE" = "untick" ]; then
+    node "$SD/pr-body-splice.cjs" untick ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.md" >/dev/null 2>&1
+  elif [ "$MODE" = "tick-ids" ]; then
     node "$SD/pr-body-splice.cjs" tick-ids ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.md" "$IDS" ${EXPECT_BLOCK:+"$EXPECT_BLOCK"} >/dev/null 2>&1
   elif [ "$MODE" = "tick" ]; then
     node "$SD/pr-body-splice.cjs" tick ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.text.md" ".pipeline/pr-body-$PR.md" "$IDS" "$KEEP" >/dev/null 2>&1
@@ -266,9 +331,12 @@ body_splice_op() {
   if cmp -s ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.md"; then emit skipped unchanged; return; fi
   gh pr view "$PR" ${REPO:+-R "$REPO"} --json body -q .body > ".pipeline/pr-body-$PR.recheck.md" 2>"$ERRF" || { read_failed; return; }
   if [ "$(body_digest ".pipeline/pr-body-$PR.recheck.md")" != "$(body_digest ".pipeline/pr-body-$PR.pre.md")" ]; then emit failed stale-read; return; fi
+  if [ "$MODE" = "untick" ]; then pii_check "$(cat ".pipeline/pr-body-$PR.md")" || return; fi
   gh pr edit "$PR" ${REPO:+-R "$REPO"} --body-file ".pipeline/pr-body-$PR.md" >/dev/null 2>&1 || { emit failed write-failed; return; }
   gh pr view "$PR" ${REPO:+-R "$REPO"} --json body -q .body > ".pipeline/pr-body-$PR.post.md" 2>"$ERRF"
   post_len="$(wc -c < ".pipeline/pr-body-$PR.post.md" | tr -d ' ')"
+  # #808: a new acceptance list may be shorter than the old one, so that write is judged against the spliced body
+  if [ "$MODE" = "acceptance" ]; then pre_len="$(wc -c < ".pipeline/pr-body-$PR.md" | tr -d ' ')"; fi
   if node "$SD/pr-body-splice.cjs" guard "$pre_len" ".pipeline/pr-body-$PR.post.md" >/dev/null 2>&1; then
     emit written "" "$post_len"
   else
@@ -283,6 +351,8 @@ main() {
   case "$OP" in
     issue-comment) comment_op issue "$NUMBER" ;;
     pr-comment) comment_op pr "$PR" ;;
+    frozen-list) frozen_list_op ;;
+    redraft) redraft_op ;;
     minimize) minimize_op ;;
     status) status_op ;;
     run-state) run_state_op ;;

@@ -20,6 +20,9 @@
 //       needed). Exits: 3 = markers absent, 5 = an id has no box, 6 = an id is a `[human-gate]` box, 2 = bad ids.
 //       Optional fifth argument (#631): a sha256 hex of idBoxLines(preFile) (the id box lines as `- [ ] <!-- ac:N --> text`, ticks and
 //       the visible `**ac:N**` token dropped); unequal = exit 7, nothing written.
+//   node pr-body-splice.cjs untick <preFile> <outFile>
+//       (#831) every id box of the acceptance block that is not a `[human-gate]` set `[ ]`, every other byte kept. Exit 3 =
+//       markers absent.
 //   node pr-body-splice.cjs checked <bodyFile|->
 //       prints the ids of the boxes ticked in the acceptance block (comma-separated, ascending; empty when none or no
 //       block); `-` reads the body from stdin. Exit 0.
@@ -28,8 +31,8 @@
 //   node pr-body-splice.cjs entries <bodyFile|->
 //       prints the round lines (`- round ...`, trimmed) of the real decision-log block as ONE JSON array line; [] with no
 //       block; `-` reads the body from stdin. Exit 0.
-//   node pr-body-splice.cjs guard <preLen> <postFile>
-//       exit 0 = bodyWriteGuardOk (>= 90 % of the pre length and both acceptance markers), 1 = not ok.
+//   node pr-body-splice.cjs guard <refLen> <postFile>
+//       exit 0 = bodyWriteGuardOk (>= 90 % of the reference length pr-write.sh gives and both acceptance markers), 1 = not ok.
 // No network, no regex outside the block.
 
 const fs = require('fs')
@@ -147,14 +150,24 @@ function upsertDecisionLog(body, entries) {
 const ACCEPTANCE_START = '<!-- acceptance:start -->'
 const ACCEPTANCE_END = '<!-- acceptance:end -->'
 // Pure. Replaces the acceptance-block CONTENTS (between the LAST unfenced marker pair) with `checklist`
-// (the verbatim `- [ ] ...` lines Sam returns for an amendment round), joined with the line break the body uses.
+// (the rendered `- [ ] ...` lines of the list), joined with the line break the body uses.
 // Returns null — NEVER appends — when `checklist` is empty/blank or either marker is missing from `body`.
+// A checklist with id boxes (#808): the body is returned unchanged when its id lines already read the same; else the block is
+// rewritten by tickAcceptanceBlock, so a human gate whose id and text did not change keeps the state the body has, every other
+// box restarts open and the other lines of the block are kept. It ticks no box the body did not tick.
 function spliceAcceptanceBlock(body, checklist) {
   const list = String(checklist ?? '').trim()
   if (!list) return null
   const source = String(body ?? '')
   const span = acceptanceSpan(source)
   if (span === null) return null
+  const next = acceptanceBoxes(list).textById
+  if (next.size > 0) {
+    const current = acceptanceBoxes(source.slice(span.from, span.to)).textById
+    const same = (id) => current.get(id) === next.get(id)
+    if (current.size === next.size && [...next.keys()].every(same)) return source
+    return tickAcceptanceBlock(source, list, [], [...next.keys()].filter((id) => same(id) && next.get(id).startsWith('[human-gate]')))
+  }
   return source.slice(0, span.from) + span.eol + list.split('\r\n').join('\n').split('\n').join(span.eol) + span.eol + source.slice(span.to)
 }
 // The fence a line leaves open after `fence` (the fence open before it, '' for none): a line opening with 3+ backticks or
@@ -196,9 +209,11 @@ function acceptanceSpan(source) {
 // The lines of the acceptance block text `text` (what acceptanceSpan delimits: it opens and closes with a line break):
 // { checkedById: Map id -> ticked, for each `- [ ]` / `- [x]` line carrying a well-formed `<!-- ac:N -->` comment (an id
 // box, the one kind of line the engine renders), foreign: every other line of the block, verbatim and in order (a box
-// without an id, an `exception:` line, prose, a blank line, a fenced example and what it holds) }. String operations only.
+// without an id, an `exception:` line, prose, a blank line, a fenced example and what it holds), textById: Map id -> the text
+// of that id box after its comment, the visible `**ac:N**` token dropped, trimmed (#808) }. String operations only.
 function acceptanceBoxes(text) {
   const checkedById = new Map()
+  const textById = new Map()
   const foreign = []
   const all = String(text).split('\n')
   if (all.length > 0 && all[0].split('\r').join('') === '') all.shift()
@@ -217,12 +232,18 @@ function acceptanceBoxes(text) {
       if (rest.startsWith('<!-- ac:')) {
         const end = rest.indexOf('-->')
         const digits = end > 0 ? rest.slice(8, end).trim() : ''
-        if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) { checkedById.set(Number(digits), ticked); continue }
+        if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) {
+          const label = rest.slice(end + 3).trim()
+          const token = `**ac:${Number(digits)}** `
+          checkedById.set(Number(digits), ticked)
+          textById.set(Number(digits), label.startsWith(token) ? label.slice(token.length).trim() : label)
+          continue
+        }
       }
     }
     foreign.push(l)
   }
-  return { checkedById, foreign }
+  return { checkedById, foreign, textById }
 }
 // The ids of the boxes of the acceptance block of `body` that are ticked, ascending (the LAST unfenced marker pair);
 // [] when there is no block. Pure.
@@ -301,17 +322,10 @@ function stripOneTrailingNewline(s) {
   return s.endsWith('\n') ? s.slice(0, -1) : s
 }
 
-// Ticks the boxes of `ids` in the acceptance block of `body` and nothing else (#257). Pure, outside the parity block. The
-// block is the one of the LAST unfenced marker pair; a box is an unfenced `- [ ]` / `- [x]` line with a well-formed
-// `<!-- ac:N -->` comment (as acceptanceBoxes). Returns { out } with only the character inside the brackets changed
-// (indentation, the "\r" of a CRLF body and every other byte kept; an already ticked box stays), or { code }: 3 = markers
-// absent, 5 = an id has no box in the block, 6 = an id is a `[human-gate]` box. Every id is validated before anything
-// is changed. String operations only.
-function tickIdsInBody(body, ids) {
-  const source = String(body ?? '')
-  const span = acceptanceSpan(source)
-  if (span === null) return { code: 3 }
-  const want = Array.isArray(ids) ? ids : []
+// The id boxes of the acceptance block `span` of `source`: Map id -> [{ at (offset of the character inside the brackets),
+// gate }]. A box is an unfenced `- [ ]` / `- [x]` line with a well-formed `<!-- ac:N -->` comment (as acceptanceBoxes); a
+// gate is tagged `[human-gate]`, after the visible `**ac:N**` token when the line has one. String operations only.
+function idBoxPositions(source, span) {
   const boxes = new Map()
   let fence = ''
   let pos = span.from
@@ -329,17 +343,46 @@ function tickIdsInBody(body, ids) {
         const digits = end > 0 ? rest.slice(8, end).trim() : ''
         if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) {
           const id = Number(digits)
-          const entry = { at: pos + (l.length - t.length) + 3, gate: rest.slice(end + 3).trimStart().startsWith('[human-gate]') }
+          let after = rest.slice(end + 3).trimStart()
+          const token = `**ac:${id}** `
+          if (after.startsWith(token)) after = after.slice(token.length).trimStart()
+          const entry = { at: pos + (l.length - t.length) + 3, gate: after.startsWith('[human-gate]') }
           boxes.set(id, [...(boxes.get(id) ?? []), entry])
         }
       }
     }
     pos += raw.length + 1
   }
+  return boxes
+}
+
+// Ticks the boxes of `ids` in the acceptance block of `body` and nothing else (#257). Pure, outside the parity block. The
+// block is the one of the LAST unfenced marker pair. Returns { out } with only the character inside the brackets changed
+// (indentation, the "\r" of a CRLF body and every other byte kept; an already ticked box stays), or { code }: 3 = markers
+// absent, 5 = an id has no box in the block, 6 = an id is a `[human-gate]` box. Every id is validated before anything
+// is changed. String operations only.
+function tickIdsInBody(body, ids) {
+  const source = String(body ?? '')
+  const span = acceptanceSpan(source)
+  if (span === null) return { code: 3 }
+  const want = Array.isArray(ids) ? ids : []
+  const boxes = idBoxPositions(source, span)
   for (const id of want) if (!boxes.has(id)) return { code: 5 }
   for (const id of want) if (boxes.get(id).some((b) => b.gate)) return { code: 6 }
   const chars = source.split('')
   for (const id of want) for (const b of boxes.get(id)) chars[b.at] = 'x'
+  return { out: chars.join('') }
+}
+
+// Opens every id box of the acceptance block of `body` that is not a `[human-gate]` (#831: earlier proofs do not stand for a
+// pull request about to change); a gate keeps what a person wrote, every other byte is kept. { out }, or { code: 3 } when the
+// markers are absent. String operations only.
+function untickBody(body) {
+  const source = String(body ?? '')
+  const span = acceptanceSpan(source)
+  if (span === null) return { code: 3 }
+  const chars = source.split('')
+  for (const entries of idBoxPositions(source, span).values()) for (const b of entries) if (!b.gate) chars[b.at] = ' '
   return { out: chars.join('') }
 }
 
@@ -382,6 +425,12 @@ function cli(argv) {
     if (parts.length === 0 || parts.some((p) => p === '' || ![...p].every((d) => d >= '0' && d <= '9'))) return 2
     if (argv[4] !== undefined && crypto.createHash('sha256').update(idBoxLines(pre) ?? '').digest('hex') !== argv[4]) return 7
     const result = tickIdsInBody(pre, parts.map(Number))
+    if (result.code !== undefined) return result.code
+    fs.writeFileSync(argv[2], result.out)
+    return 0
+  }
+  if (mode === 'untick') {
+    const result = untickBody(fs.readFileSync(argv[1], 'utf8'))
     if (result.code !== undefined) return result.code
     fs.writeFileSync(argv[2], result.out)
     return 0
@@ -440,4 +489,4 @@ if (require.main === module) {
   process.exit(rc)
 }
 
-module.exports = { tickIdsInBody, idBoxLines, decisionLogEntries, spliceDecisionLogBlock, spliceAcceptanceBlock, tickAcceptanceBlock, checkedAcceptanceIds, openAcceptanceBoxCount, bodyWriteGuardOk, composeDecisionLogBlock, upsertDecisionLog }
+module.exports = { tickIdsInBody, untickBody,idBoxLines, decisionLogEntries, spliceDecisionLogBlock, spliceAcceptanceBlock, tickAcceptanceBlock, checkedAcceptanceIds, openAcceptanceBoxCount, bodyWriteGuardOk, composeDecisionLogBlock, upsertDecisionLog }

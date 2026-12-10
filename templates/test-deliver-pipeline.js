@@ -704,6 +704,35 @@ await testCase('T174b partial/non-absorbed issue is excluded from the Closes # l
   return error ? error : { ok: true }
 })
 
+// T656a (#656) — the parent of the dispatched issue (`epic`) is named `Refs`, even when Sam declares it absorbed.
+await testCase('T656a parent of the issue is referenced, never closed, even when declared absorbed', async () => {
+  const r = await run({
+    issue: 651,
+    epic: 652,
+    mode: 'auto',
+    simulate: { sam: 'GO', samAbsorbedIssues: ['652', '91'], morgan: [{ verdict: 'LGTM' }] },
+  })
+  const p = r.nickPromptPreview
+  const error1 = includes('nickPromptPreview', p, '`Closes #651, Closes #91, Refs #652`')
+  const error2 = p.includes('Closes #652')
+    ? { ok: false, msg: `expected nickPromptPreview NOT to include "Closes #652" (parent), got ${JSON.stringify(p)}` }
+    : null
+  const error = error1 || error2
+  return error ? error : { ok: true }
+})
+
+// T656b (#656) — the sub-issues gate on the issue itself and the parent reference compose.
+await testCase('T656b blocked own issue keeps "(see #N)" and still references the parent', async () => {
+  const r = await run({
+    issue: 651,
+    epic: 652,
+    mode: 'auto',
+    simulate: { sam: 'GO', openSubIssues: ['9'], morgan: [{ verdict: 'LGTM' }] },
+  })
+  const error = includes('nickPromptPreview', r.nickPromptPreview, '`(see #651), Refs #652`')
+  return error ? error : { ok: true }
+})
+
 // T183c (#183, validation) — an unrecognized resumeReason value throws under dryRun, same idiom
 // as T70d (zero agent spawns).
 await testCase('T183c resumeReason invalid value → throws under dryRun (zero agent spawns)', async () => {
@@ -749,7 +778,7 @@ const t182Block = () => {
   if (!source) return null
   const block = extractBetween(source, '// --- acceptanceItems:start ---', '// --- acceptanceItems:end ---')
   if (!block) throw new Error('acceptanceItems:start/:end markers not found in the pipeline source')
-  return new Function(block + '\nreturn { tickIdsArgv, numberItems, renderLine, renderChecklist, parseChecklist, itemsFromPlan, validateAcceptanceItems, planLacksItems, mapBoxes, reviewLine, proofLinesText, proofLinesOf, commandsFromPlan, withCommands, commandsDigest, bindCommands, contractAbsent, proofCommandIssues, attestDemotions, attestUntickable, unboundTraces, windowStartTraces, recordEmptyTraces, blockDigestText, reviewAttestNote, nickBlockNote, morganBoxesNote, boxLineId, lineKey, humanGateLine, onlyHumanGateLines, parkUntickable, morganItemsRule, reviewProgress, ciScope, ciAbsent, ciBlocker, redChecks, verdictProblem }')()
+  return new Function(block + '\nreturn { numberItems, renderLine, renderChecklist, parseChecklist, itemsFromPlan, validateAcceptanceItems, planLacksItems, mapBoxes, reviewLine, proofLinesText, proofLinesOf, commandsFromPlan, withCommands, commandsDigest, bindCommands, contractAbsent, proofCommandIssues, attestDemotions, unboundTraces, windowStartTraces, recordEmptyTraces, reviewAttestNote, nickBlockNote, morganBoxesNote, boxLineId, lineKey, humanGateLine, onlyHumanGateLines, onlyWordingBlockers, morganItemsRule, reviewProgress, ciScope, ciAbsent, ciBlocker, redChecks, verdictProblem }')()
 }
 const T182_ITEMS = [
   { text: '`node scripts/guards.cjs; echo $?` prints `0` as its last line', humanGate: false },
@@ -974,11 +1003,9 @@ await testCase('T459c redChecks table: shapes, distinct checks, blank first line
   return failed || { ok: true }
 })
 
-// ── #228, #183 — verified-untickable terminal status ───────────────────────────────────────
-// Morgan PROVED every box but the workflow's tick (the pr-write probe, `--mode tick`) is refused. The run parks for the
-// Lead (`verified-untickable`) instead of dispatching a Nick round that ends `escalate nick-no-op`. The refusal is read
-// from the probe result (here simulate.probes.acceptanceSync === false), never from Morgan's prose. Fail-safe: human
-// gates, empty proofs and ciGreen:false never park. Id runs: Sam returns the items, Morgan returns `boxes`.
+// ── #756 — the engine writes no tick ───────────────────────────────────────────────────────
+// The merge script replays each command box and ticks it. The engine only judges the boxes Morgan returns. Id runs: Sam
+// returns the items, Morgan returns `boxes`.
 const UNT_ITEMS = [
   { text: '`node scripts/run-flow-suite.cjs` ends `failed=0`', humanGate: false },
   { text: '`diff templates/pr-acceptance.md .claude/rules/pr-acceptance.md` prints nothing', humanGate: false },
@@ -988,63 +1015,16 @@ const UNT_PROOF = '$ cmd\n(verbatim output)'
 const untBoxes = (...proven) => proven.map((p, index) => ({ id: index + 1, proven: p, proof: p ? UNT_PROOF : '' }))
 const nickTrace = (r) => ((r.trace || []).some(t => /^nick/i.test(String(t))) ? { ok: false, msg: `Nick dispatched: trace=${JSON.stringify(r.trace)}` } : null)
 
-await testCase('T228a all boxes proven, the tick refused (auto) → verified-untickable, no Nick round, no reason', async () => {
-  const r = await run({
-    mode: 'auto',
-    simulate: {
-      sam: { 1: t182Sam(UNT_ITEMS) },
-      morgan: [{ verdict: 'REQUIRED_CHANGES', items: [UNT_LINES[0], UNT_LINES[1]], boxes: untBoxes(true, true) }],
-      acceptanceSync: false,
-      headSha: { 1: 'sha-abc123' },
-    },
-  })
-  const error1 = eq('status', r.status, 'verified-untickable')
-  const error2 = eq('round', r.round, 0)
-  const error3 = eq('untickableItems.length', r.untickableItems?.length, 2)
-  const error4 = eq('resumable', r.resumable, true)
-  const error5 = eq('reason', r.reason, undefined)
-  const error6 = eq('item verbatim', r.untickableItems?.[0]?.item, UNT_LINES[0])
-  const error7 = eq('proof carried', r.untickableItems?.[0]?.proof, UNT_PROOF)
-  const error8 = eq('id carried', r.untickableItems?.map(index => index.id), [1, 2])
-  const error9 = includes('trace', r.trace, 'verified-untickable:0')
-  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || error8 || nickTrace(r) || error9 || { ok: true }
+await testCase('T756a an LGTM with every box proven is ready: no tick in the trace, the body keeps its open boxes', async () => {
+  const body = 'Closes #756\n\n<!-- acceptance:start -->\n' + UNT_LINES.join('\n') + '\n<!-- acceptance:end -->\n'
+  const r = await run({ mode: 'auto', simulate: { sam: { 1: t182Sam(UNT_ITEMS) }, prBody: body, morgan: [{ verdict: 'LGTM', boxes: untBoxes(true, true) }] } })
+  const error1 = eq('status', r.status, 'ready')
+  const error2 = eq('no tick in the trace', (r.trace || []).filter((t) => String(t).startsWith('acceptance-tick')), [])
+  const error3 = eq('no box ticked by the engine', String(r.prBodyPreview || '').includes('- [x]'), false)
+  return error1 || error2 || error3 || { ok: true }
 })
 
-await testCase('T228b semi mode, entryStage:review → verified-untickable (returns before gate(review))', async () => {
-  const r = await run({
-    mode: 'semi',
-    entryStage: 'review',
-    prNumber: 231,
-    planText: t182Sam(UNT_ITEMS).plan,
-    simulate: {
-      morgan: [{ verdict: 'REQUIRED_CHANGES', items: [UNT_LINES[0], UNT_LINES[1]], boxes: untBoxes(true, true) }],
-      acceptanceSync: false,
-    },
-  })
-  const error1 = eq('status', r.status, 'verified-untickable')
-  const error2 = eq('untickableItems.length', r.untickableItems?.length, 2)
-  return error1 || error2 || { ok: true }
-})
-
-await testCase('T228d a refused tick + a human-gate box → ready-pending-human carrying both lists', async () => {
-  const items = [UNT_ITEMS[0], { text: 'human confirms the D5 status name', humanGate: true }]
-  const lines = t182Lines(items)
-  const r = await run({
-    mode: 'auto',
-    simulate: {
-      sam: { 1: t182Sam(items) },
-      morgan: [{ verdict: 'REQUIRED_CHANGES', items: [lines[1]], boxes: untBoxes(true, false) }],
-      acceptanceSync: false,
-    },
-  })
-  const error1 = eq('status', r.status, 'ready-pending-human')
-  const error2 = eq('humanGateItems', r.humanGateItems, [lines[1]])
-  const error3 = eq('untickableItems.length', r.untickableItems?.length, 1)
-  const error4 = eq('untickable item', r.untickableItems?.[0]?.item, lines[0])
-  return error1 || error2 || error3 || error4 || { ok: true }
-})
-
-await testCase('T228e a checklist-wording owner with a whitespace proof → fail-safe legacy path → escalate nick-no-op', async () => {
+await testCase('T228e a checklist-wording owner with a whitespace proof is a code blocker: escalate nick-no-op', async () => {
   const line = '- [ ] `grep -c FOO file` prints exactly 1'
   const r = await run({
     mode: 'auto',
@@ -1056,42 +1036,21 @@ await testCase('T228e a checklist-wording owner with a whitespace proof → fail
   })
   const error1 = eq('status', r.status, 'escalate')
   const error2 = eq('reason', r.reason, 'nick-no-op')
-  const error3 = eq('untickableItems', r.untickableItems, undefined)
-  return error1 || error2 || error3 || { ok: true }
+  return error1 || error2 || { ok: true }
 })
 
-await testCase('T228f ciGreen:false with every box proven and the tick refused → not parked (legacy path)', async () => {
+await testCase('T228f ciGreen:false keeps the Nick loop even when every blocker is checklist wording', async () => {
   const r = await run({
     mode: 'auto',
     simulate: {
       sam: { 1: t182Sam([UNT_ITEMS[0]]) },
-      morgan: [{ verdict: 'REQUIRED_CHANGES', ciGreen: false, items: [UNT_LINES[0]], boxes: untBoxes(true) }, { verdict: 'LGTM', boxes: untBoxes(true) }],
-      acceptanceSync: false,
+      morgan: [{ verdict: 'REQUIRED_CHANGES', ciGreen: false, items: [UNT_LINES[0]], boxes: untBoxes(true), itemOwners: [{ item: UNT_LINES[0], itemOwner: 'checklist-wording-defect', proof: UNT_PROOF }] }, { verdict: 'LGTM', boxes: untBoxes(true) }],
       headSha: { 1: 'sha-abc123' },
     },
   })
-  const error1 = r.status === 'verified-untickable' ? { ok: false, msg: 'parked despite ciGreen:false' } : null
-  const error2 = eq('status', r.status, 'escalate')
-  const error3 = eq('reason', r.reason, 'nick-no-op')
-  return error1 || error2 || error3 || { ok: true }
-})
-
-await testCase('T228g round 0 a refused tick + a real code blocker loops, round 1 only the refused tick → verified-untickable at round 1', async () => {
-  const r = await run({
-    mode: 'auto',
-    simulate: {
-      sam: { 1: t182Sam(UNT_ITEMS) },
-      morgan: [
-        { verdict: 'REQUIRED_CHANGES', items: [UNT_LINES[1]], boxes: untBoxes(true, false) },
-        { verdict: 'REQUIRED_CHANGES', items: [UNT_LINES[0]], boxes: untBoxes(true, true) },
-      ],
-      acceptanceSync: false,
-    },
-  })
-  const error1 = eq('status', r.status, 'verified-untickable')
-  const error2 = eq('round', r.round, 1)
-  const error3 = eq('untickableItems.length', r.untickableItems?.length, 2)
-  return error1 || error2 || error3 || { ok: true }
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'nick-no-op')
+  return error1 || error2 || { ok: true }
 })
 
 // 24. T24 — plan-verification gate: round-1 NOT_CONFORMING loops back to Sam, round-2
@@ -2611,8 +2570,7 @@ await testCase('T272 probeCommands() extracted from source markers (#82)', async
       return [
         eq('cmdB64 run ends with --model haiku, not with the token (#485)', b.endsWith(' --model haiku') && !b.endsWith('ZWNobyAnaGknCg=='), true),
         eq('cmdB64 run carries --cmd-b64 <token> --expect-cmd <digest> (#338)', b.includes(` --cmd-b64 ZWNobyAnaGknCg== --expect-cmd ${d} `), true),
-        eq('cmdB64 run has no --cmd flag and no quote after the token (#338, #485)', b.includes(' --cmd ') || b.slice(b.indexOf('--cmd-b64')).includes("'"), false),
-      ]
+        eq('cmdB64 run has no --cmd flag and no quote after the token (#338, #485)', b.includes(' --cmd ') || b.slice(b.indexOf('--cmd-b64')).includes("'"), false),      ]
     })(),
     eq('noReuse never reaches the verify command', pc({ ...base, pluginRoot: '/plug', noReuse: true }).verify.includes('--no-reuse'), false),
     eq('preflightProbe passes noReuse: true to probe() (live state, #83)', /async function preflightProbe[\s\S]*?probe\('preflight', command, \{[\s\S]*?noReuse: true/.test(source), true),
@@ -2625,9 +2583,6 @@ await testCase('T272 probeCommands() extracted from source markers (#82)', async
         eq('expectCmd never reaches the verify command', gated.verify.includes('--expect-cmd'), false),
         eq('the default run has no --expect-cmd', withRoot.run.includes('--expect-cmd'), false),
         eq('prWrite gates the command (gateCmd: true)', /async function prWrite[\s\S]*?probe\('pr-write', command, \{[\s\S]*?gateCmd: true/.test(source), true),
-        eq('a non-empty tick sends the short command tickIdsArgv(pr, tickIds) (#257)', source.includes('tickIdsArgv(pr, tickIds'), true),
-        eq('the empty tick keeps the text mode: the block as --text-b64 base64Utf8(rendered)', source.includes("'--text-b64', base64Utf8(rendered)"), true),
-        eq('the tick no longer sends the block as --text', source.includes("'--mode', 'tick', '--text', rendered"), false),
         eq('the plugin-version probe does not gate its command (a stale root must still answer)', source.split('\n').filter((l) => l.includes("probe('lines', pluginVersionCommand(pluginRoot)")).every((l) => !l.includes('gateCmd')), true),
         eq('preflightProbe does not gate its command', source.slice(source.indexOf('async function preflightProbe'), source.indexOf('async function prWrite')).includes('gateCmd'), false),
       ]
@@ -2649,21 +2604,6 @@ await testCase('T142 live-state probes pass noReuse: true (provision-freshness, 
     eq('worktree-behind probe passes noReuse: true (live state, #142)', /probe\('git-rev-list-count',[\s\S]*?\{ label: `worktree-behind-\$\{pr\}`, noReuse: true,/.test(source), true),
   ]
   return checks.find(c => c) || { ok: true }
-})
-
-// T257 (#257) — the tick of a 14-box checklist is a short command: the ids, no checklist text.
-await testCase('T257 tick-ids argv for a 14-box checklist carries the ids and no checklist text (#257)', async () => {
-  const fns = t182Block()
-  if (!fns) return t182Skip('T257')
-  const items = Array.from({ length: 14 }, (_, index) => ({ text: `\`bash check-${index + 1}.sh </dev/null | tail -n 1\` ends with \`failed=0\` (a long criterion that makes the rendered block big)`, humanGate: index === 4 }))
-  const rendered = fns.renderChecklist(fns.numberItems(items))
-  const argv = fns.tickIdsArgv(9, [1, 3, 14])
-  const joined = argv.join(' ')
-  return eq('argv', argv, ['--pr', 9, '--mode', 'tick-ids', '--ids', '1,3,14']) ||
-    eq('the rendered block is long (the old command carried all of it)', rendered.length > 1000, true) ||
-    eq('no checklist text in the argv', joined.includes('ac:') || joined.includes('- [ ]') || joined.includes('text'), false) ||
-    eq('the joined argv is under 120 characters', joined.length < 120, true) ||
-    { ok: true }
 })
 
 // T273 (#82) — the probe role has the same persona-in-prompt fallback as Theo, and the two fail-closed
@@ -2869,7 +2809,7 @@ await testCase('T678c probe(): two copy-mismatches end fail-open naming the reas
     log('SKIP — T678c: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
     return { ok: true }
   }
-  const command = 'bash /plugin/x.sh'
+  const command = 'bash /plugin/xyz.sh' // 19 bytes: its base64 already ends with `==`, a gated send adds nothing (#846)
   const json = '{"files":["src/a.js"]}'
   const h0 = t678Harness(source, [{}])
   if (!h0) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
@@ -2946,35 +2886,6 @@ await testCase('T699a probe(): a digest VERIFY keeps the nonce, a PROBE line alt
   ]
   return checks.find(c => c) || { ok: true }
 })
-await testCase('T699b boxes demoted only by the attestation park the run, they do not launch a Nick round (#699)', async () => {
-  const f = t182Block()
-  const source = SUITE_ARGS.fpSource
-  if (!f || !source) return t182Skip('T699b')
-  const items = [
-    { id: 1, text: 'a', humanGate: false, command: 'bash a.sh' }, { id: 2, text: 'b', humanGate: false, command: 'bash b.sh' },
-    { id: 3, text: 'c', humanGate: false, command: 'bash c.sh' },
-  ]
-  const demoted = [{ id: 3, proof: 'p3' }, { id: 1, proof: 'p1' }]
-  const parked = f.attestUntickable(items, demoted)
-  const check1 = eq('the open boxes the attestation demoted, in the order of the open boxes, with her proof', parked.map((entry) => [entry.id, entry.proof]), [[1, 'p1'], [3, 'p3']])
-  const check2 = eq('each entry carries the canonical line of its box', parked.map((entry) => entry.item), [f.renderLine(items[0]), f.renderLine(items[2])])
-  const check3 = eq('nothing demoted, or not a list: nothing parked', [f.attestUntickable(items, []), f.attestUntickable(items, undefined), f.attestUntickable(undefined, demoted)], [[], [], []])
-  const check4 = eq('a demoted box that is not open is ignored', f.attestUntickable([items[1]], demoted), [])
-  // reviewParkedTerminal parks from `untickable`: the entries land in the verdict, with the reason, after the LGTM turned REQUIRED_CHANGES
-  const a = source.indexOf('const tickAcceptanceBoxes = async')
-  const body = source.slice(a, source.indexOf('// Regression guard', a))
-  const indexOpen = body.indexOf('open.forEach(addLine)')
-  const indexPark = body.indexOf('attestUntickable(open, attestDemoted)')
-  const indexReturn = body.indexOf('return changed || untickable')
-  const check5 = eq('the park comes after the LGTM was demoted and before the verdict is returned', indexOpen > 0 && indexOpen < indexPark && indexPark < indexReturn, true)
-  const check6 = eq('untickable and tickReason are declared before the LGTM branch', body.indexOf('let untickable') > 0 && body.indexOf('let untickable') < indexOpen && body.indexOf('let tickReason') < indexOpen, true)
-  const check7 = eq('the reason is box-unattested unless a refused tick named another', body.includes("tickReason = tickReason || 'box-unattested'"), true)
-  const map = source.indexOf('const mapMorganBoxes = ')
-  const mapBody = source.slice(map, source.indexOf('const callMorganGuarded', map))
-  const check8 = eq('the demoted boxes are reset each review and set from the attestation demotion', mapBody.includes('attestDemoted = []') && mapBody.includes('attestDemoted = mapped.boxes.filter((b) => demoted.includes(b.id))'), true)
-  return check1 || check2 || check3 || check4 || check5 || check6 || check7 || check8 || { ok: true }
-})
-
 // T485a (#485) — the composed plugin-version probe command does not end with the long base64 token: a stray closing
 // quote a small model appends then lands on a short flag value, never on the token.
 await testCase('T485a composed plugin-version probe command does not end with the --cmd-b64 token (#485)', async () => {
@@ -2997,6 +2908,25 @@ await testCase('T485a composed plugin-version probe command does not end with th
     eq('the line does not end with the token', line485.endsWith(token485), false),
     eq('the line ends with a short flag value', line485.endsWith(' --model haiku'), true),
     eq('a stray quote would follow no long token', line485.endsWith(`${token485}'`), false),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+
+// T846 (#846) — a command sent as base64 is completed with spaces until its token ends with canonical `==`.
+await testCase('T846 a base64 probe command is padded to a canonical == token (#846)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T846: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const block = extractBetween(source, '// --- base64Utf8:start ---', '// --- base64Utf8:end ---')
+  if (!block) return { ok: false, msg: 'base64Utf8 block not found in pipeline source' }
+  const f = new Function(block + '\nreturn { base64Utf8, padForBase64 }')()
+  const commands = ['echo a', 'echo ab', 'echo abc', "echo 'é'"]
+  const checks = [
+    eq('every token ends with ==', commands.every(c => f.base64Utf8(f.padForBase64(c)).endsWith('==')), true),
+    eq('only spaces are added, two at most', commands.every(c => f.padForBase64(c).trimEnd() === c && f.padForBase64(c).length - c.length <= 2), true),
+    eq('probe() sends and hashes the padded command', source.includes('const sent = b64 || gateCommand ? padForBase64(command) : command'), true),
   ]
   return checks.find(c => c) || { ok: true }
 })
@@ -3749,16 +3679,15 @@ const r2Run = (issueType, targets, config = R2_ENGINE_CONFIG) => run({
   ...(issueType ? { issueType } : {}),
   simulate: { sam: 'GO', samTargetFiles: targets, morgan: [{ verdict: 'LGTM' }] },
 })
-const r2Absent = (p) => ['no-fixture', R2_ITEM, 'Refs #', 'R2 fixture rule']
+const r2Absent = (p) => ['exception: <what, naming ', R2_ITEM, 'R2 fixture rule']
   .map(v => p.includes(v) ? { ok: false, msg: `nickPromptPreview: unexpected ${JSON.stringify(v)}` } : null).find(Boolean) || null
 
-await testCase('T76a issueType bug + workflows/ target -> nickPrompt carries the R2 item, no-fixture and Refs # (#76)', async () => {
+await testCase('T76a issueType bug + workflows/ target -> nickPrompt carries the R2 item and the fixture exception line (#76)', async () => {
   const r = await r2Run('bug', ['workflows/deliver-pipeline.js'])
   const p = r.nickPromptPreview
   const error = includes('nickPromptPreview', p, 'fixture `fixtures/incidents/')
     || includes('nickPromptPreview', p, 'replayed red on base and green on the branch by `scripts/run-offline.cjs`')
-    || includes('nickPromptPreview', p, 'no-fixture')
-    || includes('nickPromptPreview', p, 'Refs #')
+    || includes('nickPromptPreview', p, 'exception: <what, naming ')
   return error ? error : { ok: true }
 })
 
@@ -4778,7 +4707,7 @@ await testCase('T163c this repo: engineRepo is true -> Sam keeps the engine laye
   if (error0) return error0
   const r = await r2Run('bug', ['workflows/deliver-pipeline.js'], { ...CONFIG, engineRepo: flag, r2Scope: SUITE_ARGS.repoConfig.r2Scope })
   const p = String(r.nickPromptPreview || '')
-  for (const must of ['fixture `fixtures/incidents/', 'no-fixture', 'Refs #']) {
+  for (const must of ['fixture `fixtures/incidents/', 'exception: <what, naming ']) {
     if (!p.includes(must)) return { ok: false, msg: `this repo's Nick prompt lacks the R2 text ${JSON.stringify(must)}` }
   }
   const source = SUITE_ARGS.fpSource
@@ -5217,9 +5146,9 @@ await testCase('T429f provision command with a plugin root names the plugin scri
 // (T23b lives next to T23 above; T109-T115 below)
 // ---------------------------------------------------------------------------
 
-// T270 (#107, #183) — every Morgan blocker is a checklist box (structured itemOwner 'checklist-wording-defect' with
-// proof, matched by the box's id) and plan amendment is off (default): park as verified-untickable, never a Nick round.
-await testCase('T270 all blockers checklist-wording-defect (amend off) → verified-untickable, zero Nick round', async () => {
+// T270 (#107, #756) — every Morgan blocker is a checklist box (structured itemOwner 'checklist-wording-defect' with
+// proof, matched by the box's id) and plan amendment is off (default): needs-revision, never a Nick round, never LGTM.
+await testCase('T270 all blockers checklist-wording-defect (amend off) → needs-revision checklist-wording-only, zero Nick round', async () => {
   const items = [{ text: '`grep -c FOO file` prints exactly 1', humanGate: false }]
   const line = t182Lines(items)[0]
   const r = await run({
@@ -5229,9 +5158,10 @@ await testCase('T270 all blockers checklist-wording-defect (amend off) → verif
       morgan: [{ verdict: 'REQUIRED_CHANGES', items: [line], itemOwners: [{ item: line, itemOwner: 'checklist-wording-defect', proof: '$ grep -c FOO file\n2' }] }],
     },
   })
-  const error1 = eq('status', r.status, 'verified-untickable')
-  const error2 = eq('untickableItems', r.untickableItems, [{ id: 1, item: line, proof: '$ grep -c FOO file\n2' }])
-  return error1 || error2 || nickTrace(r) || { ok: true }
+  const error1 = eq('status', r.status, 'needs-revision')
+  const error2 = eq('reason', r.reason, 'checklist-wording-only')
+  const error3 = eq('items', r.items, [line])
+  return error1 || error2 || error3 || nickTrace(r) || { ok: true }
 })
 
 // T271 (#132) — a failed required check reaches Nick's preflight-fix prompt with the failing step name
@@ -6098,7 +6028,7 @@ await testCase('T479b READ_ONLY_CONFIRMATION_RULE is shared by Sam and the plan 
     includes('interpolated inside samScoutPrompt', scout, '${READ_ONLY_CONFIRMATION_RULE}'),
     // #727: the plan-check prompt is a function now; the (5) line interpolates its parameter, the call site passes the constant.
     includes('interpolated on the (5) line', planCheck, '${readOnlyRule}'),
-    includes('the call site passes the constant', source, 'planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries)'),
+    includes('the call site passes the constant', source, 'planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted)'),
     includes('plan check returns the rewritten item', planCheck, 'put the REWRITTEN item'),
     eq('old remedy "Write this line in the artifact" occurrences', source.split('Write this line in the artifact').length - 1, 0),
     includes('pointer refusal names the plan field', source, 'is a summary/pointer, not the full plan'),
@@ -6573,7 +6503,7 @@ await testCase('T182h source: ACCEPTANCE_ITEMS_RULE once, the Nick note once, th
   const error2 = eq('nickBlockNote interpolations (Nick prompt)', count('${nickBlockNote(acceptanceBlock)}'), 1)
   const error3 = eq('morganBoxesNote interpolations (initial + re-review)', count('${morganBoxesNote(acceptanceBlock)}'), 2)
   // #727: the plan-check prompt is a function (planCheckPrompt): its site interpolates the `humanGateNote` parameter, the call site passes the constant.
-  const error4 = eq('HUMAN_GATE_CHECK_NOTE interpolations (plan-audit) + plan-check parameter and call site', [count('${HUMAN_GATE_CHECK_NOTE}'), count('${humanGateNote}'), count('planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries)')], [1, 1, 1])
+  const error4 = eq('HUMAN_GATE_CHECK_NOTE interpolations (plan-audit) + plan-check parameter and call site', [count('${HUMAN_GATE_CHECK_NOTE}'), count('${humanGateNote}'), count('planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted)')], [1, 1, 1])
   const rule = source.split('\n').find((l) => l.startsWith('const ACCEPTANCE_ITEMS_RULE = ')) || ''
   const missing = ['acceptanceItems', '<!-- ac:N -->', '[human-gate]', 'a command written in its text is judged by the plan check'].filter((w) => !rule.includes(w))
   const error5 = missing.length ? { ok: false, msg: `ACCEPTANCE_ITEMS_RULE lacks ${JSON.stringify(missing)}` } : null
@@ -6944,8 +6874,8 @@ await testCase('T182s source: the human-gate note sends a command in the text to
 
 // T182t (#182, PR #190 review round 3) — itemsFromPlan rebuilds a list only when the plan holds ONE checklist: every run of
 // id-bearing checkbox lines is normalised to its { id, text, humanGate } sequence, and two runs that differ in any way
-// (an example block before the real list, a stale copy with an extra line) give null, never a guess of which one is real.
-// The same list written twice (artifact + index copy) stays accepted. No fence is parsed.
+// (an example copy before the real list, a stale copy with an extra line) give null, never a guess of which one is real.
+// The same list written twice (artifact + index copy) stays accepted. A line inside a code fence is a quote, never a box (#795).
 const t182Fenced = (lines) => '```\n' + lines.join('\n') + '\n```\n'
 const T182_EXAMPLE = [
   '- [ ] <!-- ac:1 --> `node a.js` prints 3',
@@ -6954,14 +6884,19 @@ const T182_EXAMPLE = [
   '- [ ] <!-- ac:4 --> an example fourth item',
 ]
 const t182ExampleThenReal = '## Plan\nThe PR body has this shape:\n\n' + t182Fenced(T182_EXAMPLE) + '\n## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
+const t182BareExampleThenReal = '## Plan\nThe PR body has this shape:\n\n' + T182_EXAMPLE.join('\n') + '\n\n## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
+// a longer fence holding a shorter one, a tilde fence, and an inline ``` line that opens nothing
+const t182NestedFences = '~~~\n' + T182_EXAMPLE.join('\n') + '\n~~~\n````md\n```\n' + T182_EXAMPLE[0] + '\n```\n````\n``` inline `code` ```\n## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
 const t182RealThenStale = '## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n\n## Index copy (stale)\n' +
   [...t182Lines(T182_ITEMS), '- [ ] <!-- ac:4 --> a stale fourth item'].join('\n') + '\n'
 const t182Twice = '## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n\n## Index copy\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
 const t182Once = '## Plan\n- [ ] step one: a task, not an acceptance item\n\n## Acceptance checklist\n' + t182Lines(T182_ITEMS).join('\n') + '\n'
-await testCase('T182t itemsFromPlan: two different id\'d checklists in a plan give null (example block then real list, real list then stale copy); the same list twice and a single list give the 3 items; a semi relaunch gets no block note and no boxes', async () => {
+await testCase('T182t itemsFromPlan: two different unfenced id\'d checklists give null, a fenced quote is ignored (#795); the same list twice and a single list give the 3 items; a semi relaunch with two differing copies gets no block note and no boxes', async () => {
   const fns = t182Block()
   if (!fns) return t182Skip('T182t')
-  const error1 = eq('example block before the real checklist -> null', fns.itemsFromPlan(t182ExampleThenReal), null)
+  const error1 = eq('bare example before the real checklist -> null', fns.itemsFromPlan(t182BareExampleThenReal), null)
+    || eq('fenced example before the real checklist -> the 3 items', fns.itemsFromPlan(t182ExampleThenReal), T182_CANON)
+    || eq('tilde, nested and inline fences -> the 3 items', fns.itemsFromPlan(t182NestedFences), T182_CANON)
   const error2 = eq('real checklist then a stale copy with an extra ac:4 line -> null', fns.itemsFromPlan(t182RealThenStale), null)
   const error3 = eq('same checklist written twice -> the 3 items', fns.itemsFromPlan(t182Twice), T182_CANON)
   const error4 = eq('a single checklist -> the 3 items', fns.itemsFromPlan(t182Once), T182_CANON)
@@ -6973,7 +6908,7 @@ await testCase('T182t itemsFromPlan: two different id\'d checklists in a plan gi
   const r = await run({
     mode: 'semi',
     entryStage: 'dev',
-    planText: t182ExampleThenReal,
+    planText: t182BareExampleThenReal,
     simulate: { morgan: [{ verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: '0' }, { id: 2, proven: true, proof: 'x' }, { id: 3, proven: true, proof: 'failed=0' }] }] },
   })
   const error6 = eq('status', r.status, 'ready')
@@ -6988,7 +6923,7 @@ await testCase('T182t itemsFromPlan: two different id\'d checklists in a plan gi
 })
 
 // ---------------------------------------------------------------------------
-// #183 — the acceptance checklist as data (2/2): the workflow ticks by id, the textual gates are gone
+// #183 — the acceptance checklist as data (2/2): boxes are read by id, the textual gates are gone
 // ---------------------------------------------------------------------------
 // (T183a-c above belong to an unrelated resume note.) Every case is an id run: Sam returns the items, Morgan returns
 // `boxes` and quotes box lines with their `<!-- ac:N -->` comment. T183d-j are written against the engine behaviour,
@@ -7001,7 +6936,7 @@ const T183_PLAIN = [
 const t183Boxes = (...proven) => proven.map((p, index) => ({ id: index + 1, proven: p, proof: p ? `proof ${index + 1}` : '' }))
 const t183Body = (lines) => 'Closes #183\n\n<!-- acceptance:start -->\n' + lines.join('\n') + '\n<!-- acceptance:end -->\n'
 
-await testCase('T183d Morgan proving 2 of 3 boxes leaves exactly ids 1 and 3 ticked in the body, the human gate open', async () => {
+await testCase('T183d Morgan proving 2 of 3 boxes with the human gate open: ready-pending-human, the engine ticks nothing', async () => {
   const lines = t182Lines(T182_ITEMS)
   const r = await run({
     mode: 'semi',
@@ -7013,32 +6948,11 @@ await testCase('T183d Morgan proving 2 of 3 boxes leaves exactly ids 1 and 3 tic
       morgan: [{ verdict: 'REQUIRED_CHANGES', items: [lines[1]], boxes: t183Boxes(true, false, true) }],
     },
   })
-  const p = String(r.prBodyPreview || '')
   const error1 = eq('status', r.status, 'ready-pending-human')
-  const error2 = includes('box 1 ticked', p, '- [x] <!-- ac:1 --> **ac:1** ' + T182_ITEMS[0].text)
-  const error3 = includes('the gate stays open, tag and text intact', p, lines[1])
-  const error4 = includes('box 3 ticked', p, '- [x] <!-- ac:3 --> **ac:3** ' + T182_ITEMS[2].text)
-  const error5 = eq('ticked boxes in the body', p.split('- [x] ').length - 1, 2)
-  const error6 = includes('trace', r.trace || [], 'acceptance-ticked:round=0,n=2')
-  return error1 || error2 || error3 || error4 || error5 || error6 || { ok: true }
-})
-
-await testCase('T183e a refused tick returns verified-untickable with the box ids in untickableItems', async () => {
-  const lines = t182Lines(T183_PLAIN)
-  const r = await run({
-    mode: 'auto',
-    simulate: {
-      sam: { 1: t182Sam(T183_PLAIN) },
-      morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }],
-      acceptanceSync: false,
-    },
-  })
-  const error1 = eq('status', r.status, 'verified-untickable')
-  const error2 = eq('untickableItems ids', (r.untickableItems || []).map((index) => index.id), [1, 2, 3])
-  const error3 = eq('untickableItems lines', (r.untickableItems || []).map((index) => index.item), lines)
-  const error4 = eq('resumable', r.resumable, true)
-  const error5 = includes('trace', r.trace || [], 'acceptance-tick-refused:0')
-  return error1 || error2 || error3 || error4 || error5 || nickTrace(r) || { ok: true }
+  const error2 = eq('humanGateItems', r.humanGateItems, [lines[1]])
+  const error3 = eq('no box ticked in the body', String(r.prBodyPreview || '').includes('- [x]'), false)
+  const error4 = eq('no tick in the trace', (r.trace || []).filter((t) => String(t).startsWith('acceptance-tick')), [])
+  return error1 || error2 || error3 || error4 || { ok: true }
 })
 
 await testCase('T183f a human gate is told by its id, not by a [human-gate] tag in Morgan\'s line', async () => {
@@ -7069,22 +6983,6 @@ await testCase('T249b the same review with the gate unticked in the body stays r
   const error1 = eq('status', r.status, 'ready-pending-human')
   const error2 = eq('humanGateItems', r.humanGateItems, [lines[1]])
   return error1 || error2 || { ok: true }
-})
-
-await testCase('T183g a refused tick + an open human gate → ready-pending-human carrying humanGateItems and untickableItems', async () => {
-  const lines = t182Lines(T182_ITEMS)
-  const r = await run({
-    mode: 'auto',
-    simulate: {
-      sam: { 1: t182Sam(T182_ITEMS) },
-      morgan: [{ verdict: 'REQUIRED_CHANGES', items: [lines[1]], boxes: t183Boxes(true, false, true) }],
-      acceptanceSync: false,
-    },
-  })
-  const error1 = eq('status', r.status, 'ready-pending-human')
-  const error2 = eq('humanGateItems', r.humanGateItems, [lines[1]])
-  const error3 = eq('untickableItems ids', (r.untickableItems || []).map((index) => index.id), [1, 3])
-  return error1 || error2 || error3 || { ok: true }
 })
 
 await testCase('T183h an LGTM with a non-gate box not proven is forced to REQUIRED_CHANGES, then ready once every box is proven', async () => {
@@ -7145,7 +7043,7 @@ await testCase('T183i the same id reworded in two rounds is the same blocker →
   return error1 || error2 || error3 || error4 || { ok: true }
 })
 
-await testCase('T183j a checklist-wording blocker on an id is parked (CP-9): verified-untickable, no Nick round; an empty proof is a code blocker', async () => {
+await testCase('T183j a checklist-wording blocker on an id ends needs-revision (CP-9), no Nick round; an empty proof is a code blocker', async () => {
   const items = T183_PLAIN.slice(0, 2)
   const lines = t182Lines(items)
   const owner = (proof) => ({ item: lines[0], itemOwner: 'checklist-wording-defect', proof })
@@ -7156,9 +7054,9 @@ await testCase('T183j a checklist-wording blocker on an id is parked (CP-9): ver
       morgan: [{ verdict: 'REQUIRED_CHANGES', items: [lines[0]], boxes: t183Boxes(false, true), itemOwners: [owner('$ grep -c FOO file\n2')] }],
     },
   })
-  const error1 = eq('status', r.status, 'verified-untickable')
-  const error2 = eq('untickableItems[0].id', r.untickableItems?.[0]?.id, 1)
-  const error3 = eq('untickableItems[0].item', r.untickableItems?.[0]?.item, lines[0])
+  const error1 = eq('status', r.status, 'needs-revision')
+  const error2 = eq('reason', r.reason, 'checklist-wording-only')
+  const error3 = eq('items', r.items, [lines[0]])
   const c = await run({
     mode: 'auto',
     simulate: {
@@ -7172,7 +7070,7 @@ await testCase('T183j a checklist-wording blocker on an id is parked (CP-9): ver
   return error1 || error2 || error3 || nickTrace(r) || error4 || error5 || { ok: true }
 })
 
-await testCase('T183k source: the normalisation and the textual gates are gone; Morgan is told the workflow ticks', async () => {
+await testCase('T183k source: the normalisation and the textual gates are gone; Morgan is told the merge script ticks', async () => {
   const source = SUITE_ARGS.fpSource
   const fns = t182Block()
   if (!source || !fns) return t182Skip('T183k')
@@ -7180,7 +7078,7 @@ await testCase('T183k source: the normalisation and the textual gates are gone; 
   const present = banned.filter((w) => source.includes(w))
   const error1 = present.length ? { ok: false, msg: `the engine still holds ${JSON.stringify(present)}` } : null
   const note = fns.morganBoxesNote(t182Lines(T182_ITEMS).join('\n'))
-  const error2 = includes('Morgan note: the workflow ticks', note, 'the workflow ticks by id the boxes you return as proven')
+  const error2 = includes('Morgan note: the merge script ticks', note, 'the merge script replays each command box and ticks it itself at merge')
   const error3 = includes('Morgan note: Morgan does not edit the body', note, 'You do not edit the PR body')
   const error4 = includes('Morgan note: a gate is proven only when a person checked it', note, 'only when the PR body already shows it checked by a person')
   return error1 || error2 || error3 || error4 || { ok: true }
@@ -7352,22 +7250,12 @@ const T183_R2_LINE = '- [ ] fixture `fixtures/incidents/1-*.json` present, repla
 const t183Review = (simulate, extra = {}) => run({ mode: 'semi', entryStage: 'review', prNumber: 190, planText: t182Sam(T183_PLAIN).plan, simulate, ...extra })
 const t183Ticked = (p) => p.split('\n').filter((l) => l.startsWith('- [x] '))
 
-await testCase('T183l a line Nick added to the acceptance block (no id) survives the tick, untouched and never ticked', async () => {
-  const r = await t183Review({ prBody: t183Body([...T183_L3, T183_R2_LINE]), morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-  const p = String(r.prBodyPreview || '')
-  const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('the 3 id boxes ticked', t183Ticked(p).length, 3)
-  const error3 = eq('the extra line, open, once, after the rendered lines', p.split('\n').filter((l) => l === T183_R2_LINE), [T183_R2_LINE])
-  const error4 = eq('order: rendered lines then the extra line', p.indexOf(T183_R2_LINE) > p.indexOf('- [x] <!-- ac:3 -->'), true)
-  // Control: a line a person already ticked stays ticked.
-  const c = await t183Review({ prBody: t183Body([...T183_L3, '- [x] a note a person ticked']), morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-  const error5 = includes('control: a ticked id-less line stays ticked', String(c.prBodyPreview || ''), '\n- [x] a note a person ticked\n')
-  // The same at the block level (the engine block is the one pr-body-splice.cjs carries).
+await testCase('T183l a line added to the acceptance block (no id) survives the splice tick, untouched and never ticked', async () => {
   const fns = t183Splice()
   if (!fns) return t182Skip('T183l')
   const out = fns.tickAcceptanceBlock(t183Body([...T183_L3, T183_R2_LINE]), T183_L3.join('\n'), [1, 2, 3], [])
-  const error6 = includes('block level', out, '- [x] <!-- ac:3 --> **ac:3** ' + T183_PLAIN[2].text + '\n' + T183_R2_LINE + '\n<!-- acceptance:end -->')
-  return error1 || error2 || error3 || error4 || error5 || error6 || { ok: true }
+  const error1 = includes('block level', out, '- [x] <!-- ac:3 --> **ac:3** ' + T183_PLAIN[2].text + '\n' + T183_R2_LINE + '\n<!-- acceptance:end -->')
+  return error1 || { ok: true }
 })
 
 // #405: an LGTM review with no acceptance ids and open boxes in the body reports them; the status stays ready.
@@ -7403,7 +7291,7 @@ await testCase('T405c a review with no ids and no open box: ready, boxesOpen abs
   return error1 || error2 || error3 || { ok: true }
 })
 
-await testCase('T183m marker pairs inside a fenced code block are ignored, before or after the real block: the real block is the one ticked', async () => {
+await testCase('T183m marker pairs inside a fenced code block are ignored, before or after the real block: the real block is the one read', async () => {
   const fence = '```\n<!-- acceptance:start -->\n- [ ] an example box\n<!-- acceptance:end -->\n```\n'
   const real = '<!-- acceptance:start -->\n' + T183_L3.join('\n') + '\n<!-- acceptance:end -->\n'
   const shapes = {
@@ -7413,11 +7301,8 @@ await testCase('T183m marker pairs inside a fenced code block are ignored, befor
   }
   for (const [name, body] of Object.entries(shapes)) {
     const r = await t183Review({ prBody: body, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-    const p = String(r.prBodyPreview || '')
     const error1 = eq(name + ': status', r.status, 'ready')
-    const error2 = eq(name + ': the 3 real boxes ticked', t183Ticked(p).length, 3)
-    const error3 = includes(name + ': the example is intact', p, fence)
-    if (error1 || error2 || error3) return error1 || error2 || error3
+    if (error1) return error1
   }
   const fns = t183Splice()
   if (!fns) return t182Skip('T183m')
@@ -7466,7 +7351,7 @@ await testCase('T183o a plan amendment resets the blocker history: a different b
   return error1 || error2 || error3 || error4 || { ok: true }
 })
 
-await testCase('T183p a box is proven only with a proof: proven:true with an empty, blank or absent proof is not ticked, whatever the verdict', async () => {
+await testCase('T183p a box is proven only with a proof: proven:true with an empty, blank or absent proof is not proven, whatever the verdict', async () => {
   const fns = t182Block()
   if (!fns) return t182Skip('T183p')
   const items = fns.numberItems(T183_PLAIN)
@@ -7477,62 +7362,37 @@ await testCase('T183p a box is proven only with a proof: proven:true with an emp
   const r = await t183Review({ prBody: t183Body(T183_L3), morgan: [{ verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: '' }, { id: 2, proven: true }, { id: 3, proven: true, proof: '   ' }] }] })
   const error3 = eq('flow: status', r.status, 'needs-revision')
   const error4 = eq('flow: items', r.items, T183_L3)
-  const error5 = eq('flow: no box ticked', t183Ticked(String(r.prBodyPreview || '')), [])
-  return error1 || error2 || error3 || error4 || error5 || { ok: true }
+  return error1 || error2 || error3 || error4 || { ok: true }
 })
 
-await testCase('T183q unproven boxes are judged before the tick: a refused tick no longer hides them (needs-revision, or ready-pending-human for a gate)', async () => {
-  // A non-gate box not proven, the others proven, the tick refused: the box blocks, the run is no verified-untickable.
-  const y = await t183Review({ prBody: t183Body(T183_L3), acceptanceSync: false, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, false, true) }] })
+await testCase('T183q unproven boxes block an LGTM: needs-revision, a Nick round in auto, ready-pending-human for a gate', async () => {
+  const y = await t183Review({ prBody: t183Body(T183_L3), morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, false, true) }] })
   const error1 = eq('semi: status', y.status, 'needs-revision')
   const error2 = eq('semi: items start with the unproven box', (y.items || [])[0], T183_L3[1])
   const error3 = includes('semi: trace', y.trace || [], 'acceptance-open-lgtm:0')
-  // Auto: the Nick round happens for the unproven box; only when everything is proven does the refusal park the run.
-  const lines = T183_L3
-  const a = await run({
-    mode: 'auto',
-    simulate: {
-      sam: { 1: t182Sam(T183_PLAIN) },
-      acceptanceSync: false,
-      morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, false, true) }, { verdict: 'LGTM', boxes: t183Boxes(true, true, true) }],
-    },
-  })
-  const error4 = eq('auto: status', a.status, 'verified-untickable')
-  const error5 = eq('auto: one Nick round happened for the unproven box', a.round, 1)
-  const error6 = eq('auto: untickableItems', (a.untickableItems || []).map((index) => index.item), lines)
-  // A human gate not proven, the tick refused: ready-pending-human carrying the gate and the proven boxes.
-  const g = await run({ mode: 'auto', simulate: { sam: { 1: t182Sam(T182_ITEMS) }, acceptanceSync: false, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, false, true) }] } })
-  const error7 = eq('gate: status', g.status, 'ready-pending-human')
-  const error8 = eq('gate: humanGateItems', g.humanGateItems, [t182Lines(T182_ITEMS)[1]])
-  const error9 = eq('gate: untickableItems ids', (g.untickableItems || []).map((index) => index.id), [1, 3])
-  // Everything proven and the write refused is still verified-untickable (T183e), with the box 2 REQUIRED_CHANGES form too.
-  const p = await run({ mode: 'auto', simulate: { sam: { 1: t182Sam(T183_PLAIN) }, acceptanceSync: false, morgan: [{ verdict: 'REQUIRED_CHANGES', items: [lines[1]], boxes: t183Boxes(true, false, true) }, { verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] } })
-  const error10 = eq('all proven last: status', p.status, 'verified-untickable')
-  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || error8 || error9 || error10 || { ok: true }
+  const a = await run({ mode: 'auto', simulate: { sam: { 1: t182Sam(T183_PLAIN) }, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, false, true) }, { verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] } })
+  const error4 = eq('auto: status', a.status, 'ready')
+  const error5 = includes('auto: the first LGTM was refused', a.trace || [], 'acceptance-open-lgtm:0')
+  const g = await run({ mode: 'auto', simulate: { sam: { 1: t182Sam(T182_ITEMS) }, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, false, true) }] } })
+  const error6 = eq('gate: status', g.status, 'ready-pending-human')
+  const error7 = eq('gate: humanGateItems', g.humanGateItems, [t182Lines(T182_ITEMS)[1]])
+  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || { ok: true }
 })
 
-await testCase('T183r a box ticked in the body but absent from Morgan\'s boxes is missing, not settled: the tick reopens it and an LGTM blocks on it', async () => {
+await testCase('T183r a box ticked in the body but absent from Morgan\'s boxes is missing, not settled: an LGTM blocks on it', async () => {
   // Whoever ticked it (the Lead by hand, Morgan out of habit, the engine at an earlier round), only a proof returned in THIS round settles a box.
   const body = t183Body(['- [x] ' + T183_L3[0].slice(6), T183_L3[1], T183_L3[2]])
   const r = await t183Review({ prBody: body, morgan: [{ verdict: 'LGTM', boxes: [{ id: 2, proven: true, proof: 'p2' }, { id: 3, proven: true, proof: 'p3' }] }] })
-  const p = String(r.prBodyPreview || '')
-  const error1 = eq('status', r.status, 'needs-revision')
+    const error1 = eq('status', r.status, 'needs-revision')
   const error2 = eq('items: the box returned by no one', r.items, [T183_L3[0]])
   const error3 = includes('boxes-missing:1', r.trace || [], 'boxes-missing:1')
-  const error4 = includes('box 1 reopened', p, '- [ ] <!-- ac:1 --> **ac:1** ' + T183_PLAIN[0].text)
-  const error5 = eq('boxes 2 and 3 ticked', t183Ticked(p).length, 2)
   // REQUIRED_CHANGES form: the same, for every box she returned nothing for.
   const w = await t183Review({ prBody: body, morgan: [{ verdict: 'REQUIRED_CHANGES', items: [T183_L3[1]], boxes: [{ id: 3, proven: true, proof: 'p3' }] }] })
-  const wp = String(w.prBodyPreview || '')
-  const error6 = includes('REQUIRED_CHANGES: box 1 reopened', wp, '- [ ] <!-- ac:1 --> ')
   const error7 = eq('REQUIRED_CHANGES: boxes-missing 1 and 2', (w.trace || []).filter((t) => String(t).startsWith('boxes-missing')), ['boxes-missing:1', 'boxes-missing:2'])
   // Control: the box open in the body and returned by no one is missing too.
   const c = await t183Review({ prBody: t183Body(T183_L3), morgan: [{ verdict: 'LGTM', boxes: [{ id: 2, proven: true, proof: 'p2' }, { id: 3, proven: true, proof: 'p3' }] }] })
   const error8 = eq('control: status', c.status, 'needs-revision')
   const error9 = includes('control: boxes-missing:1', c.trace || [], 'boxes-missing:1')
-  // A box Morgan explicitly says is not proven is reopened even when the body shows it ticked.
-  const u = await t183Review({ prBody: body, morgan: [{ verdict: 'REQUIRED_CHANGES', items: [T183_L3[0]], boxes: t183Boxes(false, true, true) }] })
-  const error10 = includes('explicitly unproven: reopened', String(u.prBodyPreview || ''), '- [ ] <!-- ac:1 --> ')
   // Every box returned and proven settles it, whatever the body showed.
   const k = await t183Review({ prBody: body, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
   const error11 = eq('all returned and proven: ready', k.status, 'ready')
@@ -7540,94 +7400,39 @@ await testCase('T183r a box ticked in the body but absent from Morgan\'s boxes i
   const fns = t183Splice()
   if (!fns) return t182Skip('T183r')
   const error12 = eq('checkedAcceptanceIds', fns.checkedAcceptanceIds(body), [1])
-  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || error8 || error9 || error10 || error11 || error12 || { ok: true }
-})
-
-await testCase('T183s a refused tick carries the probe reason (tickReason) and a stale-read is retried once before parking', async () => {
-  const sims = (acceptanceSync) => ({ sam: { 1: t182Sam(T183_PLAIN) }, acceptanceSync, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-  // A refusal that is not a stale read: no retry, the reason is in the result and the trace.
-  const w = await run({ mode: 'auto', simulate: sims('write-failed') })
-  const error1 = eq('write-failed: status', w.status, 'verified-untickable')
-  const error2 = eq('write-failed: tickReason', w.tickReason, 'write-failed')
-  const error3 = eq('write-failed: no retry', (w.trace || []).filter((t) => String(t).startsWith('acceptance-tick-retry')), [])
-  const error4 = includes('write-failed: trace', w.trace || [], 'acceptance-tick-reason:write-failed')
-  const n = await run({ mode: 'auto', simulate: sims('no-markers') })
-  const error5 = eq('no-markers: tickReason', n.tickReason, 'no-markers')
-  const f = await run({ mode: 'auto', simulate: sims(false) })
-  const error6 = eq('refused (no reason given): status', f.status, 'verified-untickable')
-  const error7 = eq('refused (no reason given): tickReason', f.tickReason, 'write-failed')
-  // A stale read that stays stale: retried once, then parked with its reason.
-  const s = await run({ mode: 'auto', simulate: sims(['stale-read', 'stale-read']) })
-  const error8 = eq('stale twice: status', s.status, 'verified-untickable')
-  const error9 = eq('stale twice: tickReason', s.tickReason, 'stale-read')
-  const error10 = eq('stale twice: exactly one retry', (s.trace || []).filter((t) => String(t).startsWith('acceptance-tick-retry')), ['acceptance-tick-retry:0'])
-  // A stale read the retry heals: the tick landed, the run is ready, no tickReason.
-  const h = await run({ mode: 'auto', simulate: sims(['stale-read', true]) })
-  const error11 = eq('stale then written: status', h.status, 'ready')
-  const error12 = eq('stale then written: no tickReason', h.tickReason, undefined)
-  const error13 = includes('stale then written: ticked', h.trace || [], 'acceptance-ticked:round=0,n=3')
-  // A probe that gave no usable answer at all.
-  const u = await run({ mode: 'auto', simulate: sims('probe-unavailable') })
-  const error14 = eq('probe unavailable: tickReason', u.tickReason, 'probe-unavailable')
-  // The reason also rides the semi needs-revision of a refused tick with an unproven box.
-  const y = await t183Review({ prBody: t183Body(T183_L3), acceptanceSync: 'guard-failed-restored', morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, false, true) }] })
-  const error15 = eq('needs-revision: tickReason', y.tickReason, 'guard-failed-restored')
-  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || error8 || error9 || error10 || error11 || error12 || error13 || error14 || error15 || { ok: true }
-})
-
-await testCase('T212a a tick retried after a digest mismatch lands: ready, one retry, ticked', async () => {
-  // The script refused the copied tick command before writing (#212): the retry reads the body afresh and ticks it.
-  const r = await run({ mode: 'auto', simulate: { sam: { 1: t182Sam(T183_PLAIN) }, acceptanceSync: ['cmd-mismatch', true], morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] } })
-  const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('no tickReason', r.tickReason, undefined)
-  const error3 = eq('exactly one retry', (r.trace || []).filter((t) => String(t).startsWith('acceptance-tick-retry')), ['acceptance-tick-retry:0'])
-  const error4 = includes('ticked', r.trace || [], 'acceptance-ticked:round=0,n=3')
-  return error1 || error2 || error3 || error4 || { ok: true }
-})
-
-await testCase('T212b a tick retried after a digest mismatch that repeats parks: verified-untickable, tickReason cmd-mismatch, one retry', async () => {
-  const r = await run({ mode: 'auto', simulate: { sam: { 1: t182Sam(T183_PLAIN) }, acceptanceSync: ['cmd-mismatch', 'cmd-mismatch'], morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] } })
-  const error1 = eq('status', r.status, 'verified-untickable')
-  const error2 = eq('tickReason', r.tickReason, 'cmd-mismatch')
-  const error3 = eq('exactly one retry', (r.trace || []).filter((t) => String(t).startsWith('acceptance-tick-retry')), ['acceptance-tick-retry:0'])
-  const error4 = includes('refused trace', r.trace || [], 'acceptance-tick-reason:cmd-mismatch')
-  return error1 || error2 || error3 || error4 || { ok: true }
+  return error1 || error2 || error3 || error7 || error8 || error9 || error11 || error12 || { ok: true }
 })
 
 // #661: when r2Applies, the R2 fixture item is one of the engine's items (id, Nick's block, Morgan's boxes, tick by id).
 const T661_R2_LINE = '- [ ] <!-- ac:4 --> **ac:4** fixture `fixtures/incidents/1-*.json` present, replayed red on base and green on the branch by `scripts/run-offline.cjs`'
-await testCase('T661a r2Applies: the R2 fixture item is an engine item (ac:4) in Nick\'s block and ticked by id', async () => {
+await testCase('T661a r2Applies: the R2 fixture item is an engine item (ac:4) in Nick\'s block and proven by id', async () => {
   const r = await run({ mode: 'auto', config: R2_ENGINE_CONFIG, issueType: 'bug', simulate: { sam: { 1: t182Sam(T183_PLAIN) }, samTargetFiles: ['workflows/deliver-pipeline.js'], morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true, true) }] } })
   const p = r.nickPromptPreview || ''
   const error1 = eq('status', r.status, 'ready')
-  const error2 = includes('ticked trace', r.trace || [], 'acceptance-ticked:round=0,n=4')
   const error3 = includes('nickPromptPreview carries the engine R2 line', p, T661_R2_LINE)
   const error4 = p.includes('add this acceptance item to the checklist verbatim') ? { ok: false, msg: 'nickPromptPreview: tells Nick to add the R2 item itself' } : null
-  return error1 || error2 || error3 || error4 || { ok: true }
+  return error1 || error3 || error4 || { ok: true }
 })
 
-await testCase('T661b r2Applies false: no R2 engine item, 3 boxes ticked', async () => {
+await testCase('T661b r2Applies false: no R2 engine item, ready on 3 boxes', async () => {
   const r = await run({ mode: 'auto', config: R2_ENGINE_CONFIG, issueType: 'bug', simulate: { sam: { 1: t182Sam(T183_PLAIN) }, samTargetFiles: ['agents/nick.md'], morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] } })
   const p = r.nickPromptPreview || ''
   const error1 = eq('status', r.status, 'ready')
-  const error2 = includes('ticked trace', r.trace || [], 'acceptance-ticked:round=0,n=3')
   const error3 = p.includes('fixtures/incidents/') || p.includes('ac:4') ? { ok: false, msg: 'nickPromptPreview: unexpected R2 item or ac:4' } : null
-  return error1 || error2 || error3 || { ok: true }
+  return error1 || error3 || { ok: true }
 })
 
 // #727: a resume (entryStage review) never ran the Dev stage, yet its items must be the original run's: the R2 item the PR
 // body carries stays an engine item (read back from the plan's `targetFiles:` line), also through a plan amendment.
 const T727_PLAN = t182Sam(T183_PLAIN).plan.replace('targetFiles: none', 'targetFiles: workflows/deliver-pipeline.js')
 const T727_BODY = t183Body([...T183_L3, T661_R2_LINE])
-await testCase('T727a a review resume of an engine bug run keeps the R2 item: 4 boxes proven and ticked, ready (#727)', async () => {
+await testCase('T727a a review resume of an engine bug run keeps the R2 item: 4 boxes proven, ready (#727)', async () => {
   const r = await t183Review({ prBody: T727_BODY, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true, true) }] }, { mode: 'auto', config: R2_ENGINE_CONFIG, issueType: 'bug', planText: T727_PLAN })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = includes('ticked trace', r.trace || [], 'acceptance-ticked:round=0,n=4')
-  const error3 = includes('the R2 line is ticked in the body', String(r.prBodyPreview || ''), '- [x] <!-- ac:4 --> **ac:4** fixture')
-  return error1 || error2 || error3 || { ok: true }
+  return error1 || { ok: true }
 })
 
-await testCase('T727b a plan amendment on a review resume keeps the R2 item: the amended checklist has 4 items and the next round ticks 4 (#727)', async () => {
+await testCase('T727b a plan amendment on a review resume keeps the R2 item: the amended checklist has 4 items and the next round proves 4 (#727)', async () => {
   const amendedText = '`node scripts/guards.cjs > /dev/null; echo "exit=$?"` prints `exit=0`'
   const amended = T183_PLAIN.map((item, index) => (index === 0 ? { ...item, text: amendedText } : item))
   const wording = T183_L3[0]
@@ -7644,10 +7449,9 @@ await testCase('T727b a plan amendment on a review resume keeps the R2 item: the
   const preview = String(r.prBodyPreview ?? '')
   const error1 = eq('status', r.status, 'ready')
   const error2 = includes('amendment ran', r.trace || [], 'plan-amend-round:2')
-  const error3 = includes('R2 item ticked after the amendment', r.trace || [], 'acceptance-ticked:round=2,n=4')
   // #753: the amendment's item 1 is ignored; the kept list still holds the R2 item as its 4th box.
   const error4 = preview.includes(T183_PLAIN[0].text) && !preview.includes(amendedText) ? null : { ok: false, msg: `prBodyPreview must keep the published item 1: ${JSON.stringify(preview)}` }
-  return error1 || error2 || error3 || error4 || { ok: true }
+  return error1 || error2 || error4 || { ok: true }
 })
 
 // T727c — the MINIMALITY input: a plan that adds a mechanism with no stated need reaches the judge with the criterion after
@@ -7676,21 +7480,6 @@ await testCase('T727c plan-check prompt for a plan with an unjustified mechanism
   const error4 = includes('names the stated need', prompt.slice(criterion), 'stated need')
   const error5 = includes('rule and note interpolated', prompt, 'READ-ONLY-RULE GATE-NOTE')
   return error1 || error2 || error3 || error4 || error5 || { ok: true }
-})
-
-await testCase('T444 the tick entry of the trace names the round and the number of boxes ticked: two boxes ticked in round 1 record acceptance-ticked:round=1,n=2', async () => {
-  const r = await t183Review({
-    prBody: t183Body(T183_L3),
-    morgan: [
-      { verdict: 'REQUIRED_CHANGES', items: [T183_L3[0]], boxes: t183Boxes(false, false, false) },
-      { verdict: 'REQUIRED_CHANGES', items: [T183_L3[2]], boxes: t183Boxes(true, true, false) },
-      { verdict: 'LGTM', boxes: t183Boxes(true, true, true) },
-    ],
-  }, { mode: 'auto' })
-  const error1 = includes('round 1 ticked two boxes', r.trace || [], 'acceptance-ticked:round=1,n=2')
-  const error2 = eq('no entry for round 0 (nothing proven)', (r.trace || []).filter((t) => String(t).startsWith('acceptance-ticked:round=0')), [])
-  const error3 = eq('no entry of the old shape', (r.trace || []).filter((t) => /^acceptance-ticked:\d/.test(String(t))), [])
-  return error1 || error2 || error3 || { ok: true }
 })
 
 // #239: a PR read that failed for a NAMED cause (the preflight branch probe's `readFailed`) stops the run at the start of the
@@ -7728,34 +7517,15 @@ await testCase('T239b the Dev-end branch guard of a fresh run escalates pr-read-
   return error1 || error2 || error3 || error4 || error5 || { ok: true }
 })
 
-await testCase('T239c a refused tick carries the cause of a failed read (tickDetail), a refusal with no detail has no tickDetail key', async () => {
-  const r = await t183Review({ prBody: t183Body(T183_L3), acceptanceSync: { reason: 'read-failed', detail: 'tls' }, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-  const error1 = eq('status', r.status, 'verified-untickable')
-  const error2 = eq('tickReason', r.tickReason, 'read-failed')
-  const error3 = eq('tickDetail', r.tickDetail, 'tls')
-  // Control: the same refusal without a detail (a bare reason string) names no tickDetail.
-  const c = await t183Review({ prBody: t183Body(T183_L3), acceptanceSync: 'read-failed', morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-  const error4 = eq('control: tickReason', c.tickReason, 'read-failed')
-  const error5 = eq('control: no tickDetail key', 'tickDetail' in c, false)
-  // The detail also rides the semi needs-revision of a refused tick with an unproven box.
-  const y = await t183Review({ prBody: t183Body(T183_L3), acceptanceSync: { reason: 'read-failed', detail: 'auth' }, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, false, true) }] })
-  const error6 = eq('needs-revision: tickDetail', y.tickDetail, 'auth')
-  return error1 || error2 || error3 || error4 || error5 || error6 || { ok: true }
-})
-
-await testCase('T183t a rejected artifact proof that names no box ticks nothing this round; one that names a box un-proves only that box', async () => {
+await testCase('T183t a rejected artifact proof that names no box blocks this round; one that names a box blocks on that box', async () => {
   const proof = (item) => [{ item, path: 'report.md', exists: false, mtime: '2026-01-02T00:00:00Z', bytes: 1 }]
   const none = await t183Review({ prBody: t183Body(T183_L3), artifactFloor: '2026-01-01T00:00:00Z', morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true), artifactProofs: proof('report.md was produced') }] })
   const error1 = eq('no box named: status', none.status, 'needs-revision')
   const error2 = eq('no box named: items', none.items, ['report.md was produced'])
-  const error3 = eq('no box named: nothing ticked', t183Ticked(String(none.prBodyPreview || '')), [])
-  const unknown = await t183Review({ prBody: t183Body(T183_L3), artifactFloor: '2026-01-01T00:00:00Z', morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true), artifactProofs: proof('- [ ] <!-- ac:9 --> no such box') }] })
-  const error4 = eq('an id no box carries: nothing ticked', t183Ticked(String(unknown.prBodyPreview || '')), [])
   const named = await t183Review({ prBody: t183Body(T183_L3), artifactFloor: '2026-01-01T00:00:00Z', morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true), artifactProofs: proof(T183_L3[1]) }] })
   const error5 = eq('box 2 named: status', named.status, 'needs-revision')
   const error6 = eq('box 2 named: items', named.items, [T183_L3[1]])
-  const error7 = eq('box 2 named: boxes 1 and 3 ticked', t183Ticked(String(named.prBodyPreview || '')).length, 2)
-  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || { ok: true }
+  return error1 || error2 || error5 || error6 || { ok: true }
 })
 
 await testCase('T183u a CRLF body keeps its line breaks through the tick and the splice, and a tick that changes nothing writes the same bytes', async () => {
@@ -7811,8 +7581,7 @@ await testCase('T183v two entries for one id that contradict each other: the box
   const error3 = eq('control: two agreeing entries', c.boxes.map((x) => [x.id, x.proven]), [[1, true]])
   const r = await t183Review({ prBody: t183Body(T183_L3), morgan: [{ verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: 'ok' }, { id: 1, proven: false }, { id: 2, proven: true, proof: 'p' }, { id: 3, proven: true, proof: 'p' }] }] })
   const error4 = eq('flow: status', r.status, 'needs-revision')
-  const error5 = eq('flow: boxes 2 and 3 ticked, 1 open', t183Ticked(String(r.prBodyPreview || '')).length, 2)
-  return error1 || error2 || error3 || error4 || error5 || { ok: true }
+  return error1 || error2 || error3 || error4 || { ok: true }
 })
 
 await testCase('T183w in an id run Morgan is told she ticks nothing and LGTM needs every box proven; the run without ids keeps its text', async () => {
@@ -7820,7 +7589,7 @@ await testCase('T183w in an id run Morgan is told she ticks nothing and LGTM nee
   const fns = t182Block()
   if (!source || !fns) return t182Skip('T183w')
   const idRule = fns.morganItemsRule(t182Lines(T182_ITEMS).join('\n'))
-  const error1 = includes('id run: Morgan ticks nothing', idRule, 'you tick none')
+  const error1 = includes('id run: Morgan ticks nothing', idRule, 'you tick no box')
   const error2 = includes('id run: an entry for EACH box, an already ticked one included', idRule, 'one entry for EACH box, including a box that already reads [x] in the PR body')
   const error2b = idRule.includes('every box reads [ ]') ? { ok: false, msg: 'the id-run rule still says every box reads [ ] when Morgan reads the body (false from round 1)' } : null
   const note = fns.morganBoxesNote(t182Lines(T182_ITEMS).join('\n'))
@@ -7851,18 +7620,11 @@ const T183_FOREIGN = [
 await testCase('T183x every line of the acceptance block that is not an id box survives the tick, in order, after the rendered lines', async () => {
   const fns = t183Splice()
   const crlf = (s) => s.split('\n').join('\r\n')
+  if (!fns) return t182Skip('T183x')
   for (const foreign of T183_FOREIGN) {
     const name = JSON.stringify(foreign)
     // Between the id boxes, so that "after the rendered lines" and "in the order it had" are both observable.
-    const r = await t183Review({ prBody: t183Body([T183_L3[0], foreign, T183_L3[1], 'last: ' + foreign, T183_L3[2]]), morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-    const p = String(r.prBodyPreview || '')
-    const error1 = eq(name + ': status', r.status, 'ready')
-    const error2 = eq(name + ': the 3 id boxes ticked', t183Ticked(p).length, 3)
     const tail = '\n' + foreign + '\nlast: ' + foreign + '\n<!-- acceptance:end -->'
-    const error3 = includes(name + ': the foreign lines, in order, right after the rendered lines', p, '- [x] <!-- ac:3 --> **ac:3** ' + T183_PLAIN[2].text + tail)
-    const error4 = foreign === '' ? null : eq(name + ': the foreign line is not duplicated', p.split('\n' + foreign + '\n').length - 1, 1)
-    if (error1 || error2 || error3 || error4) return error1 || error2 || error3 || error4
-    if (!fns) continue
     // Block level: stable on a second pass, and the same over CRLF.
     const body = t183Body([T183_L3[0], foreign, T183_L3[1], 'last: ' + foreign, T183_L3[2]])
     const once = fns.tickAcceptanceBlock(body, T183_L3.join('\n'), [1, 2, 3], [])
@@ -7875,7 +7637,7 @@ await testCase('T183x every line of the acceptance block that is not an id box s
     if (error5 || error6 || error7 || error8) return error5 || error6 || error7 || error8
   }
   // Blank lines at the end of the block are lines too: kept, and a second pass changes nothing.
-  if (fns) {
+  {
     const padded = t183Body([...T183_L3, '', ''])
     const once = fns.tickAcceptanceBlock(padded, T183_L3.join('\n'), [1, 2, 3], [])
     const error0 = eq('trailing blank lines kept', once, 'Closes #183\n\n<!-- acceptance:start -->\n' + T183_L3.join('\n').split('- [ ] ').join('- [x] ') + '\n\n\n<!-- acceptance:end -->\n')
@@ -7888,8 +7650,8 @@ await testCase('T183x every line of the acceptance block that is not an id box s
   return eq('checkedAcceptanceIds: only id boxes', ids, [1, 3]) || { ok: true }
 })
 
-await testCase('T183y a box settled at an earlier round is not settled again without a proof of this round (a tick of the engine, of Morgan or of the Lead)', async () => {
-  // R1: round 0 proves boxes 1 and 2 (the engine ticks them), Nick pushes, round 1 returns only box 3: boxes 1 and 2 are missing.
+await testCase('T183y a box settled at an earlier round is not settled again without a proof of this round (a tick of the merge script or of a person)', async () => {
+  // R1: round 0 proves boxes 1 and 2, Nick pushes, round 1 returns only box 3: boxes 1 and 2 are missing.
   const r = await t183Review({
     prBody: t183Body(T183_L3),
     morgan: [
@@ -7898,7 +7660,6 @@ await testCase('T183y a box settled at an earlier round is not settled again wit
       { verdict: 'LGTM', boxes: t183Boxes(true, true, true) },
     ],
   }, { mode: 'auto' })
-  const error1 = includes('R1: only the third round ticked the last boxes', r.trace || [], 'acceptance-ticked:round=2,n=3')
   const error2 = eq('R1: status', r.status, 'ready')
   const error3 = includes('R1: boxes 1 missing at round 1', r.trace || [], 'boxes-missing:1')
   const error4 = includes('R1: boxes 2 missing at round 1', r.trace || [], 'boxes-missing:2')
@@ -7909,13 +7670,12 @@ await testCase('T183y a box settled at an earlier round is not settled again wit
   const error6 = eq('R1b: status', b.status, 'needs-revision')
   const error7 = eq('R1b: every box blocks', b.items, T183_L3)
   const error8 = eq('R1b: boxes-missing 1 2 3', (b.trace || []).filter((t) => String(t).startsWith('boxes-missing')), ['boxes-missing:1', 'boxes-missing:2', 'boxes-missing:3'])
-  const error9 = eq('R1b: nothing stays ticked', t183Ticked(String(b.prBodyPreview || '')), [])
   // The mapping itself: a ticked box nobody returned is missing, whatever the body shows.
   const fns = t182Block()
   if (!fns) return t182Skip('T183y')
   const m = fns.mapBoxes(fns.numberItems(T183_PLAIN), [{ id: 3, proven: true, proof: 'p3' }], [1, 2, 3])
   const error10 = eq('mapBoxes: missing', m.missing, [1, 2])
-  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || error8 || error9 || error10 || { ok: true }
+  return error2 || error3 || error4 || error5 || error6 || error7 || error8 || error10 || { ok: true }
 })
 
 await testCase('T183z a human-gate box is settled by the body alone: ticked by a person, never by Morgan\'s proven', async () => {
@@ -7926,8 +7686,6 @@ await testCase('T183z a human-gate box is settled by the body alone: ticked by a
   const a = await gate(gateLines, [proof(1), proof(2), proof(3)])
   const error1 = eq('(a) status', a.status, 'ready-pending-human')
   const error2 = eq('(a) humanGateItems', a.humanGateItems, [gateLines[1]])
-  const error3 = includes('(a) the gate stays open', String(a.prBodyPreview || ''), gateLines[1])
-  const error4 = eq('(a) boxes 1 and 3 ticked, the gate not', t183Ticked(String(a.prBodyPreview || '')).length, 2)
   const error4b = eq('(a) the gate box is not proven in the payload, whatever Morgan returned', (a.boxes || []).map((b) => [b.id, b.proven]), [[1, true], [2, false], [3, true]])
   // (b) The gate was ticked by a person: it is settled with an empty proof, with proven false, and with no entry at all.
   const ticked = [gateLines[0], '- [x] ' + gateLines[1].slice(6), gateLines[2]]
@@ -7942,15 +7700,14 @@ await testCase('T183z a human-gate box is settled by the body alone: ticked by a
   // (c) The gate was ticked by a person and Morgan returns a proof: ready, and the tick stays.
   const c = await gate(ticked, [proof(1), proof(2), proof(3)])
   const error9 = eq('(c) status', c.status, 'ready')
-  const error10 = includes('(c) the gate stays ticked', String(c.prBodyPreview || ''), '- [x] <!-- ac:2 --> **ac:2** [human-gate] ')
   // (d) A non-gate box is still missing when the gate is settled: the gate does not stand for it.
   const d = await gate(ticked, [proof(1)])
   const error11 = eq('(d) status', d.status, 'needs-revision')
   const error12 = eq('(d) trace', (d.trace || []).filter((t) => String(t).startsWith('boxes-missing')), ['boxes-missing:3'])
-  return error1 || error2 || error3 || error4 || error4b || error5 || error5b || error6 || error7 || error8 || error9 || error10 || error11 || error12 || { ok: true }
+  return error1 || error2 || error4b || error5 || error5b || error6 || error7 || error8 || error9 || error11 || error12 || { ok: true }
 })
 
-await testCase('T183za the fence scanner: tilde and longer fences, a fence inside the block, a fence never closed (the tick fails closed with no-markers)', async () => {
+await testCase('T183za the fence scanner: tilde and longer fences, a fence inside the block, a fence never closed (no block)', async () => {
   const E = '<!-- acceptance:start -->\n- [ ] an example box\n<!-- acceptance:end -->\n'
   const real = '<!-- acceptance:start -->\n' + T183_L3.join('\n') + '\n<!-- acceptance:end -->\n'
   const ticked3 = T183_L3.map((l) => '- [x] ' + l.slice(6)).join('\n')
@@ -7966,41 +7723,25 @@ await testCase('T183za the fence scanner: tilde and longer fences, a fence insid
     'never closed, after the block': after('```\n' + E.trimEnd()),
   }
   const fns = t183Splice()
+  if (!fns) return t182Skip('T183za')
   for (const [name, body] of Object.entries(shapes)) {
-    const r = await t183Review({ prBody: body, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-    const p = String(r.prBodyPreview || '')
-    const error1 = eq(name + ': status', r.status, 'ready')
-    const error2 = eq(name + ': the 3 real boxes ticked', t183Ticked(p).length, 3)
+    const p = String(fns.tickAcceptanceBlock(body, T183_L3.join('\n'), [1, 2, 3], []) || '')
     const error3 = includes(name + ': the example is intact', p, '<!-- acceptance:start -->\n- [ ] an example box\n<!-- acceptance:end -->')
     const error4 = includes(name + ': the real block is the ticked one', p, '<!-- acceptance:start -->\n' + ticked3 + '\n<!-- acceptance:end -->')
-    if (error1 || error2 || error3 || error4) return error1 || error2 || error3 || error4
-    if (!fns) continue
     const error5 = eq(name + ': checked ids are the real block\'s', fns.checkedAcceptanceIds(p), [1, 2, 3])
     const error6 = includes(name + ': splice replaces the real block only', fns.spliceAcceptanceBlock(body, '- [ ] <!-- ac:1 --> new'), real.replace(T183_L3.join('\n'), '- [ ] <!-- ac:1 --> new'))
-    if (error5 || error6) return error5 || error6
+    if (error3 || error4 || error5 || error6) return error3 || error4 || error5 || error6
   }
   // A fence inside the block itself: the marker pair it holds (the start would cut the block) is no marker, and the id-looking line it holds is no box.
   const inner = '```\n<!-- acceptance:start -->\n- [ ] <!-- ac:2 --> fenced id example\n<!-- acceptance:end -->\n```'
   const body = 'Closes #183\n\n<!-- acceptance:start -->\n' + [T183_L3[0], inner, T183_L3[1], T183_L3[2]].join('\n') + '\n<!-- acceptance:end -->\n'
-  const r = await t183Review({ prBody: body, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-  const p = String(r.prBodyPreview || '')
-  const error7 = eq('fence in the block: status', r.status, 'ready')
+  const p = String(fns.tickAcceptanceBlock(body, T183_L3.join('\n'), [1, 2, 3], []) || '')
   const error8 = includes('fence in the block: rendered boxes ticked, the fence kept after them', p, '<!-- acceptance:start -->\n' + ticked3 + '\n' + inner + '\n<!-- acceptance:end -->')
-  if (error7 || error8) return error7 || error8
-  if (fns) {
-    const error9 = eq('fence in the block: checked ids', fns.checkedAcceptanceIds(body.replace('- [ ] <!-- ac:2 --> fenced id example', '- [x] <!-- ac:2 --> fenced id example')), [])
-    if (error9) return error9
-  }
-  // A fence never closed BEFORE the block swallows it: no block, the tick fails closed, the run is parked with its reason.
+  const error9 = eq('fence in the block: checked ids', fns.checkedAcceptanceIds(body.replace('- [ ] <!-- ac:2 --> fenced id example', '- [x] <!-- ac:2 --> fenced id example')), [])
+  // A fence never closed BEFORE the block swallows it: no block.
   const open = 'Closes #183\n\n```\nan example, never closed\n\n' + real
-  const o = await t183Review({ prBody: open, morgan: [{ verdict: 'LGTM', boxes: t183Boxes(true, true, true) }] })
-  const error10 = eq('never closed before the block: status', o.status, 'verified-untickable')
-  const error11 = eq('never closed before the block: tickReason', o.tickReason, 'no-markers')
-  const error12 = includes('never closed before the block: trace', o.trace || [], 'acceptance-tick-reason:no-markers')
-  const error13 = eq('never closed before the block: the body is untouched', o.prBodyPreview === undefined || o.prBodyPreview === null || String(o.prBodyPreview).includes('- [x]') === false, true)
-  if (!fns) return error10 || error11 || error12 || error13 || t182Skip('T183za')
   const error14 = eq('never closed before the block: block level', fns.tickAcceptanceBlock(open, T183_L3.join('\n'), [1, 2, 3], []), null)
-  return error10 || error11 || error12 || error13 || error14 || { ok: true }
+  return error8 || error9 || error14 || { ok: true }
 })
 
 // T237 (#237) — acceptanceBoxes drops the first line of the block text when it is blank: a line of only carriage returns,
@@ -8967,18 +8708,12 @@ await testCase('T631e review window: mint on the window start only, nonce on the
   return check1 || check2 || check3 || check4 || check5 || check6 || check7 || check8 || { ok: true }
 })
 
-await testCase('T631f box mapping: demote before the boxes are assigned, then review-record-empty and box-unbound, inside attestBound()', async () => {
+await testCase('T631f box mapping: the review keys come from the probe alone, box-unbound traces the proven boxes with no command', async () => {
   const f = t631Fns()
   const source = SUITE_ARGS.fpSource
   if (!f || !source) return t182Skip('T631f')
   const a = source.indexOf('const mapMorganBoxes = ')
   const body = source.slice(a, source.indexOf('const callMorganGuarded', a))
-  const indexBound = body.indexOf('if (attestBound()) {')
-  const indexDem = body.indexOf('attestDemotions(')
-  const indexAssign = body.indexOf('boxesMapped = mapped.boxes.map(')
-  const indexEmpty = body.indexOf('recordEmptyTraces(demoted, keys, round)')
-  const indexUnbound = body.indexOf('unboundTraces(boxesMapped, samAcceptanceItems)')
-  const check1 = eq('order inside the bound branch', indexBound > 0 && indexBound < indexDem && indexDem < indexAssign && indexAssign < indexEmpty && indexEmpty < indexUnbound, true)
   const check2 = eq('keys only from the probe reviewKeys', body.includes('const keys = endState && endState.reviewKeys') && !body.includes('planText') && !body.includes('prBody'), true)
   const items = [
     { id: 1, text: 'a', humanGate: false, command: 'x' }, { id: 2, text: 'g', humanGate: true },
@@ -8989,25 +8724,7 @@ await testCase('T631f box mapping: demote before the boxes are assigned, then re
     { id: 4, humanGate: false, proven: false }, { id: 5, humanGate: false, proven: true },
   ]
   const check3 = eq('only proven non-gate boxes with no command are traced', f.unboundTraces(boxes, items), ['box-unbound:3', 'box-unbound:5'])
-  return check1 || check2 || check3 || { ok: true }
-})
-
-await testCase('T631g tick: --expect-block only in a bound run, the two-argument argv is unchanged', async () => {
-  const f = t631Fns()
-  const sha = t533Sha()
-  const source = SUITE_ARGS.fpSource
-  if (!f || !sha || !source) return t182Skip('T631g')
-  const two = f.tickIdsArgv(7, [1, 3])
-  const check1 = eq('two arguments', two, ['--pr', 7, '--mode', 'tick-ids', '--ids', '1,3'])
-  const check2 = eq('three arguments', f.tickIdsArgv(7, [1, 3], 'f'.repeat(64)), [...two, '--expect-block', 'f'.repeat(64)])
-  const items = [
-    { id: 1, text: '`git grep -c foo -- a.txt` prints `1`', humanGate: false },
-    { id: 2, text: 'the maintainer confirms the wording', humanGate: true },
-    { id: 3, text: '`bash t.sh` ends with `failed=0`', humanGate: false },
-  ]
-  const check3 = eq('block digest vector', sha(f.blockDigestText(items)), '44505406f0dcc318bf7890b005578f2849396cb7c469bce66e119e6b4aeb0377')
-  const check4 = eq('digest only when attestBound()', source.includes('tickIdsArgv(pr, tickIds, attestBound() ? sha256Hex(blockDigestText(samAcceptanceItems)) : undefined)'), true)
-  return check1 || check2 || check3 || check4 || { ok: true }
+  return check2 || check3 || { ok: true }
 })
 
 await testCase('T631h the only agent type the engine can give Morgan is lgtmgate:Morgan', async () => {

@@ -137,7 +137,7 @@
             "command": "cmd a"
           },
           {
-            "id": 2,
+            "id": 3,
             "text": "c",
             "humanGate": false,
             "expectedExit": 0,
@@ -156,7 +156,7 @@
             },
             {
               "from": 3,
-              "to": 2
+              "to": 3
             }
           ],
           "changed": [
@@ -386,22 +386,23 @@
       ],
       "expect": {
         "returns": {
-          "kept": [
+          "kept": [],
+          "changed": [
             {
-              "from": 1,
-              "to": 2
+              "from": 1
             },
             {
-              "from": 2,
-              "to": 3
+              "from": 2
             },
             {
-              "from": 3,
-              "to": 1
+              "from": 3
             }
           ],
-          "changed": [],
-          "added": []
+          "added": [
+            1,
+            2,
+            3
+          ]
         }
       }
     },
@@ -776,7 +777,7 @@
             "command": "cmd a"
           },
           {
-            "id": 2,
+            "id": 3,
             "text": "c",
             "humanGate": false,
             "expectedExit": 0,
@@ -831,7 +832,7 @@
             "command": "cmd a"
           },
           {
-            "id": 2,
+            "id": 3,
             "text": "c",
             "humanGate": false,
             "expectedExit": 0,
@@ -955,7 +956,7 @@
             "command": "cmd a"
           },
           {
-            "id": 2,
+            "id": 3,
             "text": "c",
             "humanGate": false,
             "expectedExit": 0,
@@ -1019,7 +1020,7 @@
             "command": "cmd a"
           },
           {
-            "id": 2,
+            "id": 3,
             "text": "c",
             "humanGate": false,
             "expectedExit": 0,
@@ -1037,7 +1038,7 @@
       ],
       "expect": {
         "returns": [
-          "listChangeReasons ac:2 has to=7, which is not a box of your new list (ids 1, 2); see docs/consumer-reference.md (plan-not-conforming)"
+          "listChangeReasons ac:2 has to=7, which is not a box of your new list (ids 1, 3); see docs/consumer-reference.md (plan-not-conforming)"
         ]
       }
     },
@@ -1080,7 +1081,7 @@
             "command": "cmd a"
           },
           {
-            "id": 2,
+            "id": 3,
             "text": "c",
             "humanGate": false,
             "expectedExit": 0,
