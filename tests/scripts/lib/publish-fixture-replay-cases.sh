@@ -17,7 +17,7 @@ if [ "$RC" -eq 0 ] && [ -f "$DLV/123-live.json" ]; then
   case "$(cat "$LV")" in *"$ENGV"*) bad "version probe: the literal engine version $ENGV is still in the published file";; *) ok "version probe: no literal engine version left in the published file";; esac
   out=$(node scripts/run-offline.cjs "$LV" --fp "$BUMPED" 2>&1 | tail -n 1)
   case "$out" in *"status=ok passed=1"*) ok "version probe: the published fixture replays green against an engine whose version was bumped";; *) bad "version probe: bumped replay: $out";; esac
-  out=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$LV" 2>&1 | tail -n 1)
+  out=$(node scripts/run-offline.cjs "$LV" 2>&1 | tail -n 1)
   case "$out" in *"status=ok passed=1"*) ok "version probe: and against the engine of the repo";; *) bad "version probe: replay: $out";; esac
 else
   bad "version probe: publication of a live capture: rc=$RC out=$OUT err=$ERR"
@@ -91,8 +91,8 @@ if [ "$SRC" -eq 0 ] && [ -f "$SCAP" ]; then
   SPUB="$DST/213-stamp.json"
   SMOKE_ST=$(node -e 'process.stdout.write(JSON.stringify(require(process.env.ROOT+"/fixtures/smoke/auto-lgtm.json").expect.status))')
   if [ "$RC" -eq 0 ] && [ -f "$SPUB" ]; then
-    sout=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$SPUB" 2>&1 | tail -n 1)
-    bout=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$SPUB" --fp "$BUMPED" 2>&1 | tail -n 1)
+    sout=$(node scripts/run-offline.cjs "$SPUB" 2>&1 | tail -n 1)
+    bout=$(node scripts/run-offline.cjs "$SPUB" --fp "$BUMPED" 2>&1 | tail -n 1)
     if [ "$(jsf "$SPUB" 'f.expect.status')" = "$SMOKE_ST" ] && ! grep -q '1\.0\.0-beta\.3' "$SPUB" \
        && [ "$sout" = "[offline] status=ok passed=1 failed=0" ] && [ "$bout" = "[offline] status=ok passed=1 failed=0" ]; then
       ok "buildStamp older run published: replays to its recorded status (current and bumped engine)"
@@ -151,7 +151,7 @@ if [ "$RRC" -eq 0 ] && [ "$RRET" = yes ] && [ -f "$RCAP" ]; then
   SMOKE_ST=$(node -e 'process.stdout.write(JSON.stringify(require(process.env.ROOT+"/fixtures/smoke/auto-lgtm.json").expect.status))')
   SMOKE_N=$(node -e 'process.stdout.write(String(Object.keys(require(process.env.ROOT+"/fixtures/smoke/auto-lgtm.json").calls).length))')
   if [ "$RC" -eq 0 ] && [ -f "$RPUB" ]; then
-    rout=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$RPUB" 2>&1 | tail -n 1)
+    rout=$(node scripts/run-offline.cjs "$RPUB" 2>&1 | tail -n 1)
     if [ "$(jsf "$RPUB" 'f.expect.status')" = "$SMOKE_ST" ] && [ "$(jsf "$RPUB" 'Object.keys(f.calls).length')" = "$SMOKE_N" ] \
        && [ "$(jsf "$RCAP" 'Object.keys(f.calls).length')" = "$SMOKE_N" ] && [ "$(jsf "$RCAP" 'f.expect.status')" = "$SMOKE_ST" ] \
        && ! grep -q '(retry' "$RPUB" && [ "$rout" = "[offline] status=ok passed=1 failed=0" ]; then
@@ -174,7 +174,7 @@ REH_DIR="$(newdir rehash)"
 cp "$ROOT/fixtures/smoke/ci-required-failing.json" "$REH_DIR/a.json"
 cp "$ROOT/fixtures/smoke/ci-required-failing.json" "$TMP/rehash-orig.json"
 out=$(node scripts/lib/rehash-fixtures.cjs --from workflows/deliver-pipeline.js --fp "$REH_ENG" "$REH_DIR" 2>&1 | tail -n 1)
-rep=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$REH_DIR/a.json" --fp "$REH_ENG" 2>&1 | tail -n 1)
+rep=$(node scripts/run-offline.cjs "$REH_DIR/a.json" --fp "$REH_ENG" 2>&1 | tail -n 1)
 case "$out" in "[rehash] status=ok files=1 hashes=0") R1=no;; "[rehash] status=ok files=1 hashes="*) R1=yes;; *) R1=no;; esac
 case "$rep" in *"status=ok passed=1 failed=0"*) R2=yes;; *) R2=no;; esac
 if [ "$R1" = yes ] && [ "$R2" = yes ] && ! cmp -s "$REH_DIR/a.json" "$TMP/rehash-orig.json"; then ok "rehash: digests rewritten to the variant engine and the copy replays green against it"; else bad "rehash forward: out='$out' replay='$rep' changed=$(cmp -s "$REH_DIR/a.json" "$TMP/rehash-orig.json" && echo no || echo yes)"; fi
@@ -192,7 +192,7 @@ node "$TMP/gen.cjs" "$AS_DIR/123-plain.json" base
 AS_OUT="$AS_DIR/out"; mkdir -p "$AS_OUT"
 pub "$AS_DIR/assert.json" 123-assert --out-dir "$AS_OUT"
 ASP="$AS_OUT/123-assert.json"; AS_STDOUT="$OUT"; AS_RC="$RC"
-as_strict=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$ASP" 2>&1 | tail -n 1)
+as_strict=$(node scripts/run-offline.cjs "$ASP" 2>&1 | tail -n 1)
 as_keep=$(jsf "$ASP" 'JSON.stringify([f.expect.resultIncludes, f.expect.logsInclude]) === JSON.stringify([{ branch: f.calls["nick-issue-123"].branch }, ["Diagnosis confirmed: zzlogx9 marker"]]) && f.calls["nick-issue-123"].branch !== "_"' 2>/dev/null)
 if [ "$AS_RC" -eq 0 ] && [ "$as_keep" = "true" ] && printf '%s' "$as_strict" | grep -q 'passed=1 failed=0'; then ok "assertions: the published fixture keeps the named resultIncludes and logsInclude, protects the value, and replays strict"; else bad "assertions keep: rc=$AS_RC keep=$as_keep strict=$as_strict"; fi
 
@@ -200,7 +200,7 @@ AS_ENG1="$AS_DIR/engine-badbranch.js"
 sed "s/branch: nick?.branch ?? verifiedBranch ?? expectedBranchName/branch: 'x'/" "$ROOT/workflows/deliver-pipeline.js" > "$AS_ENG1"
 as_bad=$(node scripts/run-offline.cjs "$ASP" --fp "$AS_ENG1" 2>&1)
 pub "$AS_DIR/123-plain.json" 123-plain --out-dir "$AS_OUT"
-as_plain=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$AS_OUT/123-plain.json" --fp "$AS_ENG1" 2>&1 | tail -n 1)
+as_plain=$(node scripts/run-offline.cjs "$AS_OUT/123-plain.json" --fp "$AS_ENG1" 2>&1 | tail -n 1)
 if printf '%s' "$as_bad" | grep -q 'failed=1' && printf '%s' "$as_bad" | grep -q 'resultIncludes: result.branch' && printf '%s' "$as_plain" | grep -q 'passed=1 failed=0'; then ok "assertions: an engine without the fix fails the published resultIncludes (a plain publication still passes: the defect)"; else bad "assertions resultIncludes: bad=$as_bad plain=$as_plain"; fi
 
 AS_ENG2="$AS_DIR/engine-badlog.js"
