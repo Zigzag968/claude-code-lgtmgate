@@ -2,8 +2,8 @@
 # Merge preconditions of scripts/lead-merge.sh (#755): the verdict on the head, the link of a pull request to its issue, the frozen
 # acceptance list. Every case runs the real script (scripts/lib/list-gates.sh, scripts/lib/list-check.cjs) against the fake gh of
 # tests/scripts/lib/lead-merge-fixture.sh; the list comments are served per issue ($D/issues/<n>.comments).
-# Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready contract edited-newer absent link-forced link-rule
-#   exception own-copy replay-keys carry fixture-box one-source published-branch. With a section name only that section runs, and the
+# Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready verdict-attribution contract edited-newer absent
+#   link-forced link-rule exception own-copy replay-keys carry fixture-box one-source published-branch engine-list. With a section name only that section runs, and the
 #   run FAILS when the name matches no section (a typo can never read as green). Offline, bash 3.2 compatible.
 # Trailer: [test-lead-merge-list] passed=<n> failed=<n>
 set -u
@@ -110,6 +110,61 @@ PY
   refused "verdict-not-ready: 'Not ready to merge: fix the tests' refuses as unknown" "'unknown', not LGTM"
   vcase vn-control "**Ready to merge** (re-attested)"
   merged "verdict-not-ready: control, '**Ready to merge** (re-attested)' still merges"
+fi
+
+if sect verdict-attribution; then
+  acase() { # <name> <line>...: a review whose lines after the marker are <line>..., run through the real script
+    local name="$1"; shift
+    D="$(setup "$name")"; H="$(head_of "$D")"
+    python3 - "$D/comments.json" "$H" "$@" <<'PY'
+import json, sys
+body = "\n".join(["<!-- pipeline-review-round pr=7 sha=%s -->" % sys.argv[2]] + sys.argv[3:])
+json.dump([{"id": 1, "created_at": "2026-01-01T00:00:00Z", "body": body}], open(sys.argv[1], "w"))
+PY
+    : > "$D/comments.keep"; run "$D" "$BASE/plain.md"; rc=$?
+  }
+  LM_BRANCH=""
+  NOTE='Agent note (not decided by the owner): review stage of the delivery pipeline.'
+  SHORT='Agent note (not decided by the owner)'
+  READY='✅ **Ready to merge**'
+  CHANGES='⚠️ **Changes requested**'
+  acase va-issue "$NOTE" "" "$READY"
+  merged "verdict-attribution: the attribution layout of the issue merges"
+  acase va-short "$SHORT" "" "$READY"
+  merged "verdict-attribution: the short attribution layout merges"
+  acase va-decorated '> **Lead note** (not decided by the owner)' '_Agent note_: x' '### Agent note' '- Lead note: y' '`agent note` z' "" "$READY"
+  merged "verdict-attribution: several decorated attribution lines are skipped"
+  acase va-changes "$NOTE" "" "$CHANGES"
+  refused "verdict-attribution: an attributed 'Changes requested' refuses" "'changes', not LGTM"
+  acase va-note-changes 'Agent note: changes requested' "" 'LGTM'
+  refused "verdict-attribution: 'changes requested' in a skipped line blocks a later LGTM" "'changes', not LGTM"
+  acase va-note-required 'Lead note: required_changes' "" 'Ready to merge'
+  refused "verdict-attribution: 'required_changes' in a skipped line blocks a later Ready to merge" "'changes', not LGTM"
+  acase va-note-regression "$SHORT" 'Lead note: regression_detected' "" 'LGTM'
+  refused "verdict-attribution: 'regression_detected' in a second note blocks a later LGTM" "'regression', not LGTM"
+  acase va-alone "$SHORT"
+  refused "verdict-attribution: a note alone refuses as unknown" "'unknown', not LGTM"
+  acase va-inside 'Agent note: ready to merge, LGTM'
+  refused "verdict-attribution: an LGTM inside an attribution line never counts" "'unknown', not LGTM"
+  acase va-notes 'Agent notes: x' "" 'LGTM'
+  refused "verdict-attribution: 'Agent notes' is not an attribution line" "'unknown', not LGTM"
+  acase va-notready "$SHORT" "" 'Not ready to merge'
+  refused "verdict-attribution: a note then 'Not ready to merge' refuses" "'unknown', not LGTM"
+  # the latest marker decides: an older LGTM never outlives a newer attributed refusal
+  D="$(setup va-latest)"; H="$(head_of "$D")"
+  python3 - "$D/comments.json" "$H" "$SHORT" "$CHANGES" <<'PY'
+import json, sys
+marker = "<!-- pipeline-review-round pr=7 sha=%s -->" % sys.argv[2]
+bodies = [marker + "\nLGTM", "\n".join([marker, sys.argv[3], "", sys.argv[4]])]
+json.dump([{"id": i, "created_at": "2026-01-0%dT00:00:00Z" % i, "body": b} for i, b in enumerate(bodies, 1)], open(sys.argv[1], "w"))
+PY
+  : > "$D/comments.keep"; run "$D" "$BASE/plain.md"; rc=$?
+  refused "verdict-attribution: a newer attributed 'Changes requested' wins over an older LGTM" "'changes', not LGTM"
+  # the marker must stay the first line: a note above it makes the comment no review at all
+  # shellcheck source=../../scripts/lib/review-check.sh
+  . "$ROOT/scripts/lib/review-check.sh"
+  got="$(printf '[{"body":"%s\\n<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM"}]\n' "$SHORT" "$H" | review_verdict_state 7 2>&1)"
+  [ "$got" = none ] && ok "verdict-attribution: a note above the marker reads none" || bad "verdict-attribution: note above the marker ($got)"
 fi
 
 if sect contract; then
@@ -327,6 +382,52 @@ FAKE
   [ "$(jq -r '.expectedBranchName' "$BASE/pub/read-with.out")" = custom/x ] && [ "$(jq -r '.version' "$BASE/pub/read-with.out")" = 1 ] && ok "published-branch: the read script prints expectedBranchName" || bad "published-branch read: $(cat "$BASE/pub/read-with.out")"
   PATH="$BASE/pub/bin:$PATH" PUB_BODY="$BASE/pub/without.txt" node "$ROOT/templates/frozen-list.cjs" read 9 > "$BASE/pub/read-without.out" 2>&1
   [ "$(jq -r 'has("expectedBranchName")' "$BASE/pub/read-without.out")" = false ] && ok "published-branch: a list published before this change reads as having none" || bad "published-branch old read: $(cat "$BASE/pub/read-without.out")"
+fi
+
+if sect engine-list; then
+  # #809: the list the real renderer publishes with a fixture folder and the block the engine writes for the same plan hold the same boxes
+  E="$BASE/el"; mkdir -p "$E/bin" "$E/wt/.pipeline/plans"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$E/bin/gh"; chmod +x "$E/bin/gh"
+  printf '{"acceptanceItems":[{"text":"the tests pass","humanGate":false,"expectedExit":0,"type":"change","command":"bash t.sh"}],"listChangeReasons":[]}\n' > "$E/wt/.pipeline/plans/issue-9-items.json"
+  printf 'proof-command ac:1: bash t.sh\n' > "$E/wt/.pipeline/plans/issue-9-sam.md"
+  render() { ( cd "$E/wt" && PATH="$E/bin:$PATH" node "$ROOT/templates/frozen-list.cjs" render 9 1 "$E/$1" feat/issue-9 "${@:2}" ); }
+  # engine.js <root> <out dir>: prints the digest of the list the engine computes; writes the PR body and the ticked block it renders
+  cat > "$E/engine.js" <<'JS'
+const fs = require('fs')
+const crypto = require('crypto')
+const [, , root, out] = process.argv
+const source = fs.readFileSync(`${root}/workflows/deliver-pipeline.js`, 'utf8')
+const region = (name) => source.slice(source.indexOf(`// --- ${name}:start ---`), source.indexOf(`// --- ${name}:end ---`))
+const e = new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, diffFrozenList, renderFrozenList, renderChecklist }`)()
+const data = JSON.parse(fs.readFileSync(`${out}/wt/.pipeline/plans/issue-9-items.json`, 'utf8'))
+const plan = fs.readFileSync(`${out}/wt/.pipeline/plans/issue-9-sam.md`, 'utf8')
+const text = e.fixtureItemText('fixtures/incidents', 9)
+const items = e.withR2Item(e.bindCommands(e.withContract(e.numberItems(data.acceptanceItems), data.acceptanceItems), data.acceptanceItems, plan), text)
+const body = e.renderFrozenList({ issue: 9, version: 1, items, reasons: [], diff: e.diffFrozenList(null, items, []), expectedBranchName: 'feat/issue-9' })
+const block = e.renderChecklist(items)
+fs.writeFileSync(`${out}/block.txt`, `${block.split('- [ ]').join('- [x]')}\n`)
+fs.writeFileSync(`${out}/pr.md`, `Closes #9\n\n<!-- acceptance:start -->\n${block}\n<!-- acceptance:end -->\n`)
+fs.writeFileSync(`${out}/text.txt`, text)
+process.stdout.write(crypto.createHash('sha256').update(body.trimEnd(), 'utf8').digest('hex'))
+JS
+  WANT="$(node "$E/engine.js" "$ROOT" "$E")"
+  R2='{"issueType":"bug","paths":["workflows/"],"fixtureDir":"fixtures/incidents"}'
+  comments_of() { # <rendered> <out>: one page holding the rendered comment
+    node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],JSON.stringify([{id:1,created_at:"2025-12-31T00:00:00Z",updated_at:"2025-12-31T00:00:00Z",body:fs.readFileSync(process.argv[1],"utf8")}]))' "$1" "$2"
+  }
+  render with.md '' fixtures/incidents && render without.md || bad "engine-list: the renderer failed"
+  comments_of "$E/with.md" "$E/with.json"; comments_of "$E/without.md" "$E/without.json"
+  node "$LC" list 9 "$E/with.json" "$R2" "$E/with.rendered" > "$E/with.list" 2>&1
+  [ "$(jq -r --rawfile t "$E/text.txt" '(.items | length) == 2 and .items[-1].text == $t and (.items[-1] | has("command") | not) and .items[-1].fixture' "$E/with.list")" = true ] \
+    && ok "engine-list: the published list ends with the fixture item, without a command" || bad "engine-list: published items ($(cat "$E/with.list"))"
+  [ "$(node "$ROOT/templates/frozen-list.cjs" digest "$E/with.md")" = "$WANT" ] && ok "engine-list: the published body has the digest the engine computes" || bad "engine-list: digest differs from the engine's"
+  node "$LC" stray "$E/with.list" < "$E/pr.md" > "$E/stray.out" 2>&1; rc=$?
+  [ "$rc" -eq 0 ] && ok "engine-list: the block the engine writes holds no stray box (no replay-body refusal)" || bad "engine-list stray (rc=$rc): $(cat "$E/stray.out")"
+  node "$LC" verify 9 "$E/with.json" 2026-01-01T00:00:00Z "$E/block.txt" "$R2" > "$E/verify.out" 2>&1; rc=$?
+  [ "$rc" -eq 0 ] && ok "engine-list: the list check passes with that block ticked" || bad "engine-list verify (rc=$rc): $(cat "$E/verify.out")"
+  node "$LC" list 9 "$E/without.json" "$R2" "$E/without.rendered" > "$E/without.list" 2>&1
+  node "$LC" stray "$E/without.list" < "$E/pr.md" > "$E/stray2.out" 2>&1; rc=$?
+  [ "$rc" -eq 1 ] && grep -qF 'ac:2' "$E/stray2.out" && ok "engine-list: control, a list rendered without the folder refuses the same body on ac:2" || bad "engine-list control (rc=$rc): $(cat "$E/stray2.out")"
 fi
 
 if [ -n "$SEL" ] && [ "$RAN" -eq 0 ]; then bad "no section named '$SEL'"; fi

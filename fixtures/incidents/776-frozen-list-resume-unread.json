@@ -34,7 +34,7 @@
     }
   },
   "expect": {
-    "throws": "nothing ran",
+    "throws": "frozen-list-unread",
     "callLabelsAbsent": [
       "nick-",
       "morgan-"

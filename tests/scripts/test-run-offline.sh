@@ -24,8 +24,16 @@ PY
 out=$(node scripts/run-offline.cjs "$TMP/missing-label.json" 2>&1)
 case "$out" in *"unanswered call"*"probe-123-pr-state-merge-r0"*) ok "missing label fails the fixture even on a fail-open path";; *) bad "missing label not reported: $out";; esac
 
-out=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs "$TMP/wrong-status.json" >/dev/null 2>&1; echo $?)
-[ "$out" = "1" ] && ok "OFFLINE_STRICT=1 exits 1 on failure" || bad "OFFLINE_STRICT exit code: $out"
+out=$(node scripts/run-offline.cjs "$TMP/wrong-status.json" >/dev/null 2>&1; echo $?)
+[ "$out" = "1" ] && ok "run-offline exits 1 on a failed fixture by default (#872)" || bad "run-offline default exit code: $out"
+
+printf '%s\n' 'return { status: "test-fail", passed: 0, failed: 1 }' > "$TMP/failing-suite.js"
+out=$(node scripts/run-flow-suite.cjs --suite "$TMP/failing-suite.js" >/dev/null 2>&1; echo $?)
+[ "$out" = "1" ] && ok "run-flow-suite exits 1 on a failed case by default (#872)" || bad "run-flow-suite default exit code: $out"
+
+ro1=$(node scripts/run-offline.cjs "$TMP/wrong-status.json" --report-only 2>&1); ro1c=$?
+ro2=$(node scripts/run-flow-suite.cjs --suite "$TMP/failing-suite.js" --report-only 2>&1); ro2c=$?
+if [ "$ro1c" = "0" ] && [ "$ro2c" = "0" ] && case "$ro1" in *"failed=1"*) true;; *) false;; esac && case "$ro2" in *"failed=1"*) true;; *) false;; esac; then ok "--report-only exits 0 on a failed fixture and on a failed flow case (#872)"; else bad "--report-only: offline rc=$ro1c flow rc=$ro2c"; fi
 
 printf '{"name":"r","args":{"worktreePath": "/Users/dev/wt"},"calls":{"a":"cd \\"/Users/dev\\" && x\\nPROVISION-EXIT:0\\n"},"expect":{"status":"x"}}\n' > "$TMP/redact.json"
 node scripts/redact-fixture.cjs "$TMP/redact.json" >/dev/null
@@ -149,6 +157,13 @@ JS
 out=$(node "$TMP/cmdofprompt.cjs" 2>&1)
 [ "$out" = '{"b64":true,"quoted":true}' ] && ok "commandOfPrompt returns the original command from the b64 line (token then flags) and from the quoted line ($out)" || bad "commandOfPrompt: $out"
 
+# #846: the prompt assertions read the decoded --cmd-b64 command, so promptExcludes is never vacuous on an encoded write
+node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/846-list-sync-quoted-command.json","utf8"));f.expect.promptExcludes={label:f.expect.promptExcludes.label,excludes:["pr-write.sh"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-excludes.json"
+if out=$(node scripts/run-offline.cjs "$TMP/b64-excludes.json" 2>&1); then bad "promptExcludes on a decoded command exited 0: $out"; else case "$out" in *'prompt holds "pr-write.sh"'*) ok "promptExcludes reads the decoded --cmd-b64 command (#846)";; *) bad "decoded promptExcludes: $out";; esac; fi
+# the write the 846 fixture carries decodes to pr-write.sh body-splice (kept here: the merge gate replays the fixture with the base runner)
+node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/846-list-sync-quoted-command.json","utf8"));f.expect.promptIncludes={label:f.expect.promptIncludes.label,includes:["pr-write.sh","body-splice"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-includes.json"
+if out=$(node scripts/run-offline.cjs "$TMP/b64-includes.json" 2>&1); then ok "the 846 list-sync write decodes to pr-write.sh body-splice"; else bad "decoded promptIncludes: $out"; fi
+
 # Two-run fixtures (#185): runs[] replays each run against its own calls; carry hands run N-1's result to run N; phases and
 # callLabelsAbsent are the relaunch assertions. mk2.cjs derives mutants of the committed relaunch fixture.
 cat > "$TMP/mk2.cjs" <<'JS'
@@ -188,8 +203,8 @@ out=$(node scripts/run-offline.cjs "$TMP/relaunch-mixed.json" 2>&1)
 case "$out" in *"FAIL:"*"sets \"runs\" and also a top-level args/calls/expect"*) c2=1;; *) c2=0;; esac
 if [ "$c1$c2" = "11" ]; then ok "two-run carry: a field the previous run did not return fails the fixture, and runs mixed with top-level args/calls/expect is refused"; else bad "two-run carry: missing-field=$c1 mixed=$c2"; fi
 
-# The carry is observable (#185 F1): run 1's plan holds an acceptance id line, so a relaunch that received it logs the rebuilt
-# items. The same fixture without `carry` fails on that log, and so does the harness when its carry assignment does nothing.
+# The carry is observable (#185 F1): run 1 returns the plan, so a relaunch that received it puts the plan's text in Nick's
+# prompt. The same fixture without `carry` fails on that prompt, and so does the harness when its carry assignment does nothing.
 cat > "$TMP/mut.cjs" <<'JS'
 const fs = require('fs')
 const [, , out, from, to] = process.argv
@@ -199,10 +214,10 @@ if (n !== 1) { console.error('mutation target found ' + n + ' time(s): ' + from)
 fs.writeFileSync(out, src.replace(from, () => to))
 JS
 out=$(node scripts/run-offline.cjs "$TMP/relaunch-nocarry.json" 2>&1)
-case "$out" in *"FAIL:"*"run 2: logs: missing \"acceptance item(s) rebuilt from the ids of planText\""*) n1=1;; *) n1=0;; esac
+case "$out" in *"FAIL:"*"run 2: promptIncludes: \"nick-issue-123\"[0] prompt lacks \"src/slugify.js: transliterate before stripping\""*) n1=1;; *) n1=0;; esac
 if node "$TMP/mut.cjs" "$TMP/ro-m3.cjs" 'arguments_[argumentName] = clone(previous.result[field])' 'void 0'; then
   out=$(node "$TMP/ro-m3.cjs" fixtures/relaunch/dev-after-plan.json 2>&1)
-  case "$out" in *"FAIL:"*"run 2: logs: missing \"acceptance item(s) rebuilt from the ids of planText\""*) n2=1;; *) n2=0;; esac
+  case "$out" in *"FAIL:"*"run 2: promptIncludes: \"nick-issue-123\"[0] prompt lacks \"src/slugify.js: transliterate before stripping\""*) n2=1;; *) n2=0;; esac
 else n2=0; fi
 if [ "$n1$n2" = "11" ]; then ok "two-run carry is observable: the relaunch fixture without carry fails, and so does a harness whose carry assignment does nothing"; else bad "carry observable: no-carry=$n1 no-op-harness=$n2"; fi
 
@@ -297,7 +312,7 @@ case "$outok|$outbad" in *"status=ok passed=1"*"|"*"FAIL:"*"resultIncludes: resu
 
 # #241: a slow consumer behind the pipe must still receive the trailer (no process.exit cutting the tail).
 o1=$(node scripts/run-flow-suite.cjs 2>&1 | (sleep 2; tail -n 1))
-o2=$(OFFLINE_STRICT=1 node scripts/run-offline.cjs --all fixtures 2>&1 | (sleep 2; tail -n 1))
+o2=$(node scripts/run-offline.cjs --all fixtures 2>&1 | (sleep 2; tail -n 1))
 case "$o1|$o2" in *"[flow-suite] status=test-ok passed="*" failed=0|[offline] status=ok passed="*" failed=0") ok "both runners keep their trailer behind a slow pipe (#241)";; *) bad "trailer lost behind a slow pipe: flow=[$o1] offline=[$o2]";; esac
 
 # ---- function-level fixtures (blocks + cases, #240) ----
@@ -315,7 +330,7 @@ f = base(); f.calls = {}; w('fn-calls-next.json', f)
 f = base(); f.cases[0].expect = { returns: 'x', throws: 'y' }; w('fn-two-expects.json', f)
 JS
 node "$TMP/mkfn.cjs" "$TMP" "$FN"
-fnrun() { OFFLINE_STRICT=1 node scripts/run-offline.cjs "$@" 2>&1; }
+fnrun() { node scripts/run-offline.cjs "$@" 2>&1; }
 out=$(fnrun "$FN"); case "$out" in *"status=ok passed=1 failed=0"*) ok "function-level: the committed demo fixture replays green";; *) bad "function-level: demo not green: $out";; esac
 if out=$(fnrun "$TMP/fn-wrong.json"); then bad "function-level: wrong returns exited 0"; else case "$out" in *"case 1: parseHeadReference expected \"feat/other\""*) ok "function-level: a wrong returns fails with the case index";; *) bad "function-level: wrong returns message: $out";; esac; fi
 out=$(fnrun "$TMP/fn-unknown-fn.json"); case "$out" in *"case 0: fn \"noSuchFn\" is not a function"*) ok "function-level: an unknown fn fails";; *) bad "function-level: unknown fn: $out";; esac
@@ -325,7 +340,7 @@ out=$(fnrun "$TMP/fn-throws-ok.json" --fp "$TMP/thrower.js"); case "$out" in *"s
 out=$(fnrun "$TMP/fn-throws-missing.json" --fp "$TMP/thrower.js"); case "$out" in *"expected to throw \"boom\""*) ok "function-level: a missing throw fails";; *) bad "function-level: missing throw: $out";; esac
 out=$(fnrun "$TMP/fn-calls-next.json"); o2=$(fnrun "$TMP/fn-two-expects.json"); case "$out|$o2" in *'unknown key "calls"'*"exactly one of returns/throws"*) ok "function-level: an unknown key next to cases and a double expect are refused";; *) bad "function-level: refusals: $out | $o2";; esac
 sed 's/if (isCandidate(s)) return s/return null/' workflows/deliver-pipeline.js > "$TMP/mutant.js"
-if out=$(fnrun "$FN" --fp "$TMP/mutant.js"); then bad "function-level: mutated engine exited 0 under OFFLINE_STRICT"; else case "$out" in *"case 0:"*"failed=1"*) ok "function-level: a mutated engine makes the demo fixture red (exit 1)";; *) bad "function-level: mutant output: $out";; esac; fi
+if out=$(fnrun "$FN" --fp "$TMP/mutant.js"); then bad "function-level: mutated engine exited 0"; else case "$out" in *"case 0:"*"failed=1"*) ok "function-level: a mutated engine makes the demo fixture red (exit 1)";; *) bad "function-level: mutant output: $out";; esac; fi
 
 # A refusal after reads (#798): `throws` with `callLabelsAbsent` allows calls outside the listed prefixes, each one answered;
 # without it a throwing run that called anything still fails.
@@ -340,7 +355,7 @@ w('after-reads-unanswered.json', {}, { callLabelsAbsent: ['nick-'] })
 w('after-reads-empty.json', { 'read-1': 'x' }, { callLabelsAbsent: [] })
 JS
 node "$TMP/mkthrows.cjs" "$TMP"
-thr() { OFFLINE_STRICT=1 node scripts/run-offline.cjs "$TMP/$1" --fp "$TMP/reads-then-throws.js" 2>&1; }
+thr() { node scripts/run-offline.cjs "$TMP/$1" --fp "$TMP/reads-then-throws.js" 2>&1; }
 out=$(thr after-reads.json); case "$out" in *"status=ok passed=1 failed=0"*) ok "throws + callLabelsAbsent: a refusal after an answered read passes";; *) bad "refusal after reads: $out";; esac
 out=$(thr after-reads-default.json); case "$out" in *"throws: 1 agent() call(s) happened before the refusal"*) ok "throws alone still refuses any call";; *) bad "throws default: $out";; esac
 out=$(thr after-reads-hit.json); case "$out" in *'callLabelsAbsent: call "read-1" starts with "read-"'*) ok "throws + callLabelsAbsent: a listed prefix fails";; *) bad "throws prefix hit: $out";; esac

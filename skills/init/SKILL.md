@@ -2,7 +2,7 @@
 name: init
 description: Bootstrap the lgtmgate in this project — copy templates, generate pipeline.config.json, wire GH + settings.
 disable-model-invocation: true
-argument-hint: ""
+argument-hint: "[--answers <file>]"
 allowed-tools: Bash, Read, Write, Edit, AskUserQuestion
 ---
 
@@ -19,7 +19,7 @@ Work from the project root (`${CLAUDE_PROJECT_DIR}`). The plugin lives under `${
 - `claude --version` — confirm Claude Code is 2.1.294 or later, the version this repository's tests and devcontainer pin (every run is a `Workflow`, which needs a paid plan with dynamic workflows on). Older -> stop, say it is older than the minimum 2.1.294, ask to update Claude Code.
 - `git rev-parse --show-toplevel` — confirm we're in a git repo. If not, stop and ask.
 - If `.claude/pipeline.config.json` already exists → **AskUserQuestion 3-way**: (a) **complete** — only reinstall the missing machinery artifacts (workflows/rules/scripts), validate the existing config against the template schema, **without overwriting it** (recommended default if the existing config is valid); (b) **re-init** — regenerate everything, overwrites the config; (c) **abort**. (friction F1)
-  - Note (legacy#73): `complete` NEVER refreshes a file that's already present (e.g. `.claude/scripts/blocked-by-check.sh`) even if its template has been hardened since the initial provisioning. After every `claude plugin update lgtmgate`, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/template-drift.cjs --root "${CLAUDE_PROJECT_DIR}"`: it lists each copy that differs from the current template with the `diff` command to run. Propagate by hand what you want to keep in sync; a deliberate customisation stays.
+  - Note (legacy#73): `complete` NEVER refreshes a file that's already present (e.g. `.claude/scripts/blocked-by-check.sh`) even if its template has been hardened since the initial provisioning. After every `claude plugin update lgtmgate`, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/template-drift.cjs --root "${CLAUDE_PROJECT_DIR}"`: it lists each copy that differs from the current template with the `diff` command to run. Propagate by hand what you want to keep in sync; a deliberate customisation stays. The three direction docs of section 2ter (`VISION.md`, `ARCHITECTURE.md`, `docs/codemap.md`) are also kept when present.
 
 ## 1. Copy the templates
 Create the target folder if missing (`.claude/scripts`), then copy:
@@ -41,6 +41,10 @@ Provisioning needs no copy: when the Lead passes the plugin root, as `/lgtmgate:
 **Commit + push BEFORE the first run (mandatory — MANDATORY, claude-agent-pipeline#51).** `git worktree add` always clones from a committed ref, not from the working tree of the main checkout that `init` just wrote to: until `.claude/lgtmgate`, `.claude/scripts` and `.claude/pipeline.config.json` are committed + pushed to `baseBranch`, a freshly created worktree does NOT have them and the pipeline fails on the very first task. Before the first `/lgtmgate:deliver`:
 ```bash
 git add .claude/lgtmgate .claude/scripts .claude/pipeline.config.json
+```
+If section 2ter created any of the direction docs, add them too (1 command, only the paths that exist):
+```bash
+git add VISION.md ARCHITECTURE.md docs/codemap.md
 ```
 ```bash
 git commit -m "chore(pipeline): bootstrap lgtmgate machinery"
@@ -91,8 +95,10 @@ The agents read the owner's rules from `.claude/lgtmgate/` (config key `projectS
    - `rules to target`, per role: the answer goes to `agentContext` (`"*"` or a role)
    - `branch protection`: see (7)
    There is no `oneWayDoorPaths` question (documented option only). Lanes are a separate, optional step (8).
+   **With `--answers <file>` do not ask**: the file holds the six answers (shape and refusals: `docs/consumer-reference.md`, entry "Init answers file"). Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --answers <file>` after the proposal of (3); on exit 2 print the refusal and stop. It creates the missing stubs and writes the answers into the pristine ones, so (4) is already done for them. The other questions of init (section 0 3-way, section 2 fields, sections 3, 4, 5, the lanes of (8)) stay interactive: the file does not cover them.
+   **Without the argument** interactive mode is unchanged, except for the write: put the collected answers in a temporary answers file under `$TMPDIR` (same shape) and apply it with that same command instead of an Edit in (4). `rules to target` also goes to `agentContext` by Edit, as before.
 3. **Proposal before any write.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --propose --plugin-version <version of ${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json>` prints what would be created or kept and which config keys would be set. It also runs the assembler's content screen on the rule files and the owner-edited specifics it lists and prints each refusal as `<path>: <rule> at line N` (a line starting with `@` is accepted only inside a closed fenced code block, every other refusal applies everywhere). Show it, tell the owner to fix any refusal first, and wait for the owner's confirmation.
-4. **Write.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}"` creates only the missing stubs and never touches an existing path. Add the owner's answers, in the owner's words, with Edit ONLY into a stub that `--detect` reports `pristine: true`. For any other existing file, print the proposed diff and write nothing: the file is project-owned, never overwrite (P-04).
+4. **Write.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}"` creates only the missing stubs and never touches an existing path. The six answers of (2) are written by `--answers` (script, pristine stubs only; a kept file is listed in its output). Anything else the owner adds, in the owner's words, goes with Edit ONLY into a stub that `--detect` reports `pristine: true`. For any other existing file, print the proposed diff and write nothing: the file is project-owned, never overwrite (P-04).
 5. **Config keys (script, only when absent or empty).** Right after the config is written in section 2, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --config --plugin-version <version of .claude-plugin/plugin.json>`: it sets `projectSpecifics: ".claude/lgtmgate"` and `minPluginVersion` (together, because an older engine ignores the key), never overwrites or lowers a present value, and prints `{"set":[...],"kept":[...]}`. `agentContext` entries stay an Edit: added, never removed. Validate the JSON afterwards.
 6. **Never copy** a file of `${CLAUDE_PLUGIN_ROOT}/templates/` under `.claude/lgtmgate/` (a copy drifts from the plugin).
 7. **Security.** The pipeline needs branch protection on `<baseBranch>` plus required CI (threats: a reviewer ticking everything, an agent pushing to the base or disabling a hook, one shared `gh` identity so a forged review marker is indistinguishable). Ask the branch protection question, then verify with `gh api repos/{o}/{r}/branches/<base>/protection` (REST): 200 with required status checks = ok; 404 = warn and record the need in `.claude/lgtmgate/morgan.md` (the reviewer stub that carries the `branch protection` question), written with Edit only when that stub is `pristine: true`, otherwise print the proposed text and write nothing; 403 plan limit = report "cannot verify", never block.
@@ -102,6 +108,13 @@ The agents read the owner's rules from `.claude/lgtmgate/` (config key `projectS
    - Show `--propose --lanes a,b` and wait for the owner's confirmation, then run `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --lanes a,b`: only the missing lane files are created, an existing path is kept. A bare name (`a`) writes the three roles (sam, nick, morgan); `lane:role` writes that role only, e.g. `--lanes src:sam,web:nick` writes `sam.src.md` and `nick.web.md`.
    - Write the answers (persona, paths and hint in the frontmatter, the owner's rules in the body, for example the iOS persona's rules moved into `sam.ios.md`) with Edit ONLY into a lane file that `--detect` lists in `laneFiles` with `pristine: true`; any other lane file is project-owned: print the proposed diff and write nothing.
    - A lane file with no text once its comments are stripped adds nothing: the SessionStart hook says so until the owner completes it. Commit and push the lane files to the base branch (specifics are read from `origin/<base>`).
+
+## 2ter. Direction docs (optional scaffold)
+The agents read the owner's direction from `VISION.md` and `ARCHITECTURE.md` at the project root, plus an optional `docs/codemap.md`. For each of `VISION.md`, `ARCHITECTURE.md` and `docs/codemap.md` at the project root, if the file is absent: AskUserQuestion (recommendation: yes), then `cp` `${CLAUDE_PLUGIN_ROOT}/templates/<name>.template.md` to it, with `<name>` in `vision`, `architecture`, `codemap` (1 `cp` per file; `mkdir docs` first when needed). The templates are comment-guided slots the owner fills in their own words; init writes no content of its own.
+
+Init never overwrites a present VISION.md, ARCHITECTURE.md or docs/codemap.md, in any mode (complete and re-init alike): a present file is project-owned, print the proposed diff and write nothing.
+
+Then offer (AskUserQuestion, confirmation) to append the import lines to the project's CLAUDE.md: `@VISION.md` and `@ARCHITECTURE.md` in a root `CLAUDE.md`, `@../VISION.md` and `@../ARCHITECTURE.md` in `.claude/CLAUDE.md` (imports resolve relative to the importing file). Say why: the agents read the files through that import, there is no other reader. Append only, skip a line already present, never replace the file's content, and never copy a template under `.claude/lgtmgate/` (section 2bis step 6).
 
 ## 3. GitHub snippets (optional, propose)
 Propose (AskUserQuestion) inserting the snippets to enable pm_review + the acceptance gate:
@@ -131,4 +144,4 @@ gh project field-create <number> --owner <owner> --name "Pipeline Status" --data
 Then fetch the `optionId`s (via `gh project field-list ... --format json`) and fill in `ghProject.statusOptions` in the config.
 
 ## 6. Final summary
-Show: files copied, config path, CI checks retained, the `.gitignore` line added (if any), and the next action (`/lgtmgate:deliver <issue> "<brief>"`). If a source template is missing under `${CLAUDE_PLUGIN_ROOT}/templates/`, report it clearly (don't pretend to have copied it).
+Show: files copied, config path, CI checks retained, the `.gitignore` line added (if any), the direction docs created or kept (section 2ter) and whether the CLAUDE.md imports were added, and the next action (`/lgtmgate:deliver <issue> "<brief>"`). If a source template is missing under `${CLAUDE_PLUGIN_ROOT}/templates/`, report it clearly (don't pretend to have copied it).

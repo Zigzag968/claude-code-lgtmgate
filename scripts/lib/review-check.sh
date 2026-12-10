@@ -15,15 +15,20 @@
 #     rc 0 always; a non-zero rc means the comments could not be parsed
 #   review_verdict_state <pr>   comments JSON on stdin (same input); the VERDICT of the LATEST sha-bearing marker comment (#755, P-10)
 #     stdout `none`                           no comment carries the sha-bearing marker for this PR
-#     stdout `<verdict> <sha> <created_at>`   verdict = lgtm | changes | regression | unknown, read from the first non-blank line after
-#                                             the marker (lowercased, `*` and backticks removed): `regression_detected` -> regression;
-#                                             `changes requested` or `required_changes` -> changes; `lgtm` first (after leading
-#                                             non-alphanumerics) or `ready to merge` as the start of the line only -> lgtm; anything else unknown. Ticks never enter.
+#     stdout `<verdict> <sha> <created_at>`   verdict = lgtm | changes | regression | unknown, read from the verdict line: the first
+#                                             non-blank line after the marker and any leading attribution lines
+#                                             (a line starting `Agent note` or `Lead note`, Markdown decoration aside), lowercased,
+#                                             `*` and backticks removed: `regression_detected` -> regression; `changes requested` or
+#                                             `required_changes` -> changes; `lgtm` first (after leading non-alphanumerics) or
+#                                             `ready to merge` as the start of the line only -> lgtm; anything else unknown. A blocking
+#                                             word in a skipped line still counts; `lgtm` never counts there. Ticks never enter.
 #     rc 0 always; a non-zero rc means the comments could not be parsed
 #   review_own_commits_only <reviewed> <head> <base-ref>   (git, run inside the PR checkout; objects already fetched)
 #     rc 0 iff <reviewed> is an ancestor of <head> and every commit on the first-parent line <reviewed>..<head> is
 #     lead-merge's own: a `chore: bump X.Y.Z (lead-merge)` commit touching only the version files, or a merge whose extra
 #     parents are all already on <base-ref> (the base brought in). A re-run after a partial run sees such a head.
+#   review_is_bump_commit <commit>   rc 0 iff <commit> is lead-merge's own bump commit (that subject, only the version files)
+#   review_prebump_tree              the tree of HEAD without that bump: HEAD's, or HEAD^'s when HEAD is a bump commit (#821)
 
 # the marker line of a verdict, as a python pattern with %s for the PR number: one definition for both readers below
 _REV_MARKER_PAT='^<!--\s*pipeline-review-round\s+pr=%s\s+sha=([0-9a-fA-F]{40})\s*-->$'
@@ -69,10 +74,18 @@ for c in comments:
         last = (m.group(1).lower(), c.get("created_at") or "", [l for l in lines[1:] if l.strip() != ""])
 if last is None:
     print("none"); sys.exit(0)
-text = (last[2][0] if last[2] else "").lower().replace("*", "").replace("`", "")
-lead = text.lstrip()
-while lead and not lead[0].isalnum():
-    lead = lead[1:]
+rows = [l.lower().replace("*", "").replace("`", "") for l in last[2]]
+leads = []
+for row in rows:
+    while row and not row[0].isalnum():
+        row = row[1:]
+    leads.append(row)
+n = 0
+while n < len(leads) and re.match(r"(agent|lead) note(?![a-z0-9])", leads[n]):
+    n += 1
+# the skipped lines stay in `text`: a blocking word in one of them still blocks
+text = "\n".join(rows[:n + 1])
+lead = leads[n] if n < len(leads) else ""
 if "regression_detected" in text:
     verdict = "regression"
 elif "changes requested" in text or "required_changes" in text:
@@ -83,6 +96,18 @@ else:
     verdict = "unknown"
 print("%s %s %s" % (verdict, last[0], last[1]))
 ' "$1" "$_REV_MARKER_PAT"
+}
+
+review_is_bump_commit() {
+  case "$(git log -1 --format=%s "$1")" in
+    "chore: bump "*" (lead-merge)") ;;
+    *) return 1 ;;
+  esac
+  [ -z "$(git diff --name-only "$1^" "$1" | grep -vxF -e .claude-plugin/plugin.json -e workflows/deliver-pipeline.js || true)" ]
+}
+
+review_prebump_tree() {
+  if review_is_bump_commit HEAD; then git rev-parse --verify 'HEAD^^{tree}'; else git rev-parse --verify 'HEAD^{tree}'; fi
 }
 
 review_own_commits_only() {
@@ -96,11 +121,7 @@ review_own_commits_only() {
       shift
       for p in "$@"; do git merge-base --is-ancestor "$p" "$base" 2>/dev/null || return 1; done
     else
-      case "$(git log -1 --format=%s "$c")" in
-        "chore: bump "*" (lead-merge)") ;;
-        *) return 1 ;;
-      esac
-      [ -z "$(git diff --name-only "$c^" "$c" | grep -vxF -e .claude-plugin/plugin.json -e workflows/deliver-pipeline.js || true)" ] || return 1
+      review_is_bump_commit "$c" || return 1
     fi
   done
   return 0
