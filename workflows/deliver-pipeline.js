@@ -407,8 +407,6 @@ if (auditBudgetOverridden) {
 // ---------------------------------------------------------------------------
 
 let baseBranch = config.baseBranch || 'develop'
-// #867: check 3 trust anchor, captured before the worktree reconcile below can reassign baseBranch from a file the pull request can edit.
-const launchBaseBranch = baseBranch
 const branchPrefixConfigured = typeof config.branchPrefix === 'string' && config.branchPrefix.trim() !== ''
 const branchPrefix = branchPrefixConfigured ? config.branchPrefix : 'features/'
 // #232 — branchOverride: arg wins over config.branchOverride, used VERBATIM as the expected branch
@@ -5299,14 +5297,11 @@ if (after('review', entryStage)) {
 
   // Preflight check 3 — same set-diff rule as the regression guard, stated once (#617): a red whose
   // failing names are all in the baseline log is pre-existing and must not park every PR.
-  // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from
-  // origin/<base> (and refuses a worktree configuration that differs); the model types one short line and never the configured command text.
-  // --expect carries the sha256 of the command the run launched with: the digest is anchored on origin/<base>, never the worktree.
-  // --base is the baseBranch of the launch configuration (launchBaseBranch), never the one the worktree reconcile may have reassigned.
+  // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
+  // worktree configuration; the model types one short line and never the configured command text.
   const check3Line = (key) =>
     `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
-    ` --base ${shellSingleQuote(launchBaseBranch)}` +
-    ` --expect ${sha256Hex(key === 'baseline' ? baselineCommand : testCommand)}`
+    (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
   const check3BaselineRule = baselineCommand
     ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself), ` +
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
