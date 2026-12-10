@@ -13,11 +13,14 @@
 //
 // key `test`     -> commands.test of <worktree>/.claude/pipeline.config.json
 // key `baseline` -> regressionGuard.baselineCmd of the same file; WORKTREE and BASE_BRANCH are exported to it.
+// Before it runs, the baseline command is shown on one stderr line, for information only (`run-configured:
+// baseline command (information only, do not run it): <command>`, a newline shown as \n), so the caller can
+// see which file it writes the baseline log to.
 // The command runs with `bash -c`, cwd = the worktree, stdout and stderr inherited (unchanged), and its own
 // exit code (a signal: `run-configured: command ended by signal <name>` on stderr, exit 1).
 // Refusal (nothing runs): first stderr line `run-configured: refused: <reason>`, exit 125. Refused: any key other
 // than test/baseline, any other flag (--cmd, -c, ...), an extra positional, a relative or missing worktree, an
-// unreadable or invalid config, a missing, non-string or blank command, a --base outside letters, digits and ._/-.
+// unreadable or invalid config, a missing, non-string or blank command, a baseline without --base.
 // The command text is never read from an argument or the environment and never printed on stdout.
 // Limit: nothing here detects an edit of the configured command in the worktree (#879); docs/consumer-reference.md says so.
 
@@ -27,7 +30,6 @@ const { spawnSync } = require('child_process')
 
 const REFUSED = 125
 const KEYS = { test: ['commands', 'test'], baseline: ['regressionGuard', 'baselineCmd'] }
-const BASE_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-'
 
 const refuse = (reason) => {
   process.stderr.write(`run-configured: refused: ${reason}\n`)
@@ -40,7 +42,7 @@ const parseArguments = (argv) => {
   for (let index = 0; index < argv.length; index++) {
     const argument_ = argv[index]
     if (argument_ === '--worktree' || argument_ === '--base') {
-      if (index + 1 >= argv.length) return { error: `${argument_} needs argument_ value` }
+      if (index + 1 >= argv.length) return { error: `${argument_} needs a value` }
       parsed[argument_.slice(2)] = argv[++index]
     } else if (argument_.startsWith('-')) {
       return { error: `unknown flag ${argument_}` }
@@ -78,7 +80,6 @@ function main(argv) {
   const environment = { ...process.env }
   if (parsed.key === 'baseline') {
     if (!parsed.base) return refuse('--base is required for baseline')
-    for (const character of parsed.base) if (!BASE_CHARS.includes(character)) return refuse('--base holds a character outside letters, digits and ._/-')
     environment.WORKTREE = parsed.worktree
     environment.BASE_BRANCH = parsed.base
   } else if (parsed.base !== null) {
@@ -86,6 +87,10 @@ function main(argv) {
   }
   const read = readCommand(parsed.worktree, parsed.key)
   if (read.error) return refuse(read.error)
+  // writeSync: the line must be out before the command writes to the same stream.
+  if (parsed.key === 'baseline') {
+    fs.writeSync(2, `run-configured: baseline command (information only, do not run it): ${read.command.split('\n').join('\\n')}\n`)
+  }
   const result = spawnSync('bash', ['-c', read.command], { cwd: parsed.worktree, env: environment, stdio: 'inherit' })
   if (result.error) return refuse(`bash could not start: ${result.error.message}`)
   if (result.signal) {

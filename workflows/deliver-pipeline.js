@@ -5302,8 +5302,12 @@ if (after('review', entryStage)) {
   const check3Line = (key) =>
     `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
     (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
+  const check3NotRunRule =
+    `NOT-RUN RULE (either script line of check 3, test or baseline): if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, check 3 did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form.\n`
   const check3BaselineRule = baselineCommand
-    ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself), ` +
+    ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself). ` +
+      `The baseline log is that line's output, or the file written by the command that the script shows on stderr ` +
+      `(the line starting \`run-configured: baseline command\`: information only, never run it yourself); ` +
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
       `or its source file is in \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`. ` +
       `Failures whose exact name is in the baseline log (and not in that list) are PRE-EXISTING: check 3 PASSES and each is listed in issues[] as advisory \`pre-existing failure: <name>\`.\n` +
@@ -5411,7 +5415,6 @@ if (after('review', entryStage)) {
           `The script reads the configured test command and runs it as written: its output and exit code are the suite's own. ` +
           `Do NOT run the configured test command yourself, nor any other command for this check; do NOT substitute, simplify, split, re-quote or improvise another runner. ` +
           `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
-          `NOT-RUN RULE: if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, the suite did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form. ` +
           `Report in \`testCommandRun\` the line you ran, verbatim: a line that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
           `--- BEGIN CHECK-3 COMMAND (run verbatim) ---\n` +
           `${check3Line('test')}\n` +
@@ -5426,6 +5429,7 @@ if (after('review', entryStage)) {
           `${testCommand}\n` +
           `--- END TEST COMMAND ---\n`) +
       `${check3BaselineRule}` +
+      (commands.test || baselineCommand ? check3NotRunRule : '') +
       `ADVISORY checks (require live GitHub/gh access):\n` +
       (banPattern
         ? `4. gh pr view ${pr}${prFlag} --json body -q .body | grep -iE "${banPattern}" — no banned strings in PR body (fail if match found)\n`

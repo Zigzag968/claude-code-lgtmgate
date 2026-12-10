@@ -43,6 +43,20 @@ run baseline --worktree "$WT" --base release/1.x
 env -u WORKTREE -u BASE_BRANCH node "$SCRIPT" test --worktree "$WT" > "$SCRATCH/out" 2> "$SCRATCH/err"
 [ "$(cat "$SCRATCH/out")" = "[unset|unset]" ] && ok "3 the test key does not export them" || bad "3 test key out='$(cat "$SCRATCH/out")'"
 
+# 3b. a baseline command that writes a file and prints nothing: the script shows the command on one stderr line
+write_config '{"regressionGuard":{"baselineCmd":"echo \"FAIL test_x\" > baseline.log"}}'
+run baseline --worktree "$WT" --base main
+WANT='run-configured: baseline command (information only, do not run it): echo "FAIL test_x" > baseline.log'
+[ "$RC" -eq 0 ] && [ ! -s "$SCRATCH/out" ] && [ "$(cat "$SCRATCH/err")" = "$WANT" ] && [ "$(cat "$WT/baseline.log")" = "FAIL test_x" ] && ok "3b baseline shows on stderr the command that writes its log" || bad "3b rc=$RC out='$(cat "$SCRATCH/out")' err='$(cat "$SCRATCH/err")'"
+write_config '{"regressionGuard":{"baselineCmd":"true\ntrue"}}'
+run baseline --worktree "$WT" --base main
+[ "$RC" -eq 0 ] && [ "$(wc -l < "$SCRATCH/err" | tr -d ' ')" = 1 ] && ok "3b a multi-line command is shown on one line" || bad "3b multi-line err='$(cat "$SCRATCH/err")'"
+
+# 3c. any branch name git accepts reaches the command as BASE_BRANCH
+write_config '{"regressionGuard":{"baselineCmd":"echo \"$BASE_BRANCH\""}}'
+run baseline --worktree "$WT" --base 'release/1.x+hotfix@2'
+[ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = 'release/1.x+hotfix@2' ] && ok "3c a base branch with + and @ is accepted" || bad "3c rc=$RC out='$(cat "$SCRATCH/out")'"
+
 # 4. refusals: exit 125, first stderr line `run-configured: refused`, and the marker file is never created
 write_config '{"commands":{"test":"touch marker"},"regressionGuard":{"baselineCmd":"touch marker"}}'
 refused() { # <label> <args...>
@@ -64,9 +78,8 @@ refused "relative worktree" test --worktree wt
 refused "missing worktree" test --worktree "$SCRATCH/absent"
 refused "no worktree flag" test
 refused "--base on test" test --worktree "$WT" --base main
-refused "--base with a semicolon" baseline --worktree "$WT" --base 'a;b'
 refused "--base missing" baseline --worktree "$WT"
-refused "--base with a space" baseline --worktree "$WT" --base 'a b'
+refused "--base without a value" baseline --worktree "$WT" --base
 
 mkdir -p "$SCRATCH/noconf"
 refused "missing config" test --worktree "$SCRATCH/noconf"
