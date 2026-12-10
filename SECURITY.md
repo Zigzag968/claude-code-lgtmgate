@@ -25,8 +25,8 @@ install it on a repository with anything sensitive in it:
 - **`.claude/pipeline.config.json` is trusted-operator input, not inert data.** Several config keys
   — `commands.{build,test,format}`, `regressionGuard.baselineCmd`, `baseBranch`, `branchPrefix`,
   `preflight.envNote`, `stack` — are interpolated **unescaped** into text an agent is instructed to
-  run or treat as authoritative. The only key that's validated in code is `provision.extraLinks`
-  (path/metacharacter guard). **Practically: a pull request that only touches
+  run or treat as authoritative. `provision.extraLinks`, by contrast, has a
+  path/metacharacter guard in code. **Practically: a pull request that only touches
   `pipeline.config.json` is a code-review surface, not a docs change** — review it with the same
   scrutiny you'd give a change to the workflow script itself. Never merge a config change from an
   untrusted source without reading exactly what it sets.
