@@ -31,6 +31,35 @@ Every name a consumer can meet, with the remedy. A guard (`node scripts/guards.c
 - `agentContext["*"]` files follow `shared.md` and are sent once, inside the shared block, never copied into a role text. Over 2048 bytes together is a warning in `warnings[]` (`shared-oversize`), exit code unchanged. A `*` path that is a file of the specifics folder stays with its role. A role whose only source was a `*` file has no block of its own.
 - At most 8 files per source: the role's files in the folder, and each `agentContext` list.
 
+## Init answers file
+
+`/lgtmgate:init --answers <file>` (or `node scripts/runtime/init-specifics.cjs --root <repo> --answers <file>`) answers the six owner questions of the stubs without asking. The interactive run writes its answers through the same command.
+
+```json
+{
+  "docs/issues language": "English",
+  "test policy": "unit tests for every change",
+  "forbidden actions": "no force push",
+  "tools/CLI allowed": { "nick": "node, gh", "theo": "gh read-only" },
+  "rules to target": { "sam": "...", "nick": "...", "morgan": "...", "theo": "...", "mia": "..." },
+  "branch protection": "main protected, CI required"
+}
+```
+
+- One key per question, all six required. `docs/issues language`, `test policy` and `forbidden actions` go to `shared.md`, `branch protection` to `morgan.md`; `tools/CLI allowed` (roles `nick`, `theo`) and `rules to target` (roles `sam`, `nick`, `morgan`, `theo`, `mia`) take an object keyed by role, a role left out is not written.
+- A value is a non-empty one-line string, or `default`: that stub line stays as it is.
+- The script validates the whole file before it writes anything, then appends `<question>: <answer>` lines (in the order above) to each role file still byte-equal to its stub. Any other file (edited by the owner, a symlink) is kept untouched and listed under `kept` in the JSON line `{"written":[...],"kept":[...],"default":[...]}`.
+- Not covered by the file: the three-way pre-check of init, the config fields, the GitHub snippets, settings, the Pipeline Status field, the lanes, and `agentContext` (an Edit in the skill).
+
+| refusal (exit 2, prefixed `init-specifics:`) | remedy |
+|---|---|
+| `answers: missing question(s): "<q>", ...` | Add each named question to the file; use `default` to leave a stub line as it is. |
+| `answers: unknown question "<name>"` | Fix the spelling to one of the six names listed in the message. |
+| `answers: "<q>" has no role "<role>"` or `must be an object keyed by role` | Give `tools/CLI allowed` and `rules to target` as an object whose keys are roles from the list in the message. |
+| `answers: <q> must be a non-empty one-line string, or "default"` | Replace the empty, multi-line or non-string value. |
+| `answers: the file is not valid JSON`, `must hold a JSON object`, `cannot read the file` | Fix the file or its path. |
+| a file listed under `kept` (not a refusal) | The file was edited by the owner or is not a regular file: add the answer to it by hand. |
+
 ## Assembler refusals
 
 | name | raised at | what the user sees | remedy |
