@@ -251,7 +251,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 
 | Config key | Used for |
 |------------|----------|
-| `commands.{build,test,format}` | exact commands Nick/Morgan run; the review preflight also runs `test` as written: a compound command naming `git` (`$(git ...)`, `git -C <dir>`) is refused by the Claude Code worktree isolation guard and ends the run `preflight-stuck`, so put that logic in a tracked script and set `commands.test` to that one call |
+| `commands.{build,test,format}` | exact commands Nick/Morgan run |
 | `baseBranch`, `branchPrefix` | branching for the shared worktree + PR target; `baseBranch` absent becomes `develop` in the engine, so `/lgtmgate:init` always writes it |
 | `worktreeRoot` | where the Lead creates the shared worktree (logical/versioned default); precedence `$LGTMGATE_WORKTREE_ROOT` > `.claude/pipeline.config.local.json` (gitignored) > this value > worktreePath's parent dir for the Dev-phase prompt context. `/deliver` itself still needs this key set to CREATE the worktree |
 | `ciChecks` | check-run names (as `gh pr checks` prints them, matrix suffix included) Morgan must see green before LGTM; a name GitHub does not report keeps the run from `ready`; unset or empty, the ready gate counts every check the PR head reports and, when it reports none, Morgan's own CI report decides (her prompt then names every check the PR head reports); also what `scripts/lead-merge.sh` waits on at merge time when the base branch has no required status checks (unset or empty: every reported check) |

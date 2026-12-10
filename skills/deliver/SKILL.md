@@ -17,7 +17,11 @@ You are the **Lead**. You deliver a change end-to-end through the **Theo -> Sam 
 The Workflow that runs the delivery is the one of the plugin version INSTALLED for this project's scope, not the one just merged: a Lead who merges engine fixes keeps running the old engine until the plugin is updated and the session restarted (#233).
 
 A run is driven from a session opened in the target repository (agents get the launching session's .claude/CLAUDE.md/AGENTS.md as loaded at its start, anthropics/claude-code#88886), and a session is restarted after its own .claude/CLAUDE.md/AGENTS.md changes.
-- Fetch first (the script never does): `git fetch origin main`, the first choice when it works. Under the tooling sandbox an SSH remote (`git@github.com:...`) refuses it; then fetch over HTTPS through the GitHub CLI credential helper, with `<owner>/<repo>` from `config.repo` and `<base>` the branch (`main` here, `<baseBranch>` in §3); it works for both URL kinds and creates `refs/remotes/origin/<base>`:
+- Fetch first (the script never does): `git fetch origin main`, the first choice when it works. Under the tooling sandbox an SSH remote (`git@github.com:...`) refuses it; then fetch over HTTPS, with `<owner>/<repo>` from `config.repo` and `<base>` the branch (`main` here, `<baseBranch>` in §3); it works for both URL kinds and creates `refs/remotes/origin/<base>`. First the plain form, which the guard of a worktree-isolated session accepts (no `-c`); it works for a public repository or when your git credentials already serve HTTPS (`gh auth setup-git`):
+  ```bash
+  git fetch https://github.com/<owner>/<repo>.git +refs/heads/<base>:refs/remotes/origin/<base>
+  ```
+  When the plain form is refused for a missing credential, fetch through the GitHub CLI credential helper; the guard of a worktree-isolated session refuses `-c credential.helper`, so run this form from the session of the main checkout:
   ```bash
   git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch https://github.com/<owner>/<repo>.git +refs/heads/<base>:refs/remotes/origin/<base>
   ```
