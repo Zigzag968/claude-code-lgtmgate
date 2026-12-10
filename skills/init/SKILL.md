@@ -19,7 +19,7 @@ Work from the project root (`${CLAUDE_PROJECT_DIR}`). The plugin lives under `${
 - `claude --version` — confirm Claude Code is 2.1.294 or later, the version this repository's tests and devcontainer pin (every run is a `Workflow`, which needs a paid plan with dynamic workflows on). Older -> stop, say it is older than the minimum 2.1.294, ask to update Claude Code.
 - `git rev-parse --show-toplevel` — confirm we're in a git repo. If not, stop and ask.
 - If `.claude/pipeline.config.json` already exists → **AskUserQuestion 3-way**: (a) **complete** — only reinstall the missing machinery artifacts (workflows/rules/scripts), validate the existing config against the template schema, **without overwriting it** (recommended default if the existing config is valid); (b) **re-init** — regenerate everything, overwrites the config; (c) **abort**. (friction F1)
-  - Note (legacy#73): `complete` NEVER refreshes a file that's already present (e.g. `.claude/scripts/blocked-by-check.sh`) even if its template has been hardened since the initial provisioning. After every `claude plugin update lgtmgate`, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/template-drift.cjs --root "${CLAUDE_PROJECT_DIR}"`: it lists each copy that differs from the current template with the `diff` command to run. Propagate by hand what you want to keep in sync; a deliberate customisation stays.
+  - Note (legacy#73): `complete` NEVER refreshes a file that's already present (e.g. `.claude/scripts/blocked-by-check.sh`) even if its template has been hardened since the initial provisioning. After every `claude plugin update lgtmgate`, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/template-drift.cjs --root "${CLAUDE_PROJECT_DIR}"`: it lists each copy that differs from the current template with the `diff` command to run. Propagate by hand what you want to keep in sync; a deliberate customisation stays. The three direction docs of section 2ter (`VISION.md`, `ARCHITECTURE.md`, `docs/codemap.md`) are also kept when present.
 
 ## 1. Copy the templates
 Create the target folder if missing (`.claude/scripts`), then copy:
@@ -41,6 +41,10 @@ Provisioning needs no copy: when the Lead passes the plugin root, as `/lgtmgate:
 **Commit + push BEFORE the first run (mandatory — MANDATORY, claude-agent-pipeline#51).** `git worktree add` always clones from a committed ref, not from the working tree of the main checkout that `init` just wrote to: until `.claude/lgtmgate`, `.claude/scripts` and `.claude/pipeline.config.json` are committed + pushed to `baseBranch`, a freshly created worktree does NOT have them and the pipeline fails on the very first task. Before the first `/lgtmgate:deliver`:
 ```bash
 git add .claude/lgtmgate .claude/scripts .claude/pipeline.config.json
+```
+If section 2ter created any of the direction docs, add them too (1 command, only the paths that exist):
+```bash
+git add VISION.md ARCHITECTURE.md docs/codemap.md
 ```
 ```bash
 git commit -m "chore(pipeline): bootstrap lgtmgate machinery"
@@ -103,6 +107,13 @@ The agents read the owner's rules from `.claude/lgtmgate/` (config key `projectS
    - Write the answers (persona, paths and hint in the frontmatter, the owner's rules in the body, for example the iOS persona's rules moved into `sam.ios.md`) with Edit ONLY into a lane file that `--detect` lists in `laneFiles` with `pristine: true`; any other lane file is project-owned: print the proposed diff and write nothing.
    - A lane file with no text once its comments are stripped adds nothing: the SessionStart hook says so until the owner completes it. Commit and push the lane files to the base branch (specifics are read from `origin/<base>`).
 
+## 2ter. Direction docs (optional scaffold)
+The agents read the owner's direction from `VISION.md` and `ARCHITECTURE.md` at the project root, plus an optional `docs/codemap.md`. For each of `VISION.md`, `ARCHITECTURE.md` and `docs/codemap.md` at the project root, if the file is absent: AskUserQuestion (recommendation: yes), then `cp` `${CLAUDE_PLUGIN_ROOT}/templates/<name>.template.md` to it, with `<name>` in `vision`, `architecture`, `codemap` (1 `cp` per file; `mkdir docs` first when needed). The templates are comment-guided slots the owner fills in their own words; init writes no content of its own.
+
+Init never overwrites a present VISION.md, ARCHITECTURE.md or docs/codemap.md, in any mode (complete and re-init alike): a present file is project-owned, print the proposed diff and write nothing.
+
+Then offer (AskUserQuestion, confirmation) to append the import lines to the project's CLAUDE.md: `@VISION.md` and `@ARCHITECTURE.md` in a root `CLAUDE.md`, `@../VISION.md` and `@../ARCHITECTURE.md` in `.claude/CLAUDE.md` (imports resolve relative to the importing file). Say why: the agents read the files through that import, there is no other reader. Append only, skip a line already present, never replace the file's content, and never copy a template under `.claude/lgtmgate/` (section 2bis step 6).
+
 ## 3. GitHub snippets (optional, propose)
 Propose (AskUserQuestion) inserting the snippets to enable pm_review + the acceptance gate:
 - `${CLAUDE_PLUGIN_ROOT}/templates/github/feature-pm-review.snippet` → `pm_review` checkboxes block to add to `.github/ISSUE_TEMPLATE/feature.yml`.
@@ -131,4 +142,4 @@ gh project field-create <number> --owner <owner> --name "Pipeline Status" --data
 Then fetch the `optionId`s (via `gh project field-list ... --format json`) and fill in `ghProject.statusOptions` in the config.
 
 ## 6. Final summary
-Show: files copied, config path, CI checks retained, the `.gitignore` line added (if any), and the next action (`/lgtmgate:deliver <issue> "<brief>"`). If a source template is missing under `${CLAUDE_PLUGIN_ROOT}/templates/`, report it clearly (don't pretend to have copied it).
+Show: files copied, config path, CI checks retained, the `.gitignore` line added (if any), the direction docs created or kept (section 2ter) and whether the CLAUDE.md imports were added, and the next action (`/lgtmgate:deliver <issue> "<brief>"`). If a source template is missing under `${CLAUDE_PLUGIN_ROOT}/templates/`, report it clearly (don't pretend to have copied it).

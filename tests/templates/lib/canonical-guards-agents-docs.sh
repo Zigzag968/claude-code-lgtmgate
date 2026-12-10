@@ -517,3 +517,35 @@ elif [ "${WR_PLANTED:-0}" != "1" ]; then
 else
   pass "worktree-remedy: one remedy in the consumer-reference row, pointers in the engine, MAINTAINING.md and the deliver skill, no stale literal; a planted stale literal is reported"
 fi
+
+# =============================================================================
+# Invariant 40 — init-scaffold-keep
+# =============================================================================
+# #698: /lgtmgate:init scaffolds VISION.md, ARCHITECTURE.md and docs/codemap.md from three templates and never overwrites a
+# present one, in any mode (complete and re-init alike). init is a prose runbook: the guard proves its text and the templates.
+# FAIL naming the problems: a file name missing from the skill, a template missing, or the keep sentence missing.
+# Self-proof: a planted copy of the skill without the keep sentence must be reported exactly once.
+INIT_SKILL="${INIT_SKILL_FILE:-skills/init/SKILL.md}"
+init_scaffold_problems() {
+  local skill="$1" lit t
+  for lit in 'VISION.md' 'ARCHITECTURE.md' 'codemap.md'; do
+    grep -qF -- "$lit" "$skill" 2>/dev/null || echo "skill does not name $lit"
+  done
+  for t in vision architecture codemap; do
+    [ -f "templates/$t.template.md" ] || echo "template missing: templates/$t.template.md"
+  done
+  grep -qF -- 'Init never overwrites a present VISION.md, ARCHITECTURE.md or docs/codemap.md, in any mode (complete and re-init alike)' "$skill" 2>/dev/null \
+    || echo "keep sentence missing in $skill"
+}
+IS_BAD="$(init_scaffold_problems "$INIT_SKILL")"
+IS_PLANT="$(mktemp "${TMPDIR:-/tmp}/init-scaffold-plant.XXXXXX")"
+grep -vF 'Init never overwrites a present' "$INIT_SKILL" > "$IS_PLANT" 2>/dev/null || true
+IS_PLANTED=$(init_scaffold_problems "$IS_PLANT" | grep -c 'keep sentence missing' || true)
+rm -f "$IS_PLANT"
+if [ -n "$IS_BAD" ]; then
+  fail "init-scaffold-keep" "$IS_BAD"
+elif [ "${IS_PLANTED:-0}" != "1" ]; then
+  fail "init-scaffold-keep" "a planted skill without the keep sentence was not reported"
+else
+  pass "init-scaffold-keep: init names the three direction docs, ships their templates and keeps a present file in every mode; a planted skill without the keep sentence is reported"
+fi

@@ -1,26 +1,80 @@
 #!/usr/bin/env bash
-# PreToolUse(Bash) — refuse `gh pr merge` while the PR's acceptance section still has unchecked `- [ ]`.
-# Enforces .claude/rules/pr-acceptance.md. Known limit (like pre-push): only catches `gh` merges
-# in a hooked session; a merge via the GitHub UI is not intercepted.
+# PreToolUse(Bash) — the merge gate of a session with the plugin loaded (#74, #157, #755). Enforces .claude/rules/pr-acceptance.md.
+# Known limits (written in the rule, section Merge preconditions): a repository without the plugin, a merge from the web and a command
+# typed by a person keep working; the hook only sees a session that has the plugin loaded.
 #
-# Also matches `scripts/lead-merge.sh <pr>` (#74): the merge script re-checks itself, but the hook
-# refuses earlier so a bump commit is never pushed for a PR that cannot merge.
+# When node is there, the command is read as shell words by scripts/lib/merge-command.cjs, the only reader (no regex or prefilter over
+# the raw text): every merge it holds is judged (chained, in a subshell or a substitution, `-R` anywhere, the number after a flag). A
+# pull request number, repository or method that is not a literal word (quoted, `$var`, glob) and a GraphQL merge are refused
+# (`BLOCKED by merge-read gate`); a hook input that is not JSON or a command that cannot be lexed refuses too. Wrappers are not parsed
+# (`bash -c`, `eval`, `env`, `xargs`, a script that calls `gh`): a merge hidden in one is outside the guarantee. A direct merge after
+# `cd`, `pushd` or `git -C` with no `-R` is refused (the hook's own repository is not the merge's). The script path after a `cd` is
+# judged in the directory it moved to (a leading `cd <literal absolute path> &&`, the Lead's gesture); a directory that cannot be
+# determined refuses unless the call names `-R`.
+# Without node (or merge-command.cjs) nothing can be parsed: the command string is cut out of the input and only a command matching
+# `*lead-merge*`, `*gh*merge*` or `*/merge*` refuses; anything else, and an input in which no command is found, passes. A missing jq
+# refuses a merge only.
 #
-# Review freshness (#157): a bare `gh pr merge` also needs the latest sha-bearing review marker
-# (`<!-- pipeline-review-round pr=<N> sha=<40hex> -->`) to name the PR head; `lead-merge.sh` runs the same check itself
-# (scripts/lib/review-check.sh). Fail-open when the head or the comments cannot be read.
+# Acts on three commands: `gh pr merge [N]`, `gh api ... repos/<o>/<r>/pulls/<N>/merge` with the PUT method (a GET on that path is a read
+# and passes), and an executed `scripts/lead-merge.sh <N>`. Everything is read over REST (`gh api`), never `gh pr view` and never
+# GraphQL, and every read that decides is fail-closed: a body, a comments list, a pull request or a link that cannot be read refuses
+# (`BLOCKED by merge-read gate`), never waves the merge through. The `--tick-from-review` / `--tick-ids` flags of lead-merge.sh get no
+# exemption any more: a pull request goes through the same checks whatever flags its merge carries.
 #
-# Adapted for this repo: only the block delimited by <!-- acceptance:start --> ... <!-- acceptance:end -->
-# is inspected. The PR template carries other `- [ ]` boxes (remoteconfig section) that must NOT
-# block merge. Fail-open when there is no acceptance section (PRs without an acceptance checklist).
+# A pull request LINKED to an issue (head branch `<branchPrefix>issue-<N>`, or recorded as `expectedBranchName` in the issue's frozen
+# list; scripts/lib/list-check.cjs link) merges only through scripts/lead-merge.sh, which checks the verdict and the frozen list: a
+# direct `gh pr merge` or `gh api` PUT is refused (`BLOCKED by merge-path gate`). On the script path the hook only refuses an acceptance
+# block that is absent or ambiguous, or a human-gate box that is not ticked; open command boxes pass (the script's own checks and the
+# pipeline decide them). An unlinked pull request keeps the checks of before: no open box in the acceptance block, and for a direct merge
+# the latest sha-bearing review marker must name the head (#157, scripts/lib/review-check.sh).
+#
+# `<branchPrefix>` is the one of the repository the merge targets (#861), read over REST from its .claude/pipeline.config.json on the base
+# branch of the pull request, else on the default branch, never from the working directory; a repository with the file on neither links no
+# branch by name.
+#
+# Reads, per merge found: the pull request (body, head branch, head sha) and, for an unlinked direct merge, the PR comments; a forced head
+# branch with a `Closes #M` candidate adds one read of the comments of M; a head holding `issue-<digit>` adds one read of the target config
+# (two when the base branch holds none); a bare `gh pr merge` first resolves its number with one read.
+#
+# Adapted for this repo: only the block delimited by <!-- acceptance:start --> ... <!-- acceptance:end --> is inspected. The PR template
+# carries other `- [ ]` boxes (remoteconfig section) that must NOT block merge. A body with no acceptance section is not gated (PRs
+# without an acceptance checklist), as before.
 set -uo pipefail
 
-command -v jq >/dev/null 2>&1 || { echo "BLOCKED: jq is required to inspect the PR body but is not on PATH — fail-closed (a merge that could not be checked is never silently allowed). Install jq: https://jqlang.github.io/jq/." >&2; exit 2; }
+HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+unreadable() { # <what>
+  echo "BLOCKED by merge-read gate: $1 could not be read — fail-closed (a merge that could not be checked is never allowed); see docs/consumer-reference.md (hook messages)." >&2
+  exit 2
+}
+refused_word() { # <reason from the parser>
+  echo "BLOCKED by merge-read gate: $1 — fail-closed (a merge that could not be judged is never allowed); see docs/consumer-reference.md (hook messages)." >&2
+  exit 2
+}
 
 input="$(cat)"
-cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
+MC="$HOOK_DIR/../scripts/lib/merge-command.cjs"
+[ -f "$MC" ] || MC="${CLAUDE_PLUGIN_ROOT:-}/scripts/lib/merge-command.cjs"
 
-HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The merge commands of the input, read as shell words by scripts/lib/merge-command.cjs (the only reader when node is there: no regex over
+# the raw text, no prefilter). One line per merge: `merge <gh|api|script> <N|-> <repo|-> <selector|-> [<directory>]`, or `refuse <reason>`.
+if command -v node >/dev/null 2>&1 && [ -f "$MC" ]; then
+  found="$(printf '%s' "$input" | node "$MC" 2>/dev/null)" || unreadable "the merge command"
+  [ -n "$found" ] || exit 0
+else
+  # Nothing can parse: cut the command string out of the input and refuse only what may be a merge (never match the raw input: its other
+  # fields may hold these words).
+  re='"command"[[:space:]]*:[[:space:]]*"(([^"\]|\\.)*)"'
+  [[ $input =~ $re ]] || exit 0
+  case "${BASH_REMATCH[1]}" in
+    *lead-merge*|*gh*merge*|*/merge*)
+      command -v node >/dev/null 2>&1 || unreadable "the merge command (node is missing)"
+      unreadable "the merge command (scripts/lib/merge-command.cjs is missing)" ;;
+  esac
+  exit 0
+fi
+
+command -v jq >/dev/null 2>&1 || { echo "BLOCKED: jq is required to inspect the PR body but is not on PATH, so this merge could not be judged — fail-closed (a merge that could not be checked is never silently allowed). Install jq: https://jqlang.github.io/jq/." >&2; exit 2; }
 LIB="$HOOK_DIR/../scripts/lib/acceptance-check.sh"
 [ -f "$LIB" ] || LIB="${CLAUDE_PLUGIN_ROOT:-}/scripts/lib/acceptance-check.sh"
 # shellcheck source=../scripts/lib/acceptance-check.sh
@@ -29,70 +83,160 @@ REVLIB="$HOOK_DIR/../scripts/lib/review-check.sh"
 [ -f "$REVLIB" ] || REVLIB="${CLAUDE_PLUGIN_ROOT:-}/scripts/lib/review-check.sh"
 # shellcheck source=../scripts/lib/review-check.sh
 . "$REVLIB" 2>/dev/null || { echo "BLOCKED: cannot source scripts/lib/review-check.sh — fail-closed." >&2; exit 2; }
+LISTLIB="$HOOK_DIR/../scripts/lib/list-gates.sh"
+[ -f "$LISTLIB" ] || LISTLIB="${CLAUDE_PLUGIN_ROOT:-}/scripts/lib/list-gates.sh"
+# shellcheck source=../scripts/lib/list-gates.sh
+. "$LISTLIB" 2>/dev/null || { echo "BLOCKED: cannot source scripts/lib/list-gates.sh — fail-closed." >&2; exit 2; }
+LC="$HOOK_DIR/../scripts/lib/list-check.cjs"
+[ -f "$LC" ] || LC="${CLAUDE_PLUGIN_ROOT:-}/scripts/lib/list-check.cjs"
+[ -f "$LC" ] || unreadable "the link of the pull request to its issue (scripts/lib/list-check.cjs is missing)"
 
-# Act on `gh pr merge` and on `lead-merge.sh <pr>`.
-prnum=""; repoflag=""; kind=""
-if printf '%s' "$cmd" | grep -qE 'gh[[:space:]]+pr[[:space:]]+merge'; then
-  kind="gh"
-  # Explicit PR number (gh pr merge 39) if present, else the current branch's PR.
-  prnum="$(printf '%s' "$cmd" | grep -oE 'gh[[:space:]]+pr[[:space:]]+merge[[:space:]]+[0-9]+' | grep -oE '[0-9]+$' || true)"
-# Only an executed call counts (command position, optionally after bash/sh): `grep ... lead-merge.sh`
-# or `cat scripts/lead-merge.sh` merely name the file.
-elif printf '%s' "$cmd" | grep -qE '(^|[;&|(])[[:space:]]*((bash|sh)[[:space:]]+)?([^[:space:];&|]*/)?lead-merge\.sh([[:space:]]|$)'; then
-  # --tick-from-review (#9) and --tick-ids (#196) exist to tick the boxes Morgan proved: the script ticks, re-checks the
-  # body and refuses the merge if any box is still open, so the pre-check here would only block it.
-  if printf '%s' "$cmd" | grep -qE 'lead-merge\.sh[^;&|]*--tick-(from-review|ids)'; then exit 0; fi
-  kind="script"
-  prnum="$(printf '%s' "$cmd" | grep -oE 'lead-merge\.sh[[:space:]]+[0-9]+' | grep -oE '[0-9]+$' || true)"
-else
-  exit 0
-fi
-# Propagate -R/--repo from the merge command so the body is read from the SAME repo as the
-# merge target (cross-repo false-block fix, #13): `gh pr merge 61 -R owner/repo` must inspect
-# owner/repo's PR #61 — not a same-numbered PR resolved from the hook's cwd repo.
-repoflag="$(printf '%s' "$cmd" | grep -oE '(-R|--repo)[[:space:]]+[^[:space:]]+' | head -1 || true)"
-if [ -n "${prnum:-}" ]; then
-  body="$(gh pr view "$prnum" $repoflag --json body -q .body 2>/dev/null || true)"
-else
-  body="$(gh pr view $repoflag --json body -q .body 2>/dev/null || true)"
-fi
-
-# Fail-open if the body can't be read (don't wedge merges on a network/auth hiccup).
-[ -n "${body:-}" ] || exit 0
-
-# No acceptance section in the body -> nothing to gate (fail-open).
-printf '%s' "$body" | acceptance_has_markers || exit 0
-
-# Refuse merge only if an unchecked box remains INSIDE the acceptance block.
-if ! printf '%s' "$body" | acceptance_check_body 2>/dev/null; then
-  echo "BLOCKED by pr-acceptance gate: the PR acceptance checklist still has unchecked items (- [ ])." >&2
-  echo "Morgan must verify + tick every box (with proof) before merge — see .claude/rules/pr-acceptance.md." >&2
-  exit 2
-fi
-
-# Review freshness (#157), bare `gh pr merge` only: `lead-merge.sh` runs the same check itself (and tolerates its own
-# bump/merge commits on a re-run), so the script path is left to it. The latest sha-bearing review marker must name the PR
-# head. Same fail-open policy as the body read: a head or comments read that fails never wedges a merge.
-if [ "$kind" = gh ]; then
-  if [ -n "${prnum:-}" ]; then
-    head="$(gh pr view "$prnum" $repoflag --json headRefOid -q .headRefOid 2>/dev/null || true)"
-  else
-    head="$(gh pr view $repoflag --json headRefOid -q .headRefOid 2>/dev/null || true)"
-    prnum="$(gh pr view $repoflag --json number -q .number 2>/dev/null || true)"
+SESSION_DIRECTORY="$PWD"
+LT_ROOT=""
+# The branch prefix of the repository the merge targets (#861), never of the working directory: its .claude/pipeline.config.json over
+# REST, on the base branch of the pull request, else on the default branch. Prints the prefix (`features/` when the file sets none),
+# nothing when neither ref holds the file (a repository that does not use the pipeline); 1 when it cannot be read.
+target_prefix() { # <repo> <base ref, URI-encoded> <stderr file>
+  local query text
+  for query in "?ref=$2" ""; do
+    if text="$(gh api "repos/$1/contents/.claude/pipeline.config.json$query" -H 'Accept: application/vnd.github.raw' 2>"$3")"; then
+      text="$(printf '%s' "$text" | jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0].branchPrefix | if type == "string" and . != "" then . else "features/" end else empty end' 2>/dev/null)" || return 1
+      [ -n "$text" ] || return 1
+      printf '%s' "$text"
+      return 0
+    fi
+    grep -qF '(HTTP 404)' "$3" || return 1
+  done
+  return 0
+}
+# Judge one merge: kind gh | api | script, the PR number or '-', the repository or '-', the head selector of a bare `gh pr merge` or '-'.
+# The directory is the one of the `cd` before the script call: the merge is judged from there. Returns 0 when the merge may go on; exits 2
+# (ending the hook) when it may not.
+check_merge() { # <kind> <prnum|-> <repo|-> <selector|-> [<directory>]
+  local kind="$1" prnum="$2" repo="$3" selector="$4" directory="${5:-}" where=""
+  [ "$prnum" != - ] || prnum=""
+  [ "$selector" != - ] || selector=""
+  cd -- "$SESSION_DIRECTORY" || unreadable "the directory of the session"
+  if [ -n "$directory" ]; then
+    cd -- "$directory" 2>/dev/null || refused_word "the directory $directory named by the cd before scripts/lead-merge.sh cannot be determined (not a directory)"
+    where=" (repository of $directory, the directory of the cd before scripts/lead-merge.sh)"
   fi
-  repo="${repoflag##* }"; [ -n "$repo" ] || repo='{owner}/{repo}'
-  comments=""
-  [ -z "${prnum:-}" ] || comments="$(gh api "repos/$repo/issues/$prnum/comments" --paginate 2>/dev/null || true)"
-  if [ -n "${head:-}" ] && [ -n "$comments" ]; then
-    state="$(printf '%s' "$comments" | review_fresh_state "$prnum" "$head" 2>/dev/null || true)"
+  # The reads target the SAME repo as the merge (cross-repo false-block fix, #13); the script reads `repo` of its directory's config first.
+  if [ "$kind" = script ] && [ "$repo" = - ]; then repo="$(jq -r '.repo // empty' .claude/pipeline.config.json 2>/dev/null || true)"; fi
+  [ "$repo" != - ] && [ -n "$repo" ] || repo='{owner}/{repo}'
+
+  # A merge with no number: the open pull request of the head branch (one read).
+  local branch owner pull body head_ref head base_ref prefix linked cands m candidate_rc
+  if [ -z "$prnum" ]; then
+    branch="$selector"; [ -n "$branch" ] || branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
+    [ -n "$branch" ] || unreadable "the pull request of the current branch (no branch)"
+    owner="${repo%%/*}"
+    case "$repo" in *'{'*) owner="$(git remote get-url origin 2>/dev/null | sed -E 's#^(git@[^:]+:|https?://[^/]+/|ssh://[^/]+/)##; s#/.*##' || true)" ;; esac
+    prnum="$(gh api "repos/$repo/pulls?state=open&head=$owner:$branch" --jq '.[0].number' 2>/dev/null || true)"
+    case "$prnum" in ''|*[!0-9]*) unreadable "the pull request of branch '$branch'" ;; esac
+  fi
+
+  # The pull request (REST): body, head branch, head sha. An empty body is an unreadable one.
+  pull="$(gh api "repos/$repo/pulls/$prnum" 2>/dev/null)" || unreadable "pull request #$prnum$where"
+  body="$(printf '%s' "$pull" | jq -r '.body // empty' 2>/dev/null)" || body=""
+  head_ref="$(printf '%s' "$pull" | jq -r '.head.ref // empty' 2>/dev/null)" || head_ref=""
+  head="$(printf '%s' "$pull" | jq -r '.head.sha // empty' 2>/dev/null)" || head=""
+  [ -n "$body" ] || unreadable "the body of pull request #$prnum"
+  [ -n "$head_ref" ] || unreadable "the head branch of pull request #$prnum"
+
+  # The link to an issue (P-20): the canonical branch needs no read; a forced one reads the comments of each candidate of the body header
+  # (`Closes`, `Refs`, `see`), skipping a number that does not exist as the merge script does (lm_candidate_comments).
+  if [ -z "$LT_ROOT" ]; then
+    LT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/bmu-link.XXXXXX")" || unreadable "a temporary directory for the link check"
+    trap 'rm -rf "$LT_ROOT"' EXIT
+  fi
+  prefix=""
+  case "$head_ref" in
+    *issue-[1-9]*) # only such a head can be `<prefix>issue-<N>`, whatever the prefix
+      base_ref="$(printf '%s' "$pull" | jq -r '.base.ref // empty | @uri' 2>/dev/null)" || base_ref=""
+      [ -n "$base_ref" ] || unreadable "the base branch of pull request #$prnum"
+      prefix="$(target_prefix "$repo" "$base_ref" "$LT_ROOT/config.err")" || unreadable "the branch prefix of the repository of pull request #$prnum$where" ;;
+  esac
+  linked="$(node "$LC" link "$head_ref" "$prefix" 2>/dev/null)" || unreadable "the link of pull request #$prnum to its issue"
+  if [ "$linked" = unlinked ]; then
+    cands="$(printf '%s\n' "$body" | node "$LC" refs 2>/dev/null)" || unreadable "the closing references of pull request #$prnum"
+    set -- "$head_ref" "$prefix"
+    for m in $cands; do
+      candidate_rc=0; lm_candidate_comments "$repo" "$m" "$LT_ROOT/$m.json" 2>/dev/null || candidate_rc=$?
+      case "$candidate_rc" in
+        0) set -- "$@" "$m:$LT_ROOT/$m.json" ;;
+        1) ;;
+        *) unreadable "the comments of candidate issue #$m" ;;
+      esac
+    done
+    [ "$#" -eq 2 ] || linked="$(node "$LC" link "$@" 2>/dev/null)" || unreadable "the link of pull request #$prnum to its issue"
+  fi
+  gate_merge "$kind" "$prnum" "$repo" "$head" "$linked" "$body"
+}
+
+# The gates of one merge, once its pull request and link are known: the merge path of a linked pull request, then the acceptance block
+# and the review freshness of an unlinked one. Returns 0 to let the merge go on; exits 2 otherwise.
+gate_merge() { # <kind> <prnum> <repo> <head sha> <linked|unlinked> <body>
+  local kind="$1" prnum="$2" repo="$3" head="$4" linked="$5" body="$6" issue block gates comments state
+  if [ "$linked" != unlinked ]; then
+    issue="${linked#linked }"
+    if [ "$kind" != script ]; then
+      echo "BLOCKED by merge-path gate: pull request #$prnum is linked to issue #$issue and must merge through scripts/lead-merge.sh $prnum (a direct gh merge skips the verdict and frozen-list checks); see docs/consumer-reference.md (hook messages)." >&2
+      exit 2
+    fi
+    block="$(printf '%s\n' "$body" | acceptance_extract_block 2>/dev/null)" || {
+      echo "BLOCKED by pr-acceptance gate: the acceptance block of linked pull request #$prnum is absent or ambiguous; see docs/consumer-reference.md (hook messages)." >&2
+      exit 2
+    }
+    if ! gates="$(printf '%s\n' "$block" | node "$LC" gates 2>/dev/null)"; then
+      if [ -n "$gates" ]; then
+        echo "BLOCKED by pr-acceptance gate: human gate ac:$(printf '%s' "$gates" | tr '\n' ' ' | sed 's/ $//; s/ /, ac:/g') of linked pull request #$prnum is not ticked; a person ticks it in the PR description, section Acceptance checklist; see docs/consumer-reference.md (hook messages)." >&2
+      else
+        unreadable "the human gates of pull request #$prnum"
+      fi
+      exit 2
+    fi
+    return 0
+  fi
+
+  # Unlinked: no acceptance section in the body -> nothing to gate, as before.
+  printf '%s' "$body" | acceptance_has_markers || return 0
+
+  # Refuse merge only if an unchecked box remains INSIDE the acceptance block.
+  if ! printf '%s' "$body" | acceptance_check_body 2>/dev/null; then
+    echo "BLOCKED by pr-acceptance gate: the PR acceptance checklist still has unchecked items (- [ ])." >&2
+    echo "Morgan must verify + tick every box (with proof) before merge — see .claude/rules/pr-acceptance.md; see docs/consumer-reference.md (hook messages)." >&2
+    exit 2
+  fi
+
+  # Review freshness (#157), a direct merge only: `lead-merge.sh` runs the same check itself (and tolerates its own bump/merge commits on a
+  # re-run). The latest sha-bearing review marker must name the PR head. The head and the comments must be readable (fail-closed).
+  if [ "$kind" != script ]; then
+    [ -n "$head" ] || unreadable "the head sha of pull request #$prnum"
+    comments="$(gh api "repos/$repo/issues/$prnum/comments" --paginate 2>/dev/null)" || unreadable "the review comments of pull request #$prnum"
+    [ -n "$comments" ] || unreadable "the review comments of pull request #$prnum"
+    state="$(printf '%s' "$comments" | review_fresh_state "$prnum" "$head" 2>/dev/null)" || unreadable "the review comments of pull request #$prnum (not parseable)"
     case "$state" in
       none)
-        echo "BLOCKED by review-stale gate: PR #$prnum has no review marker carrying a head sha ('<!-- pipeline-review-round pr=$prnum sha=<40hex> -->'). Relaunch the review (Workflow with entryStage:\"review\" and prNumber:$prnum), then merge again." >&2
+        echo "BLOCKED by review-stale gate: PR #$prnum has no review marker carrying a head sha ('<!-- pipeline-review-round pr=$prnum sha=<40hex> -->'). Relaunch the review (Workflow with entryStage:\"review\" and prNumber:$prnum), then merge again; see docs/consumer-reference.md (hook messages)." >&2
         exit 2 ;;
       stale*)
-        echo "BLOCKED by review-stale gate: PR #$prnum was last reviewed on ${state#stale } but its head is $head. Relaunch the review (Workflow with entryStage:\"review\" and prNumber:$prnum), then merge again." >&2
+        echo "BLOCKED by review-stale gate: PR #$prnum was last reviewed on ${state#stale } but its head is $head. Relaunch the review (Workflow with entryStage:\"review\" and prNumber:$prnum), then merge again; see docs/consumer-reference.md (hook messages)." >&2
         exit 2 ;;
     esac
   fi
-fi
+  return 0
+}
+
+# Every merge the command holds must pass; a refusal ends the hook (exit 2) at the first merge that fails.
+while IFS= read -r line; do
+  case "$line" in
+    "refuse "*) refused_word "${line#refuse }" ;;
+    "merge "*)
+      read -r _ kind prnum repo selector directory <<< "$line" # the last field, a directory, may hold spaces
+      check_merge "$kind" "$prnum" "$repo" "$selector" "$directory" </dev/null ;;
+  esac
+done <<EOF
+$found
+EOF
 exit 0

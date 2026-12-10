@@ -71,8 +71,8 @@
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=efeb88ffde44a1f4d412dc17f1a62559de099ceb2ed1c8d8075b5d69a71b2d6d cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
     },
     "probe-10-lines-session-root-r0": {
-      "line": "PROBE name=lines exit=0 sha=21249ccf86cf6dcb63777459ec1e7389f3b312cc5a786c5750469f76b8704ccf cmd=1aca4c217eb4ceb0ed115a6e18db676022789d56dec6f828669b8a29a9d69534 json={\"lines\":[\"SESSION-ROOT:same\"]}",
-      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=21249ccf86cf6dcb63777459ec1e7389f3b312cc5a786c5750469f76b8704ccf cmd=1aca4c217eb4ceb0ed115a6e18db676022789d56dec6f828669b8a29a9d69534 json={\"lines\":[\"SESSION-ROOT:same\"]}"
+      "line": "PROBE name=lines exit=0 sha=21249ccf86cf6dcb63777459ec1e7389f3b312cc5a786c5750469f76b8704ccf cmd=41398e80f1cd789dc5352e6316207f5749edf8571275ceb14d24d39a2fd5c369 json={\"lines\":[\"SESSION-ROOT:same\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=21249ccf86cf6dcb63777459ec1e7389f3b312cc5a786c5750469f76b8704ccf cmd=41398e80f1cd789dc5352e6316207f5749edf8571275ceb14d24d39a2fd5c369 json={\"lines\":[\"SESSION-ROOT:same\"]}"
     },
     "probe-10-provision-provision-r0": {
       "line": "PROBE name=provision exit=0 sha=4d92447c1231bc682cf29d4d5f85736a8470e7370052ea69f089d2969ad9da16 cmd=b682d374969f61b09bdf7f8b1763aeecbd0b0ef69e20c82a7ba0a3feda832f34 json={\"version\":2,\"linked\":[\"node_modules\",\".venv\"],\"missing\":[],\"skipped\":false}",
@@ -357,24 +357,24 @@
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2c46f4d46f397cfd887a5ec572915d87a8f6dd6cd45a11210fb6d17040b85238 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-10-pr-write-run-state-dev-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=b268603b60f71d5d0012b61d65ca3a93b2f0d2bcc4ffa97588ec80a4a53b14ce json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=b268603b60f71d5d0012b61d65ca3a93b2f0d2bcc4ffa97588ec80a4a53b14ce json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=dc6d7ab0a0b23c198068dc44a4ccc29d4abe4ad571cb2fcbd1a1c549e4299a0b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=dc6d7ab0a0b23c198068dc44a4ccc29d4abe4ad571cb2fcbd1a1c549e4299a0b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-10-pr-write-run-state-review-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=783295d23a7b5f489fedfbff3870e50220f729a34fb50e64b5c0248cd258b6ca json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=783295d23a7b5f489fedfbff3870e50220f729a34fb50e64b5c0248cd258b6ca json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=edede2a1a3d3e23401c9b026ac4c2605cf1d3af5d13f91c96960f3670d4ba2f1 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=edede2a1a3d3e23401c9b026ac4c2605cf1d3af5d13f91c96960f3670d4ba2f1 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-10-pr-write-run-state-escalate-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ab398bc5aef665476465b6b1da8263226f55735516434d8f3bdb5ecdf71fc182 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ab398bc5aef665476465b6b1da8263226f55735516434d8f3bdb5ecdf71fc182 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=24c90652297f9ccaaf3e9249be2e469a084858d401cc34c0621d11626f581968 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=24c90652297f9ccaaf3e9249be2e469a084858d401cc34c0621d11626f581968 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-10-lines-frozen-list-r0": {
-      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=9df16b5cecd794fed64fa9800aa998930f7da7bf2fd1320fa71137ade4963fcb json={\"lines\":[]}",
-      "verify": "VERIFY ok linesha=30f59d9ffee725417f3ef9caf7d14d594231e0a42fca9acc42986af5af7b1c7b"
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=c4958d902b338633bcfee6ba9b988989bbb1fd95779d5090d6de95eefe406c36 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=976de2a651843e5cccb5477e492725233985a562c056630c846f908a00f08d45"
     },
     "probe-10-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=2ceb7292a955d1ce9a4efa32a2874eb9f54f4afaa3141ce5d04c41120587e994 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=0ac9d735907af8e41da530baef1c20b87ac3c9871caa8f7b4f5014e787508259"
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=766bc710a18d2748a3d618cc335548ec88f3f8a60d635f756005f6bbe7d8a9ec json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=1776c45b01fa8266fd6906d1a64aeaec76f15ebb245d8c1fa80ebbdaddb885fa"
     }
   },
   "expect": {
