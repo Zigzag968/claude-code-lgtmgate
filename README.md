@@ -95,7 +95,7 @@ Your Claude Code session becomes the **Lead**. It launches a workflow, a script 
 | Replay | a script | runs the criteria's commands on your machine; green ticks the command boxes and takes the pull request out of draft, unless a human gate is open |
 | Merge | the Lead, on your order | the merge script reuses the green replay when nothing changed, otherwise replays, then waits for CI and merges |
 
-When Morgan requests changes, Nick fixes and Morgan reviews again, up to three rounds, then the run comes to you. Outside a sandbox, a red replay is fixed like a review round; a proof that is itself wrong goes back to the plan once, then comes to you. A run that changes a pull request puts it back in draft first. Nick and Morgan are separate agents with separate contexts: the author and the reviewer of the code differ, though both default to the same model.
+When Morgan requests changes, Nick fixes and Morgan reviews again, up to three rounds, then the run comes to you. Outside a sandbox, a red replay is fixed like a review round; a proof that is itself wrong goes back to the plan once, then comes to you. A run that changes a pull request puts it back in draft first. The replay and this return to draft apply when the issue holds a published list of criteria. Nick and Morgan are separate agents with separate contexts: the author and the reviewer of the code differ, though both default to the same model.
 
 ### Where you decide
 
@@ -107,7 +107,7 @@ When Morgan requests changes, Nick fixes and Morgan reviews again, up to three r
 
 In every mode the run comes to you for:
 
-- an escalation: the issue is refuted, the plan is rejected, the review rounds run out, an agent dies;
+- an escalation: the issue is refuted, the plan is rejected, the review rounds run out, an agent still dies after the Lead has resumed it a few times;
 - a design decision the plan raises, including the one-way doors (changes hard to undo) you declare in the config;
 - a criterion tagged `[human-gate]`: a decision, an action or a judgement that is yours to settle. You tick it in the pull request description, and the next review verdict takes it into account.
 
@@ -126,7 +126,7 @@ The agents run your build, test and format commands, and read your project rules
 What the replay covers:
 
 - It proves the criteria that have a command. Whether those criteria describe the right work, and whether the code is correct beyond them, remains a judgement.
-- The replay runs the pull request's code on your machine, with your access: during the run, and again at merge unless a green record is reused. The merge replay runs outside the Claude Code sandbox. The replay of the run stays in the sandbox when the session has one, with the proxy credentials it injects; if it goes red there, the run stops (`replay-sandbox-red`) and the Lead replays it outside ([entry](docs/consumer-reference.md#run-reasons)). Read the diff and the list of commands, not only the results ([SECURITY.md](SECURITY.md), [docs/proof-replay.md](docs/proof-replay.md)).
+- The replay runs the pull request's code on your machine, with your access: during the run, and again at merge unless a green record is reused. The merge replay runs outside the Claude Code sandbox. The replay of the run stays in the sandbox when the session has one, with the proxy credentials it injects; if it goes red there, the run stops (`replay-sandbox-red`) and the Lead replays it outside ([entry](docs/consumer-reference.md#run-reasons)). A `sandbox.excludedCommands` entry for `lgtmgate-ready-replay` takes the replay of the run out of the sandbox. Read the diff and the list of commands, not only the results ([SECURITY.md](SECURITY.md), [docs/proof-replay.md](docs/proof-replay.md)).
 - The list of criteria is an issue comment written from an agent's plan, and is not authenticated.
 - At merge, the base branch is read again just before merging, and a race remains between that read and the merge. A branch ruleset that requires an up-to-date branch narrows it.
 

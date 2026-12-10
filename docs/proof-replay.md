@@ -101,7 +101,7 @@ The record says `sandbox=yes`, which the merge refuses to reuse for a list with 
 - Exit 3: the environment (`replay-sandbox`, `replay-config`, `replay-disk`, `replay-network`, `replay-clone`, `replay-prepare`, `replay-write`, and for a sliced ready replay `replay-slice`, `replay-lock`). No retry.
 - Exit 4 (sliced ready replay only): `replay-resume`, not a refusal.
 
-On any refusal nothing is merged, and nothing is ticked unless the undraft fails, which comes after the ticks.
+On any refusal nothing is merged, and nothing is ticked unless the commit status or the undraft fails: both come after the ticks.
 
 ## Environment of the commands
 
