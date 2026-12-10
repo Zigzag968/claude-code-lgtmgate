@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.80', cutFrom: 'ad3aa2a' }
+const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.81', cutFrom: 'e04b007' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1477,6 +1477,22 @@ function frozenListReasonsOf(reasons) {
     out.push(Number.isInteger(entry.to) ? { id: entry.id, reason, to: entry.to } : { id: entry.id, reason })
   })
   return { reasons: out, problems }
+}
+// #881: Sam writes the items file by hand and may double the backslash of a `\uXXXX` escape, so the file holds six characters
+// where her returned items hold one. These read such a sequence as its character; the caller (templates/frozen-list.cjs) keeps
+// the result only when its digest is the engine's, so a command that really holds such a sequence is never rewritten.
+function unescapedText(value) {
+  const parts = value.split('\\u')
+  let out = parts[0]
+  for (const part of parts.slice(1)) {
+    const hex = part.slice(0, 4)
+    const isHex = hex.length === 4 && [...hex.toLowerCase()].every((c) => '0123456789abcdef'.includes(c))
+    out += isHex ? String.fromCodePoint(Number.parseInt(hex, 16)) + part.slice(4) : `\\u${part}`
+  }
+  return out
+}
+function unescapedItemsData(data) {
+  return JSON.parse(JSON.stringify(data), (key, value) => (typeof value === 'string' ? unescapedText(value) : value))
 }
 // The comparison of the previous published list ({ version, items } or null) with the new items: { kept: [{ from, to }],
 // changed: [{ from, reason?, to? }] (a previous box no new box matches, with the written reason when there is one), added: [to] }.
