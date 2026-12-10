@@ -1,0 +1,24 @@
+{
+  "name": "881-frozen-list-doubled-escapes",
+  "blocks": ["frozenList"],
+  "cases": [
+    { "fn": "unescapedItemsData",
+      "args": [{ "acceptanceItems": [
+        { "text": "the caf\\u00e9 folder is listed", "humanGate": false, "expectedExit": 0, "type": "change", "command": "ls caf\\u00e9" },
+        { "text": "the kelvin folder is listed", "humanGate": false, "expectedExit": 0, "type": "change", "command": "ls \\u00e9\\u00e0\\u212a" }
+      ], "listChangeReasons": [] }],
+      "expect": { "returns": { "acceptanceItems": [
+        { "text": "the café folder is listed", "humanGate": false, "expectedExit": 0, "type": "change", "command": "ls café" },
+        { "text": "the kelvin folder is listed", "humanGate": false, "expectedExit": 0, "type": "change", "command": "ls éàK" }
+      ], "listChangeReasons": [] } } },
+    { "fn": "unescapedItemsData",
+      "args": [{ "acceptanceItems": [{ "text": "the café folder is listed", "command": "ls éàK" }], "listChangeReasons": [] }],
+      "expect": { "returns": { "acceptanceItems": [{ "text": "the café folder is listed", "command": "ls éàK" }], "listChangeReasons": [] } } },
+    { "fn": "unescapedItemsData",
+      "args": [{ "command": "echo \\ud83d\\ude00" }],
+      "expect": { "returns": { "command": "echo 😀" } } },
+    { "fn": "unescapedItemsData",
+      "args": [{ "command": "a \\user path, \\u12" }],
+      "expect": { "returns": { "command": "a \\user path, \\u12" } } }
+  ]
+}
