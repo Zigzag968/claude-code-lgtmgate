@@ -1,7 +1,12 @@
 # Supervising runs in flight
 
-Reference material for orchestrator builders. See the [README](../README.md#supervision-of-runs-in-flight)
-for the one-paragraph summary; this doc has the full mechanism.
+Reference material for orchestrator builders.
+
+## Overview
+
+Each run is an independent Claude Code `Workflow` (the plugin component `lgtmgate:deliver-pipeline`), launched by the Lead rather than executed as a script the session blocks on. A step that dies from an agent crash or an empty response comes back with a `resumable: true` status, and the Lead retries that exact run with `resumeFromRunId` and the same args. Moving the run forward instead, past a semi-mode checkpoint or into a different stage, means launching a fresh Workflow run with args rebuilt from the plan and PR already persisted on the issue, since `resumeFromRunId` alone replays the original call's cached inputs. Several issues can be in flight at the same time, one session per issue (`claude -w issue-<N>` starts it and a `WorktreeCreate` hook creates its worktree).
+
+The pipeline is built to need you as little as possible. A `resumable` run is resumed by the Lead, bounded to at most 3 different attempts (an instruction to the Lead, `skills/deliver/SKILL.md`); a run silent past the threshold is marked blocked and escalated to you. A run blocked on another repo's issue is read by a read-only probe (`templates/blocked-by-check.sh`), which reports `resolved` once that issue's label flips; the orchestrator then unblocks the run. A decision that needs a human, such as any `[human-gate]` item, also comes to you.
 
 Any orchestrator built on this plugin (a one-shot `/lgtmgate:deliver` session, a scheduled
 runner, anything else) is expected to persist per-run state and supervise it — a run left silently
@@ -128,3 +133,10 @@ one) and injects a one-line reminder: `⏳ N PR(s) awaiting human review: #a, #b
 - **Silent on any failure**: no git, no `gh`, no network, rate-limited, not a `github.com` remote,
   anything — the reminder is just omitted, never an error, never a delay beyond the timeouts above.
 - Only runs at all if `origin` resolves to a `github.com` remote (SSH or HTTPS).
+
+## Known harness issues
+
+Open Claude Code issues this repository works around:
+
+- [anthropics/claude-code#96640](https://github.com/anthropics/claude-code/issues/96640): a Workflow launched mid-turn can relay a stale chat message to every agent. The Lead makes `Workflow` the first tool call of a turn (`skills/deliver/SKILL.md`, section 4), and the engine opens every agent prompt with a request pin that tells the agent to ignore an unrelated relayed message. The `Stop` hook watchdog also detects it when the run's state file carries a `runId` ([Contamination check](#contamination-check-opportunistic)).
+- [anthropics/claude-code#95369](https://github.com/anthropics/claude-code/issues/95369): the harness relays chat into subagents and demotes the computed task; the same `Stop` hook detection applies ([Contamination check](#contamination-check-opportunistic)).

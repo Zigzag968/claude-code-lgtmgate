@@ -4,8 +4,9 @@
 
 # mkrc <dir>: a minimal root holding copies of what the rule reads.
 mkrc() {
-  mkdir -p "$1/workflows" "$1/templates" "$1/scripts/runtime"
+  mkdir -p "$1/workflows" "$1/templates" "$1/scripts/runtime" "$1/docs"
   cp "$REPO_ROOT/README.md" "$1/README.md"
+  cp "$REPO_ROOT/docs/configuration.md" "$1/docs/configuration.md"
   cp "$REPO_ROOT/workflows/deliver-pipeline.js" "$1/workflows/deliver-pipeline.js"
   cp "$REPO_ROOT/templates/pipeline.config.template.json" "$1/templates/pipeline.config.template.json"
   cp "$REPO_ROOT/scripts/runtime/agent-context.cjs" "$1/scripts/runtime/agent-context.cjs"
@@ -47,9 +48,10 @@ rc_case stalecount 's#(`tests/hooks/test-deny-destructive-git.sh` \()[0-9]+#\199
 if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF 'states 999 for suite tests/hooks/test-deny-destructive-git.sh'; then ok "readme-contract: stale test count -> FAIL naming the suite"; else ko "readme-contract stale count (rc=$RC) $OUT"; fi
 
 mkrc "$T/rc-engine"
-grep -v '^| `classifierOutage` |' "$REPO_ROOT/README.md" > "$T/rc-engine/README.md"
+grep -v '^| `classifierOutage` |' "$REPO_ROOT/docs/configuration.md" > "$T/rc-engine/docs/configuration.md"
+grep '^| `classifierOutage` |' "$REPO_ROOT/docs/configuration.md" >> "$T/rc-engine/README.md"
 run_rc "$T/rc-engine"
-if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF "no row for config key 'classifierOutage'"; then ok "readme-contract: engine config key missing from the table -> FAIL naming it"; else ko "readme-contract engine key (rc=$RC) $OUT"; fi
+if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF "docs/configuration.md has no row for config key 'classifierOutage'"; then ok "readme-contract: engine config key missing from the doc table (a README row does not count) -> FAIL naming it"; else ko "readme-contract engine key (rc=$RC) $OUT"; fi
 
 mkrc "$T/rc-template"
 node -e '
@@ -59,11 +61,31 @@ fs.writeFileSync(f, JSON.stringify(t))
 ' "$T/rc-template/templates/pipeline.config.template.json"
 run_rc "$T/rc-template"
 if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF "no row for config key 'zzNewTemplateKey'"; then ok "readme-contract: template config key missing from the table -> FAIL naming it"; else ko "readme-contract template key (rc=$RC) $OUT"; fi
+printf '| `zzNewTemplateKey` | x |\n' >> "$T/rc-template/docs/configuration.md"
+run_rc "$T/rc-template"
+if [ "$RC" -eq 0 ]; then ok "readme-contract: the same key with a row in the doc -> PASS"; else ko "readme-contract template key documented (rc=$RC) $OUT"; fi
 
 mkrc "$T/rc-env"
 printf '#!/usr/bin/env bash\necho "${LGTMGATE_ZZ_UNDOCUMENTED:-}"\n' > "$T/rc-env/scripts/x.sh"
 run_rc "$T/rc-env"
 if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF 'does not document environment variable LGTMGATE_ZZ_UNDOCUMENTED'; then ok "readme-contract: env var missing from the section -> FAIL naming it"; else ko "readme-contract env var (rc=$RC) $OUT"; fi
+# the environment section is the last of the doc, so an appended line lands in it
+printf '`LGTMGATE_ZZ_UNDOCUMENTED`\n' >> "$T/rc-env/docs/configuration.md"
+run_rc "$T/rc-env"
+if [ "$RC" -eq 0 ]; then ok "readme-contract: the same env var named in the doc section -> PASS"; else ko "readme-contract env var documented (rc=$RC) $OUT"; fi
+
+mkrc "$T/rc-noenvsection"
+sed 's/^## Local overrides and environment variables$/## Overrides/' "$REPO_ROOT/docs/configuration.md" > "$T/rc-noenvsection/docs/configuration.md"
+run_rc "$T/rc-noenvsection"
+if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF "docs/configuration.md has no section '## Local overrides and environment variables'"; then ok "readme-contract: no environment section in the doc -> FAIL naming it"; else ko "readme-contract no env section (rc=$RC) $OUT"; fi
+
+mkrc "$T/rc-nodoc"
+mv "$T/rc-nodoc/docs/configuration.md" "$T/rc-nodoc/docs/moved.md"
+run_rc "$T/rc-nodoc"
+if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF 'docs/configuration.md is missing'; then ok "readme-contract: no configuration doc -> FAIL naming the file"; else ko "readme-contract no doc (rc=$RC) $OUT"; fi
+
+rc_case nolink 's#\]\(docs/configuration\.md#](docs/elsewhere.md#g'
+if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qF 'README.md has no link to docs/configuration.md'; then ok "readme-contract: README without a link to the configuration doc -> FAIL"; else ko "readme-contract no link (rc=$RC) $OUT"; fi
 
 PARSED="$(node -e '
 const { SUITES, parse } = require(process.argv[1])
