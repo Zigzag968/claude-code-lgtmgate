@@ -2647,7 +2647,7 @@ await testCase('T420a PROBE_REASON_HINTS holds a one-line remedy for every probe
 })
 
 // T478 (#478) — a probe line with exit -1 and the empty-output digest (probe-run's refusal record) ends command-not-run on a
-// read probe; a gated write keeps cmd-mismatch (tickAcceptanceBoxes retries it), a real different command stays cmd-mismatch.
+// read probe or a gated write alike (#848: the engine retries it once); a real different command stays cmd-mismatch.
 const t478Fns = (source) => {
   const pStart = source.indexOf('const PROBE_LINE =')
   const pEnd = source.indexOf('function parseVerifyLine')
@@ -2667,14 +2667,14 @@ await testCase('T478a probeNotRun(): truth table over full PROBE lines (#478)', 
   const want = 'a'.repeat(64)
   const other = 'b'.repeat(64)
   const line = (exit, sha, command) => `PROBE name=lines exit=${exit} sha=${sha} cmd=${command} json={"lines":[]}`
-  const verdict = (l, gated) => f.probeNotRun(f.parseProbeLine(l), want, gated)
+  const verdict = (l) => f.probeNotRun(f.parseProbeLine(l), want)
   const checks = [
-    eq('exit -1 + empty digest + other cmd, read probe', verdict(line(-1, empty, other), false), true),
-    eq('same line on a gated write keeps cmd-mismatch', verdict(line(-1, empty, other), true), false),
-    eq('exit 0 + other cmd (the 151 shape) stays cmd-mismatch', verdict(line(0, 'c'.repeat(64), other), false), false),
-    eq('exit -1 + non-empty digest', verdict(line(-1, 'c'.repeat(64), other), false), false),
-    eq('exit 1 + empty digest', verdict(line(1, empty, other), false), false),
-    eq('exit -1 + empty digest + cmd equal to want', verdict(line(-1, empty, want), false), false),
+    eq('exit -1 + empty digest + other cmd', verdict(line(-1, empty, other)), true),
+    eq('a refused gated write is command-not-run too (#848)', verdict(line(-1, empty, other)), true),
+    eq('exit 0 + other cmd (the 151 shape) stays cmd-mismatch', verdict(line(0, 'c'.repeat(64), other)), false),
+    eq('exit -1 + non-empty digest', verdict(line(-1, 'c'.repeat(64), other)), false),
+    eq('exit 1 + empty digest', verdict(line(1, empty, other)), false),
+    eq('exit -1 + empty digest + cmd equal to want', verdict(line(-1, empty, want)), false),
   ]
   return checks.find(c => c) || { ok: true }
 })
@@ -2687,7 +2687,7 @@ await testCase('T478b probe(): command-not-run checked before cmd-mismatch, read
   const sha = extractBetween(source, '// --- sha256Hex:start ---', '// --- sha256Hex:end ---')
   const f = t478Fns(source)
   if (!sha || !f) return { ok: false, msg: 'sha256Hex or probeNotRun block not found in pipeline source' }
-  const call = source.indexOf("if (probeNotRun(parsed, want, gateCommand)) return { reason: 'command-not-run', stderr: 'expect-cmd-mismatch' }")
+  const call = source.indexOf("if (probeNotRun(parsed, want)) return { reason: 'command-not-run', stderr: 'expect-cmd-mismatch' }")
   const mismatch = source.indexOf("if (parsed.cmd !== want) return { reason: 'cmd-mismatch' }")
   const hints = (() => {
     const from = source.indexOf('const PROBE_RELAUNCH =')
@@ -2696,7 +2696,7 @@ await testCase('T478b probe(): command-not-run checked before cmd-mismatch, read
   })()
   const hint = hints && hints['command-not-run']
   const checks = [
-    eq('the remap call exists and passes gateCommand', call >= 0, true),
+    eq('the remap call exists (read or gated write)', call >= 0, true),
     eq('it runs before the cmd-mismatch check', call >= 0 && call < mismatch, true),
     eq('the constant is sha256 of the empty string', f.EMPTY_OUTPUT_SHA256, new Function(sha + "\nreturn sha256Hex('')")()),
     eq('the command-not-run hint says the engine already ran the probe twice', typeof hint === 'string' && hint.includes('the engine ran the probe once more with a fresh agent'), true),
@@ -2707,8 +2707,8 @@ await testCase('T478b probe(): command-not-run checked before cmd-mismatch, read
 })
 
 // T486 (#486, #678) — a read probe that ends command-not-run, sha-mismatch, line-mismatch, unparseable-verify or
-// unparseable-line runs once more with a fresh agent, through the same call site; no loop, never for a gated write,
-// cmd-mismatch, name-mismatch or agent-death.
+// unparseable-line runs once more with a fresh agent, through the same call site; no loop. A gated write (#848) is retried
+// only for command-not-run, sha-mismatch, line-mismatch and unparseable-verify; never cmd-mismatch, name-mismatch or agent-death.
 await testCase('T486 probe(): a read command-not-run is retried once through the single probe call site (#486)', async () => {
   const source = SUITE_ARGS.fpSource
   if (!source) {
@@ -2737,7 +2737,7 @@ await testCase('T486 probe(): a read command-not-run is retried once through the
   return checks.find(c => c) || { ok: true }
 })
 
-// T678 (#678) — a read probe whose copy check failed runs once more; a gated write never does.
+// T678 (#678, #848) — a read probe whose copy check failed runs once more; a gated write only when nothing ran or only the copy failed.
 const t678Harness = (source, scripted, { isDeath = false } = {}) => {
   const pStart = source.indexOf('const PROBE_LINE =')
   const pEnd = source.indexOf('// guards:parser-end', pStart)
@@ -2748,8 +2748,8 @@ const t678Harness = (source, scripted, { isDeath = false } = {}) => {
   const blocks = names.map((n) => extractBetween(source, `// --- ${n}:start ---`, `// --- ${n}:end ---`))
   if (blocks.some((b) => !b)) return null
   const retry = extractBetween(source, '// --- probeRetryable:start ---', '// --- probeRetryable:end ---') || ''
-  const state = { calls: 0, logs: [] }
-  const callAgentSafe = async () => { const a = scripted[Math.min(state.calls, scripted.length - 1)]; state.calls += 1; return a }
+  const state = { calls: 0, logs: [], prompts: [] }
+  const callAgentSafe = async (_name, prompt) => { state.prompts.push(prompt); const a = scripted[Math.min(state.calls, scripted.length - 1)]; state.calls += 1; return a }
   const body = source.slice(pStart, pEnd) + '\n' + blocks.join('\n') + '\n' + retry + '\n' + source.slice(pFrom, pUpTo) + '\nreturn probe'
   const build = new Function('config', 'pluginRoot', 'worktreePath', 'issue', 'trace', 'log', 'isAgentDeath', 'PROBE_SCHEMA', 'PROBE_PERSONA', 'callAgentSafe',
     body)
@@ -2770,9 +2770,11 @@ await testCase('T678a probeRetryable(): truth table (#678)', async () => {
   const retryable = new Function(blk + '\nreturn probeRetryable')()
   const five = ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify', 'unparseable-line']
   const other = ['cmd-mismatch', 'name-mismatch', 'agent-death', 'no-attestation', 'verify-sha-mismatch']
+  const gatedRetried = ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify']
   const checks = [
     ...five.map((r) => eq(`${r} on a read is retried`, retryable(r, false), true)),
-    ...five.map((r) => eq(`${r} on a gated write is never retried`, retryable(r, true), false)),
+    ...gatedRetried.map((r) => eq(`${r} on a gated write is retried (#848)`, retryable(r, true), true)),
+    ...[...other, 'unparseable-line'].map((r) => eq(`${r} on a gated write is not retried`, retryable(r, true), false)),
     ...other.map((r) => eq(`${r} is not retried`, retryable(r, false), false)),
   ]
   return checks.find(c => c) || { ok: true }
@@ -2803,7 +2805,7 @@ await testCase('T678b probe(): the captured window-start pair of the canary run 
   ]
   return checks.find(c => c) || { ok: true }
 })
-await testCase('T678c probe(): two copy-mismatches end fail-open naming the reason; a gated write is never retried (#678)', async () => {
+await testCase('T678c probe(): two copy-mismatches end fail-open naming the reason; a gated write is retried once too (#678, #848)', async () => {
   const source = SUITE_ARGS.fpSource
   if (!source) {
     log('SKIP — T678c: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
@@ -2833,14 +2835,88 @@ await testCase('T678c probe(): two copy-mismatches end fail-open naming the reas
   const checks = [
     eq('two sha-mismatches: two calls', two.calls, 2),
     eq('two sha-mismatches: onFail once with the reason', two.reasons, ['sha-mismatch']),
-    eq('a gated write is called once', gated.calls, 1),
-    eq('a gated write still fails with the reason', gated.reasons, ['sha-mismatch']),
+    eq('a gated write is called twice (#848)', gated.calls, 2),
+    eq('a gated write still fails with the reason after the second call', gated.reasons, ['sha-mismatch']),
     eq('line-mismatch is retried once', lineMismatch.calls, 2),
     eq('unparseable-verify is retried once', unparseableVerify.calls, 2),
     eq('unparseable-line is retried once', unparseableLine.calls, 2),
     eq('cmd-mismatch is not retried', otherCommand.calls, 1),
     eq('agent-death is not retried', death.calls, 1),
     eq('the prState onFail pushes the reason to the trace', onFailBody.includes('probe-failed:pr-state:') && onFailBody.includes('trace.push'), true),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+
+// T848 (#848) — a gated write that ran nothing, or whose result copy failed, is tried once more; the retry omits --no-reuse.
+const t848Setup = (source) => {
+  const command = 'bash /plugin/xyz.sh' // 19 bytes: its base64 already ends with `==`, padForBase64 adds nothing
+  const h0 = t678Harness(source, [{}])
+  if (!h0) return null
+  const sha = h0.sha256Hex
+  const line = t678Line(sha, command, '{"ok":true}')
+  const exact = { line, verify: 'VERIFY ok linesha=' + sha(line) }
+  const miscopy = { line: line.replace('"ok":true', '"ok":false'), verify: exact.verify }
+  const empty = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+  const refused = { line: `PROBE name=pr-state exit=-1 sha=${empty} cmd=${'e'.repeat(64)} json=null`, verify: '' }
+  const runProbe = async (scripted, options = {}) => {
+    const h = t678Harness(source, scripted)
+    const reasons = []
+    const result = await h.probe('pr-state', command, { label: 'pr-write', noReuse: true, gateCmd: true, onFail: (r) => { reasons.push(r); return null }, ...options })
+    return { calls: h.state.calls, reasons, result, prompts: h.state.prompts }
+  }
+  return { exact, miscopy, refused, run: runProbe }
+}
+await testCase('T848a probe(): a gated write whose VERIFY copy was wrong is run once more and the digest-proved copy is returned (#848)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T848a: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const t = t848Setup(source)
+  if (!t) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
+  const retried = await t.run([t.miscopy, t.exact])
+  const twice = await t.run([t.miscopy, t.miscopy])
+  const checks = [
+    eq('a mis-copied line: two calls, no failure', [retried.calls, retried.reasons], [2, []]),
+    eq('the parsed result of the exact copy is returned', retried.result && retried.result.json, { ok: true }),
+    eq('two mis-copies still fail with line-mismatch, two calls', [twice.calls, twice.reasons], [2, ['line-mismatch']]),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+await testCase('T848b probe(): a refused gated write is attempted once more; a second refusal still fails (#848)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T848b: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const t = t848Setup(source)
+  if (!t) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
+  const retried = await t.run([t.refused, t.exact])
+  const twice = await t.run([t.refused, t.refused])
+  const checks = [
+    eq('refused then exact: two calls, no failure', [retried.calls, retried.reasons], [2, []]),
+    eq('the parsed result is returned', retried.result && retried.result.json, { ok: true }),
+    eq('refused twice: onFail once with command-not-run, two calls', [twice.calls, twice.reasons], [2, ['command-not-run']]),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+await testCase('T848c probe(): the retry of a gated write omits --no-reuse; a read retry keeps its prompt (#848)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T848c: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const t = t848Setup(source)
+  if (!t) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
+  const gated = await t.run([t.miscopy, t.exact])
+  const read = await t.run([t.miscopy, t.exact], { gateCmd: false })
+  const notRun = await t.run([t.refused, t.exact])
+  const checks = [
+    eq('after command-not-run the retry keeps --no-reuse (no record of this call to reuse)', notRun.prompts[1].includes('--no-reuse'), true),
+    eq('the first prompt of a gated write holds --no-reuse', gated.prompts[0].includes('--no-reuse'), true),
+    eq('its retry does not', gated.prompts[1].includes('--no-reuse'), false),
+    eq('the retry keeps the expect-cmd guard', gated.prompts[1].includes('--expect-cmd'), true),
+    eq('a read probe retry keeps its first prompt', read.prompts[1], read.prompts[0]),
   ]
   return checks.find(c => c) || { ok: true }
 })

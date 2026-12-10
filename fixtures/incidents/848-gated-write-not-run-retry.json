@@ -1,0 +1,58 @@
+{
+  "name": "848-gated-write-not-run-retry",
+  "blocks": [
+    "probeRetryable"
+  ],
+  "cases": [
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "command-not-run",
+        true
+      ],
+      "expect": {
+        "returns": true
+      }
+    },
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "cmd-mismatch",
+        true
+      ],
+      "expect": {
+        "returns": false
+      }
+    },
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "name-mismatch",
+        true
+      ],
+      "expect": {
+        "returns": false
+      }
+    },
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "agent-death",
+        true
+      ],
+      "expect": {
+        "returns": false
+      }
+    },
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "no-attestation",
+        true
+      ],
+      "expect": {
+        "returns": false
+      }
+    }
+  ]
+}
