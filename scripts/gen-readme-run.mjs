@@ -1,4 +1,4 @@
-// The README's "one run" diagram: the 20 links of a lgtmgate run, in three paths (advance, correct, escalate).
+// The README's "one run" diagram: the 24 links of a lgtmgate run, in three paths (advance, correct, escalate).
 // Usage: node scripts/gen-readme-run.mjs .github/assets/run-workflow.svg
 //        node scripts/gen-readme-run.mjs .github/assets/run-workflow-dark.svg '{"theme":"dark"}'   (GitHub's dark theme)
 //        node scripts/gen-readme-run.mjs .github/assets/run-workflow-still.svg '{"still":true}'   (no animation)
@@ -33,21 +33,24 @@ const BRICKS = {
   sam: { name: 'Sam', kind: 'agent', verb: 'plan' },
   nick: { name: 'Nick', kind: 'agent', verb: 'code' },
   morgan: { name: 'Morgan', kind: 'agent', verb: 'review' },
-  script: { name: 'Merge script', kind: 'script', verb: 'replay proofs · merge' },
+  replay: { name: 'Replay script', kind: 'script', verb: 'replay proofs · tick' },
+  script: { name: 'Merge script', kind: 'script', verb: 'reuse or replay · merge' },
 };
-const WIDTH = 920, HEIGHT = 590;
+const WIDTH = 920, HEIGHT = 718;
 const FULL = [16, WIDTH - 32];
 const YOU_Y = 76, YOU_H = 40, LEAD_Y = 216, LEAD_H = 44, ROW = 444, AGENT_H = 52, CY = ROW + AGENT_H / 2, BOT = ROW + AGENT_H;
 const AGENTS = ['theo', 'sam', 'nick', 'morgan'];
 const ax = (index) => 16 + 176 * index;
 const AGENT_W = 80, R = 13;
 const gx = (index) => ax(index) + AGENT_W + 22;
-const SX = 724, SW = 180;
+const SX = 724, SW = 156;
+// The replay that follows the review sits on its own row under the agents; RMID is where its side links leave.
+const RX = 640, RW = 140, RY = 600, RMID = RY + AGENT_H / 2;
 const top = (y) => LEAD_Y + LEAD_H + y;
 const A = 304, B = 372;
 const CAUSE_Y = 414;   // baseline of the after-loop cause, the line nearest the "if"
 
-// The 20 links: from, to, category, route (points), label lines, label placement, position of the order number,
+// The 24 links: from, to, category, route (points), label lines, label placement, position of the order number,
 // and for an escalation that follows a loop the cause reached after the turns.
 // Escalations that follow a loop: causes with no loop first, then (nearest the "if") the cause reached after the turns.
 const LINKS = {
@@ -56,23 +59,27 @@ const LINKS = {
   3: ['theo', 'sam', 'advance', [[gx(0) + R, CY], [ax(1), CY]], ['issue', 'confirmed'], { by: [gx(0) + 43, CY + 24, 'middle'] }, [gx(0) + 31, CY]],
   4: ['sam', 'nick', 'advance', [[gx(1) + R, CY], [ax(2), CY]], ['plan', 'conforms'], { by: [gx(1) + 43, CY + 24, 'middle'] }, [gx(1) + 31, CY]],
   5: ['nick', 'morgan', 'advance', [[gx(2) + R, CY], [ax(3), CY]], ['PR open', 'checks', 'green'], { by: [gx(2) + 43, CY + 24, 'middle'] }, [gx(2) + 31, CY]],
-  6: ['morgan', 'lead', 'advance', [[gx(3) + R, CY], [710, CY], [710, top(0)]], ['PR ready'], { on: [710, A] }, [710, A - 22]],
-  7: ['lead', 'you', 'advance', [[560, LEAD_Y], [560, YOU_Y + YOU_H]], ['PR ready', 'to merge'], { on: [560, 164] }, [560, 141]],
-  8: ['lead', 'script', 'advance', [[758, top(0)], [758, ROW]], ['merge on', 'your order'], { on: [758, B] }, [758, B - 22]],
-  9: ['script', 'script', 'advance', [[850, BOT], [850, BOT + 16], [778, BOT + 16], [778, BOT]], ['proof replay · CI green', 'tick · merge'], { by: [814, BOT + 36, 'middle'] }, [814, BOT + 16]],
-  10: ['sam', 'sam', 'correct', [[gx(1), CY + R], [gx(1), BOT + 22], [ax(1) + 44, BOT + 22], [ax(1) + 44, BOT]], ['plan to redo'], { by: [(gx(1) + ax(1) + 44) / 2, BOT + 41, 'middle'] }],
-  11: ['nick', 'nick', 'correct', [[gx(2), CY + R], [gx(2), BOT + 22], [ax(2) + 44, BOT + 22], [ax(2) + 44, BOT]], ['mechanical', 'check failed'], { by: [(gx(2) + ax(2) + 44) / 2, BOT + 41, 'middle'] }],
-  12: ['morgan', 'nick', 'correct', [[gx(3), CY + R], [gx(3), BOT + 74], [ax(2) + 16, BOT + 74], [ax(2) + 16, BOT]], ['changes requested'], { on: [524, BOT + 78] }],
-  13: ['script', 'lead', 'correct', [[814, ROW], [814, top(0)]], ['merge refused:', 'red proof · box', 'verdict · list', 'CI · base'], { on: [814, A - 12] }],
-  14: ['theo', 'lead', 'escalate', [[gx(0), CY - R], [gx(0), top(0)]], ['issue refuted', 'design decision', 'agent died'], { on: [gx(0), B] }],
-  15: ['sam', 'lead', 'escalate', [[gx(1), CY - R], [gx(1), top(0)]], ['plan rejected', 'one-way door', 'agent died'], { on: [gx(1), 0] }, null, 'not conforming'],
-  16: ['nick', 'lead', 'escalate', [[gx(2), CY - R], [gx(2), top(0)]], ['no PR', 'agent died'], { on: [gx(2), 0] }, null, 'preflight stuck'],
-  17: ['morgan', 'lead', 'escalate', [[gx(3), CY - R], [gx(3), top(0)]], ['PR conflicting', 'agent died', 'human gates left'], { on: [gx(3), 0] }, null, 'review unresolved'],
-  18: ['lead', 'lead', 'escalate', [[270, LEAD_Y], [270, LEAD_Y - 28], [340, LEAD_Y - 28], [340, LEAD_Y]], ['agent died', 'no PR', 'preflight stuck'], { by: [350, 176, 'start'] }],
-  19: ['lead', 'you', 'escalate', [[690, LEAD_Y], [690, YOU_Y + YOU_H]], ['issue refuted', 'plan refused', 'design decision', 'review unresolved', 'human gates left'], { by: [701, 141, 'start'] }],
-  20: ['script', 'lead', 'escalate', [[872, ROW], [872, top(0)]], ['human gate', 'unticked'], { on: [872, B] }],
+  6: ['morgan', 'replay', 'advance', [[gx(3) + R, CY], [676, CY], [676, RY]], ['LGTM'], { on: [676, 552] }, [676, 522]],
+  7: ['replay', 'lead', 'advance', [[710, RY], [710, top(0)]], ['green:', 'boxes ticked', 'PR ready'], { on: [710, A] }, [710, A - 22]],
+  8: ['lead', 'you', 'advance', [[560, LEAD_Y], [560, YOU_Y + YOU_H]], ['PR ready', 'to merge'], { on: [560, 164] }, [560, 141]],
+  9: ['lead', 'script', 'advance', [[756, top(0)], [756, ROW]], ['merge on', 'your order'], { on: [756, B] }, [756, B - 22]],
+  10: ['script', 'script', 'advance', [[836, BOT], [836, BOT + 16], [772, BOT + 16], [772, BOT]], ['nothing changed: reuse', 'else replay', 'CI green · tick · merge'], { by: [804, BOT + 36, 'middle'] }, [804, BOT + 16]],
+  11: ['sam', 'sam', 'correct', [[gx(1), CY + R], [gx(1), BOT + 22], [ax(1) + 44, BOT + 22], [ax(1) + 44, BOT]], ['plan to redo'], { by: [(gx(1) + ax(1) + 44) / 2, BOT + 41, 'middle'] }],
+  12: ['nick', 'nick', 'correct', [[gx(2), CY + R], [gx(2), BOT + 22], [ax(2) + 44, BOT + 22], [ax(2) + 44, BOT]], ['mechanical', 'check failed'], { by: [(gx(2) + ax(2) + 44) / 2, BOT + 41, 'middle'] }],
+  13: ['morgan', 'nick', 'correct', [[gx(3), CY + R], [gx(3), BOT + 74], [ax(2) + 26, BOT + 74], [ax(2) + 26, BOT]], ['changes requested'], { on: [524, BOT + 78] }],
+  14: ['replay', 'nick', 'correct', [[RX, RMID], [ax(2) + 8, RMID], [ax(2) + 8, BOT]], ['red replay · same 3 rounds'], { on: [514, RMID + 4] }],
+  15: ['replay', 'sam', 'correct', [[676, RY + AGENT_H], [676, 682], [ax(1) + 16, 682], [ax(1) + 16, BOT]], ['wrong proof: back to plan'], { on: [432, 686] }],
+  16: ['script', 'lead', 'correct', [[808, ROW], [808, top(0)]], ['merge refused:', 'red proof · box', 'verdict · list', 'CI · base'], { on: [808, A - 12] }],
+  17: ['theo', 'lead', 'escalate', [[gx(0), CY - R], [gx(0), top(0)]], ['issue refuted', 'design decision', 'agent died'], { on: [gx(0), B] }],
+  18: ['sam', 'lead', 'escalate', [[gx(1), CY - R], [gx(1), top(0)]], ['plan rejected', 'one-way door', 'agent died'], { on: [gx(1), 0] }, null, 'not conforming'],
+  19: ['nick', 'lead', 'escalate', [[gx(2), CY - R], [gx(2), top(0)]], ['no PR', 'agent died'], { on: [gx(2), 0] }, null, 'preflight stuck'],
+  20: ['morgan', 'lead', 'escalate', [[gx(3), CY - R], [gx(3), top(0)]], ['PR conflicting', 'agent died'], { on: [gx(3), 0] }, null, 'review unresolved'],
+  21: ['replay', 'lead', 'escalate', [[RX + RW, RMID], [896, RMID], [896, top(0)]], ['human gate open', 'red in sandbox', 'cannot replay', 'still red', 'wrong proof twice'], { by: [892, RMID + 20, 'end'], bold: 2 }],
+  22: ['lead', 'lead', 'escalate', [[270, LEAD_Y], [270, LEAD_Y - 28], [340, LEAD_Y - 28], [340, LEAD_Y]], ['agent died', 'no PR', 'preflight stuck'], { by: [350, 176, 'start'] }],
+  23: ['lead', 'you', 'escalate', [[690, LEAD_Y], [690, YOU_Y + YOU_H]], ['issue refuted', 'plan refused', 'design decision', 'review unresolved', 'human gates left'], { by: [701, 141, 'start'] }],
+  24: ['script', 'lead', 'escalate', [[860, ROW], [860, top(0)]], ['human', 'gate', 'unticked'], { on: [860, B] }],
 };
-const AFTER = { 15: 10, 16: 11, 17: 12 };   // escalate link -> the loop its after-loop cause follows
+const AFTER = { 18: 11, 19: 12, 20: 13 };   // escalate link -> the loop its after-loop cause follows
 const IDS = Object.keys(LINKS).map(Number);
 
 const TITLE = 'One lgtmgate run';
@@ -108,9 +115,9 @@ const PH = { all: [0, 4], advance: [4, 8], correct: [8, 12], sam: [12, 17], nick
 // Moments inside the turn phases (absolute seconds). One mark per automatic correction before the escalation,
 // as read in workflows/deliver-pipeline.js.
 const LOOP = {
-  10: { phase: PH.sam, marks: [14.2], out: 15.0 },
-  11: { phase: PH.nick, marks: [19.2], out: 20.0 },
-  12: { phase: PH.morgan, marks: [23.7, 25.7, 27.7], out: 28.6 },
+  11: { phase: PH.sam, marks: [14.2], out: 15.0 },
+  12: { phase: PH.nick, marks: [19.2], out: 20.0 },
+  13: { phase: PH.morgan, marks: [23.7, 25.7, 27.7], out: 28.6 },
 };
 const FADE = 0.3;
 const DIM = THEME === 'dark' ? 0.22 : 0.16;
@@ -171,15 +178,15 @@ function dot(x, y, hollowDuring) {
   return out;
 }
 function loopDots(id) {
-  const xs = id === 12 ? [606, 619, 632] : [id === 10 ? 265 : 441];
-  const y = id === 12 ? BOT + 74 : BOT + 22;
+  const xs = id === 13 ? [606, 619, 632] : [id === 11 ? 265 : 441];
+  const y = id === 13 ? BOT + 74 : BOT + 22;
   const cls = lit(linkOn(id));
   const { phase, marks } = LOOP[id];
   return group(cls, `<g data-mark="loop-${id}">${xs.map((x, k) => dot(x, y, [phase[0], marks[k]])).join('')}</g>`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- labels
-const plain = (id, list, x, y, anchor, cls) => group(cls, list.map((s, index) => text(x, y + index * 15, s, 'label', anchor, ` data-of="${id}"`)).join(''));
+const plain = (id, list, x, y, anchor, cls, bold = 0) => group(cls, list.map((s, index) => text(x, y + index * 15, s, index < list.length - bold ? 'label' : 'label cause', anchor, ` data-of="${id}"`)).join(''));
 const knock = (id, cx, y, w, h) => `<rect x="${cx - w / 2}" y="${y}" width="${w}" height="${h}" class="knock" data-knock="${id}"/>`;
 const listKnock = (id, cx, y, list) => knock(id, cx, y - 13, Math.ceil(Math.max(...list.map(width))) + 8, list.length * 15 + 3);
 
@@ -204,7 +211,7 @@ function afterLabel(id, cx) {
 function linkLabel(id) {
   const [, , cat, , list, place, , after] = LINKS[id];
   const cls = lit(base(cat).concat(LOOP[id] ? [LOOP[id].phase] : []));
-  if (place.by) return plain(id, list, place.by[0], place.by[1], place.by[2], cls);
+  if (place.by) return plain(id, list, place.by[0], place.by[1], place.by[2], cls, place.bold);
   const [cx, y] = place.on;
   if (after) return afterLabel(id, cx);
   return listKnock(id, cx, y, list) + plain(id, list, cx, y, 'middle', cls);
@@ -225,7 +232,7 @@ function shape(kind, x, y, w, h) {
 // Bricks are in front except when someone else's path is: then they step back.
 const EVERYONE = [PH.all, PH.advance, PH.escalate];
 const BRICK_ON = {
-  you: EVERYONE, theo: EVERYONE, script: [...EVERYONE, PH.correct],
+  you: EVERYONE, theo: EVERYONE, script: [...EVERYONE, PH.correct], replay: [...EVERYONE, PH.correct],
   lead: [...EVERYONE, PH.correct, ...Object.values(LOOP).map((l) => [l.out, l.phase[1]])],
   sam: [...EVERYONE, PH.correct, PH.sam],
   nick: [...EVERYONE, PH.correct, PH.nick, PH.morgan],
@@ -259,7 +266,7 @@ function legend() {
   const sample = (x, cat, length) => `<path d="M${x} ${y - 4} h${length}" class="l ${cat}"/><path d="M${x + length + 8} ${y - 4} l-9 -4.5 v9 Z" class="h ${cat}"/>`;
   const frontOf = {
     advance: [PH.advance],
-    correct: [PH.correct, [PH.sam[0], LOOP[10].out], [PH.nick[0], LOOP[11].out], [PH.morgan[0], LOOP[12].out]],
+    correct: [PH.correct, [PH.sam[0], LOOP[11].out], [PH.nick[0], LOOP[12].out], [PH.morgan[0], LOOP[13].out]],
     escalate: [PH.escalate, ...Object.values(LOOP).map((l) => [l.out, l.phase[1]])],
   };
   const entry = (x, cat, tw, w, extra = '') =>
@@ -312,7 +319,7 @@ const gate = (index) => [gx(index), CY];
 const goingUp = (index, t0) => along([gate(index), [gx(index), CY - R], [gx(index), top(8)]], t0, t0 + 1.5);
 function tokens() {
   let correct = '', escalate = '';
-  [[10, 1], [11, 2]].forEach(([id, index]) => {
+  [[11, 1], [12, 2]].forEach(([id, index]) => {
     const t0 = LOOP[id].phase[0], back = [ax(index) + AGENT_W, CY];
     correct += token(id, [
       [t0 + 0.4, gate(index)], [t0 + 0.9, gate(index)], ...along(LINKS[id][3], t0 + 0.9, t0 + 2.2), [t0 + 2.2, null],
@@ -325,28 +332,32 @@ function tokens() {
   for (let k = 0; k < 3; k += 1) {
     const s = t0 + 0.3 + 2 * k;
     const nickOut = [ax(2) + AGENT_W, CY];
-    stops.push([s, gate(3)], [s + 0.2, gate(3)], ...along(LINKS[12][3], s + 0.2, s + 1.4), [s + 1.4, null],
+    stops.push([s, gate(3)], [s + 0.2, gate(3)], ...along(LINKS[13][3], s + 0.2, s + 1.4), [s + 1.4, null],
       ...along([nickOut, gate(2), [ax(3), CY]], s + 1.55, s + 1.95), [s + 1.95, null]);
   }
-  stops.push([t0 + 6.35, gate(3)], [LOOP[12].out, gate(3)], [LOOP[12].out, null]);
-  correct += token(12, stops);
-  escalate += token('12up', [...goingUp(3, LOOP[12].out), [t0 + 8.7, [gx(3), top(8)]], [t0 + 8.7, null]]);
+  stops.push([t0 + 6.35, gate(3)], [LOOP[13].out, gate(3)], [LOOP[13].out, null]);
+  correct += token(13, stops);
+  escalate += token('13up', [...goingUp(3, LOOP[13].out), [t0 + 8.7, [gx(3), top(8)]], [t0 + 8.7, null]]);
   return correct + escalate;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ text
 const SPOKEN = [
   'issue to deliver, human gates, merge order', 'run launched', 'issue confirmed', 'plan conforms', 'PR open, checks green',
-  'PR ready', 'PR ready to merge', 'merge on your order', 'proof replay, CI green, tick, merge',
+  'LGTM', 'green: boxes ticked, PR ready', 'PR ready to merge', 'merge on your order',
+  'nothing changed: reuse the green replay, else replay; CI green, tick, merge',
   'plan to redo (once, then not conforming escalates)', 'mechanical check failed (once, then preflight stuck escalates)',
-  'changes requested (up to three rounds, then review unresolved escalates)', 'merge refused: red proof, box, verdict, list, CI, base',
+  'changes requested (up to three rounds, then review unresolved escalates)',
+  'red replay, fixed in the same three rounds', 'wrong proof, back to the plan (once)',
+  'merge refused: red proof, box, verdict, list, CI, base',
   'issue refuted, design decision, agent died', 'plan rejected, one-way door, agent died; after the redo: not conforming',
-  'no PR, agent died; after the fix: preflight stuck', 'PR conflicting, agent died, human gates left; after the rounds: review unresolved',
+  'no PR, agent died; after the fix: preflight stuck', 'PR conflicting, agent died; after the rounds: review unresolved',
+  'human gate open, red in sandbox, cannot replay; after the rounds: still red; after the return to the plan: wrong proof twice',
   'agent died, no PR, preflight stuck', 'issue refuted, plan refused, design decision, review unresolved, human gates left', 'human gate unticked',
 ];
 const RULE = 'Agents judge, the script routes: each return of Theo, Sam, Nick and Morgan passes an if of the workflow script.';
 function describe() {
-  const name = (key) => (key === 'script' ? 'merge script' : BRICKS[key].name);
+  const name = (key) => (BRICKS[key].kind === 'script' ? BRICKS[key].name.toLowerCase() : BRICKS[key].name);
   const style = { advance: 'solid dark lines, numbered', correct: 'solid red lines', escalate: 'dashed red lines' };
   return CATS.map((category) => `${NAME[category]} (${style[category]}): ` + Object.values(LINKS).map((l, index) => [l, index]).filter(([l]) => l[2] === category)
     .map(([l, index]) => `${category === 'advance' ? `${index + 1}, ` : ''}${name(l[0])} to ${name(l[1])}: ${SPOKEN[index]}`).join('; ') + '.').join(' ') + ` ${RULE}`;
@@ -368,11 +379,13 @@ function scene() {
   out += (labels.match(patches) || []).join('');
   if (MOTION) out += tokens();
   out += labels.replace(patches, '');
-  out += [10, 11, 12].map(loopDots).join('');
+  out += [11, 12, 13].map(loopDots).join('');
+  // The one automatic return to the plan after a wrong proof: same dot, on its own line.
+  out += group(lit(linkOn(15)), `<g data-mark="loop-15">${dot(632, 682)}</g>`);
   out += IDS.map(number).join('');
   out += AGENTS.map((a, index) => diamond(gx(index), a)).join('');
   out += bar('you', YOU_Y, YOU_H) + bar('lead', LEAD_Y, LEAD_H);
-  out += AGENTS.map((a, index) => brick(a, ax(index), ROW, AGENT_W, AGENT_H)).join('') + brick('script', SX, ROW, SW, AGENT_H);
+  out += AGENTS.map((a, index) => brick(a, ax(index), ROW, AGENT_W, AGENT_H)).join('') + brick('replay', RX, RY, RW, AGENT_H) + brick('script', SX, ROW, SW, AGENT_H);
   return out;
 }
 
