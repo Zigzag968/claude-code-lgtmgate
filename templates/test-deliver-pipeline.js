@@ -704,6 +704,35 @@ await testCase('T174b partial/non-absorbed issue is excluded from the Closes # l
   return error ? error : { ok: true }
 })
 
+// T656a (#656) — the parent of the dispatched issue (`epic`) is named `Refs`, even when Sam declares it absorbed.
+await testCase('T656a parent of the issue is referenced, never closed, even when declared absorbed', async () => {
+  const r = await run({
+    issue: 651,
+    epic: 652,
+    mode: 'auto',
+    simulate: { sam: 'GO', samAbsorbedIssues: ['652', '91'], morgan: [{ verdict: 'LGTM' }] },
+  })
+  const p = r.nickPromptPreview
+  const error1 = includes('nickPromptPreview', p, '`Closes #651, Closes #91, Refs #652`')
+  const error2 = p.includes('Closes #652')
+    ? { ok: false, msg: `expected nickPromptPreview NOT to include "Closes #652" (parent), got ${JSON.stringify(p)}` }
+    : null
+  const error = error1 || error2
+  return error ? error : { ok: true }
+})
+
+// T656b (#656) — the sub-issues gate on the issue itself and the parent reference compose.
+await testCase('T656b blocked own issue keeps "(see #N)" and still references the parent', async () => {
+  const r = await run({
+    issue: 651,
+    epic: 652,
+    mode: 'auto',
+    simulate: { sam: 'GO', openSubIssues: ['9'], morgan: [{ verdict: 'LGTM' }] },
+  })
+  const error = includes('nickPromptPreview', r.nickPromptPreview, '`(see #651), Refs #652`')
+  return error ? error : { ok: true }
+})
+
 // T183c (#183, validation) — an unrecognized resumeReason value throws under dryRun, same idiom
 // as T70d (zero agent spawns).
 await testCase('T183c resumeReason invalid value → throws under dryRun (zero agent spawns)', async () => {
@@ -2541,8 +2570,7 @@ await testCase('T272 probeCommands() extracted from source markers (#82)', async
       return [
         eq('cmdB64 run ends with --model haiku, not with the token (#485)', b.endsWith(' --model haiku') && !b.endsWith('ZWNobyAnaGknCg=='), true),
         eq('cmdB64 run carries --cmd-b64 <token> --expect-cmd <digest> (#338)', b.includes(` --cmd-b64 ZWNobyAnaGknCg== --expect-cmd ${d} `), true),
-        eq('cmdB64 run has no --cmd flag and no quote after the token (#338, #485)', b.includes(' --cmd ') || b.slice(b.indexOf('--cmd-b64')).includes("'"), false),
-      ]
+        eq('cmdB64 run has no --cmd flag and no quote after the token (#338, #485)', b.includes(' --cmd ') || b.slice(b.indexOf('--cmd-b64')).includes("'"), false),      ]
     })(),
     eq('noReuse never reaches the verify command', pc({ ...base, pluginRoot: '/plug', noReuse: true }).verify.includes('--no-reuse'), false),
     eq('preflightProbe passes noReuse: true to probe() (live state, #83)', /async function preflightProbe[\s\S]*?probe\('preflight', command, \{[\s\S]*?noReuse: true/.test(source), true),
@@ -2781,7 +2809,7 @@ await testCase('T678c probe(): two copy-mismatches end fail-open naming the reas
     log('SKIP — T678c: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
     return { ok: true }
   }
-  const command = 'bash /plugin/x.sh'
+  const command = 'bash /plugin/xyz.sh' // 19 bytes: its base64 already ends with `==`, a gated send adds nothing (#846)
   const json = '{"files":["src/a.js"]}'
   const h0 = t678Harness(source, [{}])
   if (!h0) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
@@ -2880,6 +2908,25 @@ await testCase('T485a composed plugin-version probe command does not end with th
     eq('the line does not end with the token', line485.endsWith(token485), false),
     eq('the line ends with a short flag value', line485.endsWith(' --model haiku'), true),
     eq('a stray quote would follow no long token', line485.endsWith(`${token485}'`), false),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+
+// T846 (#846) — a command sent as base64 is completed with spaces until its token ends with canonical `==`.
+await testCase('T846 a base64 probe command is padded to a canonical == token (#846)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T846: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const block = extractBetween(source, '// --- base64Utf8:start ---', '// --- base64Utf8:end ---')
+  if (!block) return { ok: false, msg: 'base64Utf8 block not found in pipeline source' }
+  const f = new Function(block + '\nreturn { base64Utf8, padForBase64 }')()
+  const commands = ['echo a', 'echo ab', 'echo abc', "echo 'é'"]
+  const checks = [
+    eq('every token ends with ==', commands.every(c => f.base64Utf8(f.padForBase64(c)).endsWith('==')), true),
+    eq('only spaces are added, two at most', commands.every(c => f.padForBase64(c).trimEnd() === c && f.padForBase64(c).length - c.length <= 2), true),
+    eq('probe() sends and hashes the padded command', source.includes('const sent = b64 || gateCommand ? padForBase64(command) : command'), true),
   ]
   return checks.find(c => c) || { ok: true }
 })
@@ -5981,7 +6028,7 @@ await testCase('T479b READ_ONLY_CONFIRMATION_RULE is shared by Sam and the plan 
     includes('interpolated inside samScoutPrompt', scout, '${READ_ONLY_CONFIRMATION_RULE}'),
     // #727: the plan-check prompt is a function now; the (5) line interpolates its parameter, the call site passes the constant.
     includes('interpolated on the (5) line', planCheck, '${readOnlyRule}'),
-    includes('the call site passes the constant', source, 'planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries)'),
+    includes('the call site passes the constant', source, 'planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted)'),
     includes('plan check returns the rewritten item', planCheck, 'put the REWRITTEN item'),
     eq('old remedy "Write this line in the artifact" occurrences', source.split('Write this line in the artifact').length - 1, 0),
     includes('pointer refusal names the plan field', source, 'is a summary/pointer, not the full plan'),
@@ -6456,7 +6503,7 @@ await testCase('T182h source: ACCEPTANCE_ITEMS_RULE once, the Nick note once, th
   const error2 = eq('nickBlockNote interpolations (Nick prompt)', count('${nickBlockNote(acceptanceBlock)}'), 1)
   const error3 = eq('morganBoxesNote interpolations (initial + re-review)', count('${morganBoxesNote(acceptanceBlock)}'), 2)
   // #727: the plan-check prompt is a function (planCheckPrompt): its site interpolates the `humanGateNote` parameter, the call site passes the constant.
-  const error4 = eq('HUMAN_GATE_CHECK_NOTE interpolations (plan-audit) + plan-check parameter and call site', [count('${HUMAN_GATE_CHECK_NOTE}'), count('${humanGateNote}'), count('planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries)')], [1, 1, 1])
+  const error4 = eq('HUMAN_GATE_CHECK_NOTE interpolations (plan-audit) + plan-check parameter and call site', [count('${HUMAN_GATE_CHECK_NOTE}'), count('${humanGateNote}'), count('planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted)')], [1, 1, 1])
   const rule = source.split('\n').find((l) => l.startsWith('const ACCEPTANCE_ITEMS_RULE = ')) || ''
   const missing = ['acceptanceItems', '<!-- ac:N -->', '[human-gate]', 'a command written in its text is judged by the plan check'].filter((w) => !rule.includes(w))
   const error5 = missing.length ? { ok: false, msg: `ACCEPTANCE_ITEMS_RULE lacks ${JSON.stringify(missing)}` } : null

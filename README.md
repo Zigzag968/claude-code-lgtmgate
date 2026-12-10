@@ -14,6 +14,7 @@
 [![Maturity](https://img.shields.io/badge/maturity-beta-orange)](#status)
 [![Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FZigzag968%2Fclaude-code-lgtmgate%2Fbadges%2Ftests.json)](#engineering-highlights)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Zigzag968/claude-code-lgtmgate/badge)](https://scorecard.dev/viewer/?uri=github.com/Zigzag968/claude-code-lgtmgate)
+[![HOL trust score](https://img.shields.io/endpoint?url=https%3A%2F%2Fhol.org%2Fapi%2Fregistry%2Fbadges%2Fplugin%3Fslug%3Dzigzag968%252Flgtmgate%26metric%3Dtrust%26style%3Dflat)](https://hol.org/registry/plugins/zigzag968%2Flgtmgate)
 
 **You hand a GitHub issue to agents and get back a pull request ready to merge, with its acceptance checklist proven.**
 
@@ -91,7 +92,7 @@ $ /lgtmgate:deliver 142 "Login page shows a stale error after a successful retry
 
 ## Proof replay at merge
 
-For a pull request linked to an issue, `scripts/lead-merge.sh` runs the proof replay: the commands of the frozen acceptance list run again, in a fresh clone of the pushed commit merged with its base, each `change` box is also run on the old version, and the codes are posted on the pull request. In 1.6 only the merge script ticks command boxes; a `[human-gate]` box is left to the maintainer (the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body). A red or hollow proof refuses the merge and ticks nothing. Details and limits: [docs/proof-replay.md](docs/proof-replay.md).
+For a pull request linked to an issue, `scripts/lead-merge.sh` runs the proof replay: the commands of the frozen acceptance list run again, in a fresh clone of the pushed commit merged with its base, each `change` box is also run on the old version, and the codes are posted on the pull request. In 1.6 only the merge script ticks command boxes; a `[human-gate]` box is left to the maintainer (the engine and the merge script never tick it; an agent ticks it only with the maintainer's agreement, and nothing technically prevents an edit of the pull request body). A red or hollow proof refuses the merge and ticks nothing. When a green replay record on the pull request already proved the same base, list, replay keys and tree, the script merges on it and replays nothing. Details and limits: [docs/proof-replay.md](docs/proof-replay.md).
 
 The guarantee holds on the merge path, with these limits:
 
@@ -149,7 +150,7 @@ The full key-by-key reference, including precedence rules and edge cases, is in 
 <details>
 <summary>Engineering highlights (you can reproduce every number below by running the scripts yourself)</summary>
 
-- 1035 offline test cases across 5 suites, no network or mocked API calls: `scripts/run-flow-suite.cjs` (423 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). `node scripts/count-tests.cjs` prints these counts, the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
+- 1038 offline test cases across 5 suites, no network or mocked API calls: `scripts/run-flow-suite.cjs` (426 pipeline-logic cases), `plugins/backlog/tests/` (514 Python unit tests), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). `node scripts/count-tests.cjs` prints these counts, the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
 - An opt-in adversarial plan audit (`planAudit`): a separate agent can challenge Sam's plan before Nick starts coding, capped at a fixed number of rounds so a disagreement can't spawn agents indefinitely.
 - A regression guard based on a SET-DIFF: Morgan captures a baseline from the pre-change branch and diffs the exact test set the change touched, rather than re-running the whole suite on every PR.
 - Every run gets its own git worktree. Theo, Sam, Nick and Morgan work inside that same worktree so plan, code and review sit on the same frozen base, and the pipeline never touches your own working checkout.
@@ -179,6 +180,9 @@ Restart the session, then in your target project run `/lgtmgate:init`. It genera
 ```
 /lgtmgate:deliver <issue> "<brief>"
 ```
+
+Init also offers to scaffold `VISION.md`, `ARCHITECTURE.md` and `docs/codemap.md` at your project root (an existing file is never overwritten).
+The agents read `VISION.md` and `ARCHITECTURE.md` from that root through the `@VISION.md` and `@ARCHITECTURE.md` import lines that init offers to add to your project's CLAUDE.md; the gate has no other reader.
 
 <details>
 <summary>Prerequisites</summary>
@@ -274,7 +278,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 | `stack` | target stack string handed to the plan auditor; empty → inferred from the worktree |
 | `preflight.envNote` | free-form operator note injected verbatim ahead of every preflight check, notably the HARD test-command check (see the trust warning below) |
 | `preflight.envSymlink` | `required` (default, current behavior) / `forbidden` (envless-by-contract projects: preflight asserts `.env` is ABSENT) / `ignore` (check omitted; the template written by init ships `ignore`, and init sets `required` when a `.env`/`.env.example` exists); enum-validated, the value is never interpolated into agent text |
-| `provision.extraLinks` | `[{ "src": "<path>", "dst": "<path>" }]`: links from the main checkout into the worktree. `src` and `dst` are relative paths made of `[A-Za-z0-9._/-]` only, with no leading `-` or `/` and no empty, `.` or `..` segment; an entry that breaks this throws `Invalid provision.extraLinks entry` before anything runs |
+| `provision.extraLinks` | `[{ "src": "<path>", "dst": "<path>" }]`: links from the main checkout into the worktree. `src` and `dst` are relative paths made of `[A-Za-z0-9._/-]` only, with no leading `-` or `/` and no empty, `.` or `..` segment; an entry that breaks this throws `Invalid provision.extraLinks entry` before anything runs. A created link that no ignore rule matches (a directory-only `name/` rule does not match a link) gets `/<dst>` in the clone's `info/exclude`, shared by the main checkout and every worktree, so `lead-merge` and the cleanup see a clean tree |
 | `provision.extraLinks[].optional` | marks a configured link as soft: it reaches the script after a `--soft` marker; absent at provision time it is skipped with a warning (`WARN optional src missing:`) instead of a hard `provision-failed` escalate, present it is linked; a config with only optional links and no script skips loudly. A run with a plugin root uses the plugin's own script, so there is nothing to refresh; a worktree copy of `scripts/provision-worktree.sh` is read only on a run without one (an older copy fails with a usage error when an optional link is configured) |
 
 A dependency install blocked by sandbox TLS is reported as a blocker, never bypassed. The two

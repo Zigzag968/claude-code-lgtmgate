@@ -46,7 +46,7 @@ echo '[]' > "$GHSTATE/comments.json"
 for name in sha256Hex acceptanceItems frozenList; do
   awk -v n="$name" '$0 ~ "^// --- " n ":start" {grab=1} grab {print} grab && $0 ~ "^// --- " n ":end" {exit}' "$REPO_ROOT/workflows/deliver-pipeline.js"
 done > "$A/engine.js"
-echo 'module.exports = { sha256Hex, numberItems, withContract, bindCommands, renderFrozenList, diffFrozenList }' >> "$A/engine.js"
+echo 'module.exports = { sha256Hex, numberItems, withContract, bindCommands, withR2Item, fixtureItemText, renderFrozenList, diffFrozenList }' >> "$A/engine.js"
 node -e 'require(process.argv[1])' "$A/engine.js" 2>/dev/null || { bad "setup: the engine blocks were not found in workflows/deliver-pipeline.js"; echo "[test-frozen-list] passed=$PASS failed=$FAIL"; exit 1; }
 
 # expect.js <engine> <version> <items-file> <sam-file> <previous-items-file|->: the digest the engine sends, then the body size
@@ -81,8 +81,9 @@ printf 'proof-command ac:1: bash tests/run.sh\nproof-command ac:3: node scripts/
 
 plans="$A/wt/.pipeline/plans"; mkdir -p "$plans"
 use() { cp "$1" "$plans/issue-753-items.json"; cp "$A/sam.md" "$plans/issue-753-sam.md"; }
-publish() { # <version> <digest>: the pr-write result line
-  ( cd "$A/wt" && bash "$PW" frozen-list --number 753 --version "$1" --digest "$2" --branch features/issue-753 --worktree "$A/wt" )
+publish() { # <version> <digest> [pr-write args]: the pr-write result line
+  local version="$1" digest="$2"; shift 2
+  ( cd "$A/wt" && bash "$PW" frozen-list --number 753 --version "$version" --digest "$digest" --branch features/issue-753 --worktree "$A/wt" "$@" )
 }
 res() { jq -r '.result + "/" + (.reason // "")'; }
 count() { jq 'length' "$GHSTATE/comments.json"; }
@@ -186,6 +187,24 @@ echo '[]' > "$GHSTATE/comments.json"; : > "$GHSTATE/fail-readback"
 use "$A/items1.json"
 check "an unreadable comment after the post is failed/read-failed" "failed/read-failed" "$(publish 1 "$DIGEST1")"
 rm -f "$GHSTATE/fail-readback"
+
+# #809: --fixture-dir reaches the renderer: the published list ends with the engine's command-less fixture box
+echo '[]' > "$GHSTATE/comments.json"
+FXDIGEST="$(node -e '
+const fs = require("fs")
+const [engine, itemsFile, samFile] = process.argv.slice(1)
+const e = require(engine)
+const data = JSON.parse(fs.readFileSync(itemsFile, "utf8"))
+const own = e.bindCommands(e.withContract(e.numberItems(data.acceptanceItems), data.acceptanceItems), data.acceptanceItems, fs.readFileSync(samFile, "utf8"))
+const items = e.withR2Item(own, e.fixtureItemText("fixtures/incidents", 753))
+const body = e.renderFrozenList({ issue: 753, version: 1, items, reasons: data.listChangeReasons, diff: e.diffFrozenList(null, items, data.listChangeReasons), expectedBranchName: "features/issue-753" })
+process.stdout.write(e.sha256Hex(body.trimEnd()))
+' "$A/engine.js" "$A/items1.json" "$A/sam.md")"
+OUT="$(publish 1 "$FXDIGEST" --fixture-dir fixtures/incidents)"
+check "with --fixture-dir the list of the matching digest is written ($OUT)" "written/" "$OUT"
+LAST="$(jq -r '.[0].body' "$GHSTATE/comments.json" | awk '/^```json$/ {grab=1; next} /^```$/ {grab=0} grab' | jq -c '.items[-1]')"
+[ "$(printf '%s' "$LAST" | jq -r '.id == 4 and (has("command") | not) and (.text | startswith("fixture `fixtures/incidents/753-*.json` present"))')" = true ] \
+  && ok "the stored comment ends with the command-less fixture item" || bad "the stored comment ends with the command-less fixture item ($LAST)"
 
 echo "[test-frozen-list] passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -1,0 +1,113 @@
+{
+  "name": "808-plan-check-unchanged-box",
+  "note": "Issue 808: a re-plan. Published version 1 holds a command box and two human gates; the new plan keeps the command box and one gate and rewords the other gate with a reason. The plan check is not given the unchanged gate text nor the box line of the unchanged command box, and is still given the reworded gate.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 808,
+    "brief": "the acceptance list is frozen and versioned",
+    "worktreePath": "/wt/root/issue-808",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-808-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-808-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=2366fed94175032b39c65f70f02b81ceafc19040bcc34022766b9bf3d336e13a json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=2366fed94175032b39c65f70f02b81ceafc19040bcc34022766b9bf3d336e13a json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-808-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-808-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8954929fd386e7152b827a668ecf1a6a7bbf25a236b2b8885b0ca9e9637b03c1 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8954929fd386e7152b827a668ecf1a6a7bbf25a236b2b8885b0ca9e9637b03c1 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-808-pr-write-run-state-plan-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=b5144ea733bb7edaa8ced36ce9db4bd5c64e1334ad2f9c759be82777274a2453 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=b5144ea733bb7edaa8ced36ce9db4bd5c64e1334ad2f9c759be82777274a2453 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "diagnose-issue-808": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-808-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> [human-gate] a person judges the wording\n- [ ] <!-- ac:3 --> [human-gate] a person judges the layout on a narrow screen\n\nproof-command ac:1: node check.cjs\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the label is formatted per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "a person judges the wording",
+          "humanGate": true
+        },
+        {
+          "text": "a person judges the layout on a narrow screen",
+          "humanGate": true
+        }
+      ],
+      "listChangeReasons": [
+        {
+          "id": 3,
+          "reason": "the layout check names the screen width",
+          "to": 3
+        }
+      ]
+    },
+    "plan-check-808-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-808-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=7df5d9ae04e7c9ae6f85127c9340eaede8f9061a4b90ba68a73afca41ac66e62 cmd=de2df01786d737fb6f19afb2db50c6d9f11f3fbe9a49cdfe7ee914c5efbd9051 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout\\\",\\\"humanGate\\\":true}]}\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=7df5d9ae04e7c9ae6f85127c9340eaede8f9061a4b90ba68a73afca41ac66e62 cmd=de2df01786d737fb6f19afb2db50c6d9f11f3fbe9a49cdfe7ee914c5efbd9051 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout\\\",\\\"humanGate\\\":true}]}\"]}"
+    },
+    "probe-808-pr-write-frozen-list-v2-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=1cff7b89d38d6c64cc56a416d3e39f51cb91f4f52386dd8b556f9ea639b79909 cmd=730890aadb6530ea127a97c65f2ebe7605495be0e5e8123d9e400cdf7118078e json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=1cff7b89d38d6c64cc56a416d3e39f51cb91f4f52386dd8b556f9ea639b79909 cmd=730890aadb6530ea127a97c65f2ebe7605495be0e5e8123d9e400cdf7118078e json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}"
+    },
+    "probe-808-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=add3008aadbfddd619c0d412db4a89c8c3b88e19960a69badc1c92e808e4f6fe cmd=72cc69391bac7e800261c658b2846f4d7f9c61abb6f6f1932a0fb7a9b39923cf json={\"lines\":[\"c67dcd72827913e0cf0d1c439db50dd375e8e94fae14fbb2b9af7872962bd61d\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=add3008aadbfddd619c0d412db4a89c8c3b88e19960a69badc1c92e808e4f6fe cmd=72cc69391bac7e800261c658b2846f4d7f9c61abb6f6f1932a0fb7a9b39923cf json={\"lines\":[\"c67dcd72827913e0cf0d1c439db50dd375e8e94fae14fbb2b9af7872962bd61d\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}"
+    }
+  },
+  "expect": {
+    "status": "plan-ready",
+    "promptIncludes": {
+      "label": "plan-check-808-1",
+      "includes": [
+        "UNCHANGED BOXES (published list version 1): ac:1, ac:2 ",
+        "[human-gate] a person judges the layout on a narrow screen",
+        "- [ ] <!-- ac:2 --> (unchanged since published list version 1: accepted then, not under review)"
+      ]
+    },
+    "promptExcludes": {
+      "label": "plan-check-808-1",
+      "excludes": [
+        "a person judges the wording",
+        "- box ac:1:"
+      ]
+    },
+    "logsInclude": [
+      "pr-write frozen-list (frozen-list-v2, round 0): written"
+    ]
+  }
+}
