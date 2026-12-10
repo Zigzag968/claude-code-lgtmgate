@@ -123,7 +123,7 @@
           "Judge check 3 by test NAME, not by raw exit status",
           "Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log",
           "otherwise testCommandRun is report-only and never changes the verdict",
-          "bash scripts/baseline.sh"
+          "run-configured.cjs' baseline --worktree"
         ]
       }
     ],
@@ -133,7 +133,8 @@
         "nth": 0,
         "excludes": [
           "exit status only",
-          "forensics only"
+          "forensics only",
+          "bash scripts/baseline.sh"
         ]
       }
     ]
