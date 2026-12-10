@@ -16,12 +16,17 @@ D="$(setup selfref-script)"; selfref_commit "$D" scripts/lead-merge.sh '# branch
   && ok "self-reference: a PR changing scripts/lead-merge.sh run with another copy is refused, the output names the branch command" || bad "self-reference script refusal (rc=$rc): $(tail -3 "$D/out")"
 selfref_no_side_effect "$D" && ok "self-reference: script refusal: no push, no CI poll, no merge call, no bump commit" || bad "self-reference script side effects: $(cat "$D/pushes")"
 
-D="$(setup selfref-lib)"; selfref_commit "$D" scripts/lib/merge-gates.sh '# other lib content'; run "$D" "$BASE/good.md"; rc=$?
+D="$(setup selfref-lib)"; selfref_commit "$D" scripts/lib/merge-gates.sh '# other lib content'
+# the base holds the merge script, so this stays an engine repository (#797: the gate does not apply without it)
+git clone -q "$D/origin.git" "$D/other" 2>/dev/null; mkdir -p "$D/other/scripts"; main_commit "$D" 0 scripts/lead-merge.sh '# the merge script'
+run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && grep -qF 'FAIL: self-reference' "$D/out" && grep -qF 'scripts/lib/merge-gates.sh' "$D/out" && selfref_no_side_effect "$D" \
   && ok "self-reference: a PR changing a file of scripts/lib/ is refused, the output names the file, nothing pushed or merged" || bad "self-reference lib refusal (rc=$rc): $(tail -3 "$D/out")"
 
 D="$(setup selfref-branch-copy)"
-( cd "$D/work" && mkdir -p scripts && cp "$ROOT/scripts/lead-merge.sh" scripts/lead-merge.sh && cp -R "$ROOT/scripts/lib" scripts/lib \
+# the branch copy also carries what list-check.cjs (#755) loads next to scripts/: the list reader and the engine
+( cd "$D/work" && mkdir -p scripts templates && cp "$ROOT/scripts/lead-merge.sh" scripts/lead-merge.sh && cp -R "$ROOT/scripts/lib" scripts/lib \
+  && cp "$ROOT/templates/frozen-list.cjs" templates/frozen-list.cjs && cp "$ROOT/workflows/deliver-pipeline.js" workflows/deliver-pipeline.js \
   && echo '# branch change' >> scripts/lead-merge.sh && git add -A && git commit -qm "feat: change the merge script" && git push -q origin feat/x ) >/dev/null 2>&1
 SCRIPT_SAVED="$SCRIPT"; SCRIPT="$D/work/scripts/lead-merge.sh"; run "$D" "$BASE/good.md"; rc=$?; SCRIPT="$SCRIPT_SAVED"
 [ "$rc" -eq 0 ] && [ "$(wc -l < "$D/pushes" | tr -d ' ')" -eq 1 ] && grep -q 'pr merge' "$D/log" && ! grep -qF 'FAIL: self-reference' "$D/out" \

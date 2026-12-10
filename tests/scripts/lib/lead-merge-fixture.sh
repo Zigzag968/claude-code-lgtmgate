@@ -20,13 +20,29 @@ case "$1 $2" in
           echo $((stale - 1)) > "$FAKE_LOG.stale"
           echo '{"headRefOid":"0000000","statusCheckRollup":[]}'
         else
-          echo "{\"headRefOid\":\"$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")\",\"statusCheckRollup\":[{\"name\":\"ci\"}]}"
+          roll="${FAKE_ROLLUP:-}"; [ -n "$roll" ] || roll='[{"name":"ci"}]' # FAKE_ROLLUP: the statusCheckRollup of the head (#821)
+          echo "{\"headRefOid\":\"$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")\",\"statusCheckRollup\":$roll}"
         fi ;;
       *headRefName*) echo "$FAKE_BRANCH" ;;
       *) cat "$FAKE_BODY" ;;
     esac ;;
+  "pr ready") # scripts/ready-replay.sh (#822): FAKE_READY_RC fails it, FAKE_READY_NOOP succeeds and leaves the draft; `--undo` (#831) drafts again
+    [ "${FAKE_READY_RC:-0}" -eq 0 ] || { echo "gh: HTTP 502" >&2; exit "$FAKE_READY_RC"; }
+    if [ -z "${FAKE_READY_NOOP:-}" ]; then
+      case "$*" in
+        *--undo*) rm -f "$FAKE_LOG.ready"; : > "$FAKE_LOG.undone" ;;
+        *) rm -f "$FAKE_LOG.undone"; : > "$FAKE_LOG.ready" ;;
+      esac
+    fi ;;
+  "pr edit") all="$*"; cp "${all##*--body-file }" "$FAKE_BODY" && cp "$FAKE_BODY" "$FAKE_LOG.patch" ;; # the body write of pr-write.sh (#831)
+  "issue view") echo '{"comments":[]}' ;; # pr-write.sh op frozen-list (#831): the post is then served back as the issue's comments
+  "issue comment") all="$*"; jq -n --rawfile b "${all##*--body-file }" '[{body: $b}]' > "$FAKE_ISSUES/$3.comments" ;;
   "pr update-branch") echo "fake gh: update-branch must not be called" >&2; exit 98 ;;
   "pr checks")
+    if [ -f "$FAKE_LOG.append" ]; then # a line a person adds to the block while CI runs (#756), once
+      awk -v line="$(cat "$FAKE_LOG.append")" '$0 == "<!-- acceptance:end -->" { print line } { print }' "$FAKE_BODY" > "$FAKE_BODY.tmp" \
+        && mv "$FAKE_BODY.tmp" "$FAKE_BODY" && rm -f "$FAKE_LOG.append"
+    fi
     case "$*" in
       *--json*) # no-required-checks mode (#156): the head's checks as JSON; FAKE_PENDING polls report a pending check first
         pend="$(cat "$FAKE_LOG.pending" 2>/dev/null || echo "${FAKE_PENDING:-0}")"
@@ -43,6 +59,10 @@ case "$1 $2" in
       *--required*none404|*--required*none403) # a base without required checks never reports one (#156)
         echo "no required checks reported on the 'feat/x' branch"; exit 1 ;;
     esac
+    case "$*" in # FAKE_REQUIRED_ROW: the rows the required-checks registration poll prints (#821), `\t` and `\n` escapes
+      *--watch*) ;;
+      *--required*) [ -z "${FAKE_REQUIRED_ROW:-}" ] || { printf '%b\n' "$FAKE_REQUIRED_ROW"; exit 0; } ;;
+    esac
     noreq="$(cat "$FAKE_LOG.noreq" 2>/dev/null || echo "${FAKE_NOREQ:-0}")"
     if [ "$noreq" -gt 0 ]; then
       echo $((noreq - 1)) > "$FAKE_LOG.noreq"
@@ -50,9 +70,13 @@ case "$1 $2" in
     fi
     [ "${FAKE_CHECKS_RC:-0}" -eq 0 ] || exit "$FAKE_CHECKS_RC" ;;
   "pr merge") [ -z "${FAKE_DIRTY_FILE:-}" ] || : > "$FAKE_DIRTY_FILE"; [ "${FAKE_MERGE_RC:-0}" -eq 0 ] || exit "$FAKE_MERGE_RC" ;; # FAKE_DIRTY_FILE: a file left untracked by the merge (#168)
-  "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit
+  "api user") # the account of the replay record (#821): `gh api user --jq .login`; FAKE_LOGIN=unreadable errors
+    [ "${FAKE_LOGIN:-lead}" != unreadable ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    echo "${FAKE_LOGIN:-lead}" ;;
+  "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit | replayonly | rulesetreplay
     case "${FAKE_PROTECTION:-classic}" in
       classic) echo '{"strict":true,"contexts":["ci"],"checks":[{"context":"ci","app_id":null}]}' ;;
+      replayonly) echo '{"strict":true,"contexts":["lgtmgate/proof-replay"],"checks":[{"context":"lgtmgate/proof-replay","app_id":null}]}' ;;
       none403) echo '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}'
                echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
       error) echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1 ;;
@@ -63,27 +87,70 @@ case "$1 $2" in
     case "${FAKE_PROTECTION:-classic}" in
       ruleset) echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"ci"}]},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;;
       none403) echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
+      rulesetreplay) echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lgtmgate/proof-replay"}]}}]' ;;
       *) echo '[]' ;;
     esac ;;
   "api repos/"*"/pulls?state=all"*) echo "${FAKE_PR_STATE:-MERGED}" ;; # post-merge cleanup lookup (#168): the PR state word of the branch
-  "api repos/o/r/commits/"*) echo "${FAKE_HEAD_DATE:-2025-12-31T00:00:00Z}" ;; # --tick-from-review head date (#9)
+  "api repos/"*"/pulls?state=open"*) # the pull request of a branch (#831, pr-write.sh redraft); FAKE_OPEN_PRS = none | unreadable
+    case "${FAKE_OPEN_PRS:-one}" in
+      unreadable) echo "gh: HTTP 502" >&2; exit 1 ;;
+      none) ;;
+      *) draft=false; [ -z "${FAKE_DRAFT:-}" ] || draft=true
+         [ ! -e "$FAKE_LOG.undone" ] || draft=true; [ ! -e "$FAKE_LOG.ready" ] || draft=false
+         printf '[{"number":7,"draft":%s}]' "$draft" | jq -r "${!#}" ;;
+    esac ;;
+  "api repos/o/r") echo "${FAKE_DEFAULT:-main}" ;; # the default branch of the repository (#756)
   "api repos/o/r/pulls/7")
     case "$*" in
+      *base.ref*) echo "${FAKE_BASE:-main}" ;; # the base branch of the pull request (#756)
+      *head.ref*) echo "${FAKE_BRANCH:-feat/x}" ;; # the head branch (#755 list gate)
       *head.sha*) echo "${FAKE_HEAD_SHA:-$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")}" ;; # the real remote head; FAKE_HEAD_SHA = a lagging REST read (#157)
+      *"--jq .state"*) echo "${FAKE_OPEN_STATE:-open}" ;; # the state and draft flag of the ready replay (#822)
+      *"--jq .draft"*) # false unless a case asks for a draft (FAKE_DRAFT, FAKE_READY_NOOP) or ran `pr ready --undo` (#831)
+        [ "${FAKE_DRAFT:-}" != unreadable ] || { echo "gh: HTTP 502" >&2; exit 1; }
+        draft=false; [ -z "${FAKE_DRAFT:-}${FAKE_READY_NOOP:-}" ] || draft=true
+        [ ! -e "$FAKE_LOG.undone" ] || draft=true; [ ! -e "$FAKE_LOG.ready" ] || draft=false
+        echo "$draft" ;;
       *merged_at*) [ "${FAKE_MERGED:-true}" = true ] && echo "2026-10-01T00:00:00Z" || echo null ;;
       *) echo "${FAKE_MERGED:-true}" ;;
     esac ;;
   "api repos/o/r/issues/"*)
+    case "$2" in
+      */sub_issues) # the parent-close gate (#656): <n>.children = the sub-issues payload, filtered by the --jq expression (last argument)
+        pnum="$(printf '%s' "$2" | sed -E 's#^repos/o/r/issues/0*([0-9]+)/.*#\1#')"
+        [ -e "$FAKE_ISSUES/$pnum.children.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; }
+        [ -e "$FAKE_ISSUES/$pnum.children.404" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+        if [ -f "$FAKE_ISSUES/$pnum.children" ]; then jq -r "${!#}" "$FAKE_ISSUES/$pnum.children"; fi
+        exit 0 ;;
+    esac
     inum="$(printf '%s' "${2##*/}" | sed -E 's/^0+([0-9])/\1/')" # the real API serves issue 30 for /issues/030
     [ -e "$FAKE_ISSUES/$inum.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; } # <n>.fail: the REST read of issue <n> errors (#174)
     case "$*" in
-      *comments*) cat "$FAKE_COMMENTS" 2>/dev/null || echo '[]' ;; # --tick-from-review (#9)
+      *comments*) # the review verdicts (#157); #755: an issue with its own file $FAKE_ISSUES/<n>.comments (its frozen list), else the same comments
+        cnum="$(printf '%s' "$2" | sed -E 's#^repos/o/r/issues/0*([0-9]+)/.*#\1#')"
+        if [ -e "$FAKE_ISSUES/$cnum.404" ]; then # <n>.404: no issue <n> (the observed answer: body on stdout, status on stderr)
+          echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/issues/comments#list-issue-comments","status":"404"}'
+          echo "gh: Not Found (HTTP 404)" >&2; exit 1
+        fi
+        [ -e "$FAKE_ISSUES/$cnum.comments.fail" ] && { echo "gh: HTTP 502" >&2; exit 1; } # <n>.comments.fail: the comments read of <n> errors
+        served="$FAKE_ISSUES/$cnum.comments"; [ -f "$served" ] || served="${FAKE_COMMENTS:-}"
+        case "$*" in
+          *@json*) [ ! -f "$served" ] || jq -r "${!#}" "$served" ;; # templates/frozen-list.cjs reads one body per line (#831)
+          *) cat "$served" 2>/dev/null || echo '[]' ;;
+        esac ;;
       *labels*) n="$inum"; cat "$FAKE_ISSUES/$n.labels" 2>/dev/null || echo "closed" ;; # declared-exception lookup (#122)
       *) n="$inum"; cat "$FAKE_ISSUES/$n" 2>/dev/null || echo open ;;
     esac ;;
   "api -X") case "$*" in
-      *"PATCH repos/o/r/pulls/7"*) # --tick-from-review (#9): record the PATCH, update the served body
+      *"PATCH repos/o/r/pulls/7"*) # the proof replay (#756): record the PATCH, update the served body
+        [ -z "${FAKE_PATCH_FAIL:-}" ] || { echo "gh: HTTP 403" >&2; exit 1; }
         all="$*"; f="${all##*body=@}"; cp "$f" "$FAKE_BODY" && cp "$f" "$FAKE_LOG.patch" ;;
+      *"POST repos/o/r/issues/7/comments"*) # the replay comment (#756): every posted body is kept
+        [ -z "${FAKE_COMMENT_FAIL:-}" ] || { echo "gh: HTTP 403" >&2; exit 1; }
+        all="$*"; f="${all##*body=@}"; cat "$f" >> "$FAKE_LOG.comment"
+        [ -z "${FAKE_BASE_MOVES:-}" ] || git --git-dir="$FAKE_REMOTE" update-ref refs/heads/main "$FAKE_BASE_MOVES" ;; # a merge lands on the base during the replay
+      *"POST repos/o/r/statuses/"*) # the commit status (#822), the call is in the log; FAKE_STATUS_FAIL errors
+        [ -z "${FAKE_STATUS_FAIL:-}" ] || { echo "gh: HTTP 403" >&2; exit 1; } ;;
       *"issues/"*) ;; *) echo "fake gh: unexpected: $*" >&2; exit 99 ;; esac ;;
   *) echo "fake gh: unexpected: $*" >&2; exit 99 ;;
 esac
@@ -114,23 +181,25 @@ setup() {
     && printf '{\n  "name": "lgtmgate",\n  "version": "0.8.80",\n  "x": 1\n}\n' > .claude-plugin/plugin.json \
     && printf "const BUILD = { plugin: 'lgtmgate', version: '0.8.80', cutFrom: 'abc1234' }\n" > workflows/deliver-pipeline.js \
     && git add -A && git commit -qm init && git push -q origin HEAD:main \
-    && git checkout -q -b feat/x && echo change > f.txt && git add -A && git commit -qm feat \
-    && git push -q origin feat/x ) >/dev/null 2>&1
+    && git checkout -q -b "${LM_BRANCH:-feat/x}" && echo change > f.txt && git add -A && git commit -qm feat \
+    && git push -q origin "${LM_BRANCH:-feat/x}" ) >/dev/null 2>&1
   echo "$d"
 }
 
 review_at() { # <dir> <sha>: $d/comments.json = one multi-line verdict whose marker carries <sha> (pages concatenated like gh --paginate)
   printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nevery box proven"}]\n' "$2" > "$1/comments.json"
 }
-head_of() { git --git-dir="$1/origin.git" rev-parse feat/x; }
+head_of() { git --git-dir="$1/origin.git" rev-parse "${LM_BRANCH:-feat/x}"; }
 run() { # <dir> <body-file> [checks-rc]; serves a review on the CURRENT head unless $d/comments.keep pins the fixture (#157)
   local d="$1"
   [ -e "$d/comments.keep" ] || review_at "$d" "$(head_of "$d")"
-  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.noreq" "$d/log.pending"; mkdir -p "$d/issues"
+  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.comment" "$d/log.noreq" "$d/log.pending" "$d/log.ready" "$d/log.undone"; mkdir -p "$d/issues"
+  cp "$2" "$d/body.md" # the served body is a copy: a PATCH rewrites it, never the case's own file
   [ -n "${FAKE_STALE:-}" ] && echo "$FAKE_STALE" > "$d/log.stale"
   printf '#!/bin/sh\necho "$1" >> "%s/pushes"\n' "$d" > "$d/origin.git/hooks/update"; chmod +x "$d/origin.git/hooks/update"
-  ( cd "${RUN_CWD:-$d/work}" && PATH="$BASE/bin:$PATH" FAKE_LOG="$d/log" FAKE_BODY="$2" FAKE_BRANCH=feat/x \
-      FAKE_REMOTE="$d/origin.git" FAKE_CHECKS_RC="${3:-0}" FAKE_ISSUES="$d/issues" FAKE_COMMENTS="$d/comments.json" LEAD_MERGE_POLL_SLEEP=0 bash "$SCRIPT" 7 -R o/r $RUN_FLAGS ) > "$d/out" 2>&1
+  # env -u SANDBOX_RUNTIME (#756): the fixture runs the replay even when the suite itself runs inside a harness sandbox
+  ( cd "${RUN_CWD:-$d/work}" && PATH="$BASE/bin:$PATH" FAKE_LOG="$d/log" FAKE_BODY="$d/body.md" FAKE_BRANCH="${LM_BRANCH:-feat/x}" \
+      FAKE_REMOTE="$d/origin.git" FAKE_CHECKS_RC="${3:-0}" FAKE_ISSUES="$d/issues" FAKE_COMMENTS="$d/comments.json" LEAD_MERGE_POLL_SLEEP=0 env -u SANDBOX_RUNTIME ${RUN_ENV:-} bash "$SCRIPT" 7 -R o/r $RUN_FLAGS ) > "$d/out" 2>&1
 }
 # push a commit to origin/main from a second clone: main_commit <dir> <bump 0|1> <file> <content>
 main_commit() {

@@ -1,0 +1,119 @@
+{
+  "name": "776-frozen-list-publish-command-form",
+  "note": "Issue 776 (synthetic shape: the harness refusal of the publication command is known from an agent record only, no raw capture). In a session started with `claude -w` the probe command carried the whole list body and was refused, so no record existed (VERIFY fail reason=no-record), and the base engine went on fail-open to plan-ready. The command now carries no list body, and a publication with no record is tried once more, then ends plan-died naming command-not-run, with no developer call.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 776,
+    "brief": "the acceptance list is frozen and versioned",
+    "worktreePath": "/wt/root/issue-776",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-776-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-776-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=5017e636588f681e86ac3bc9d60a798ee696772c5f2e45d73ece7eec51669c3c json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=5017e636588f681e86ac3bc9d60a798ee696772c5f2e45d73ece7eec51669c3c json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-776-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-776-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=1d6f7b258ac7d74810343bb697298921fc4dd16d013181f537538c98d11ed733 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=1d6f7b258ac7d74810343bb697298921fc4dd16d013181f537538c98d11ed733 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "diagnose-issue-776": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-776-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the label is formatted per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the renderer rejects an unknown locale with a named error",
+          "humanGate": false,
+          "command": "node reject.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "a person judges the wording",
+          "humanGate": true
+        }
+      ]
+    },
+    "plan-check-776-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-776-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05768afe7caa709522374fdde49f0011375355d9aa37ab0e8ce712d598caf8c0 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=c8168d92751f9ebc7f589763587ac6ced8b180aed9be258e3d933c1075978080"
+    },
+    "probe-776-pr-write-frozen-list-v1-r0": {
+      "line": "",
+      "verify": "VERIFY fail reason=no-record"
+    },
+    "probe-776-pr-write-frozen-list-v1-r1": {
+      "line": "",
+      "verify": "VERIFY fail reason=no-record"
+    },
+    "probe-776-pr-write-run-state-plan-died-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=dff25d562b7d3c2f964d687785b2fc9b65cd253f7a7bc07ef81561ebb707749e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok linesha=6d0c6d3901622b8f8aa053827928eafc8f74d737c998f2aa68eee9cc3c4d4eb2"
+    }
+  },
+  "expect": {
+    "status": "plan-died",
+    "reason": "frozen-list-unpublished: version 1 of the acceptance list of issue #776 could not be published and read back (command-not-run); nothing was dispatched; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unpublished)",
+    "callLabelsAbsent": [
+      "nick-"
+    ],
+    "logsInclude": [
+      "probe failed (command-not-run)"
+    ],
+    "promptIncludes": {
+      "label": "probe-776-pr-write-frozen-list-v1-r0",
+      "includes": [
+        "pr-write.sh",
+        "--digest"
+      ]
+    },
+    "promptExcludes": [
+      {
+        "label": "probe-776-pr-write-frozen-list-v1-r0",
+        "excludes": [
+          "--body-b64"
+        ]
+      },
+      {
+        "label": "probe-776-pr-write-frozen-list-v1-r1",
+        "excludes": [
+          "--body-b64"
+        ]
+      }
+    ]
+  }
+}

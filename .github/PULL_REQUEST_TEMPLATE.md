@@ -6,7 +6,7 @@ Closes #
 
 ## Acceptance checklist
 
-<!-- Copied verbatim from Sam's plan; the merge script refuses any unchecked box between the markers. -->
+<!-- Copied verbatim from Sam's plan; the merge script refuses any unchecked box between the markers, a review verdict that is not LGTM on the head, and (for a pull request linked to an issue) a frozen list that is absent, edited or not conforming. -->
 <!-- acceptance:start -->
 - [ ] <verifiable criterion>
 <!-- acceptance:end -->

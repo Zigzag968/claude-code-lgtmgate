@@ -11,7 +11,7 @@
   },
   "calls": {
     "probe-195-lines-plugin-version-r0": {
-      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=04a3b298c7222033c50a5be9695ec431a34feae137849a6055cd4690226f4a11 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=08b8fc8264c9e2528de63035cc6ffe339eba0f7aafa910aeca1cee9d6ecabd09 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
       "verify": "VERIFY fail reason=no-attestation"
     }
   },
