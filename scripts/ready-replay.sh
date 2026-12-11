@@ -47,7 +47,7 @@ export LM_SANDBOX_ACCEPTED=1 # after the sources, which empty it: this script ru
 export MANIFEST=".claude-plugin/plugin.json"
 export WORKFLOW="workflows/deliver-pipeline.js"
 export LM_PREFIX="ready-replay"
-export LM_RERUN="scripts/ready-replay.sh"
+export LM_RERUN="lgtmgate-ready-replay" # the command a consumer repository can run: it holds no scripts/ready-replay.sh
 export LM_NO_POST=1 # no comment before the run: a refused pre-check writes nothing
 export LM_REPLAY_SHA LM_RECORD_TREE
 body="" # set by acceptance_read_pr_body
@@ -159,6 +159,28 @@ rr_read_pull_request() {
   acceptance_read_pr_body "$PR" "$REPO" || env_die "cannot read PR #$PR body (or it holds a NUL byte)"
 }
 
+rr_fetch() { # <clone>
+  git -C "$1" fetch --quiet origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/heads/$LM_DEFAULT:refs/remotes/origin/$LM_DEFAULT" \
+    "+refs/heads/$head_branch:refs/remotes/origin/$head_branch"
+}
+
+# A sandbox hides the SSH keys (#885): an SSH origin is then read over HTTPS with the GitHub CLI. The settings travel in
+# GIT_CONFIG_PARAMETERS, so every later git read of origin has them too: the clones of the replay and the box commands.
+rr_over_https() { # <origin url>
+  local https host
+  [ -n "${SANDBOX_RUNTIME:-}" ] || return 1
+  case "$1" in
+    ssh://*) ;;
+    /*|*://*) return 1 ;;
+    *) case "${1%%/*}" in *:*) ;; *) return 1 ;; esac ;;
+  esac
+  https="$(gh api "repos/$REPO" --jq .clone_url)" || return 1
+  [ -n "$https" ] || return 1
+  host="${https%/*/*}"
+  export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'url.$https.insteadOf=$1' 'credential.$host.helper=' 'credential.$host.helper=!gh auth git-credential'"
+  echo "ready-replay: the SSH origin cannot be read from the sandbox, reading it over HTTPS with the GitHub CLI"
+}
+
 # A clone of the local repository, detached on the PR head, so the user's checkout is never written.
 rr_clone() {
   local url clone
@@ -175,8 +197,7 @@ rr_clone() {
   git -C "$clone" config user.name ready-replay
   git -C "$clone" config user.email ready-replay@localhost
   git -C "$clone" config commit.gpgsign false
-  git -C "$clone" fetch --quiet origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/heads/$LM_DEFAULT:refs/remotes/origin/$LM_DEFAULT" \
-    "+refs/heads/$head_branch:refs/remotes/origin/$head_branch" || lm_replay_refuse replay-network "origin cannot be fetched" 3
+  rr_fetch "$clone" || { rr_over_https "$url" && rr_fetch "$clone"; } || lm_replay_refuse replay-network "origin cannot be fetched" 3
   git -C "$clone" checkout --quiet --detach "$pr_head" || lm_replay_refuse replay-clone "the PR head $pr_head cannot be checked out" 3
   cd "$clone"
 }
@@ -316,7 +337,7 @@ rr_run() {
     3) lm_replay_say "${out%%	*}" "${out#*	}"; exit 3 ;;
     4) steps="${out#*	}"
        [ -z "$LM_REPLAY_NAMES" ] || echo "steps=${steps%% *}" >> "$LM_REPLAY_NAMES"
-       echo "ready-replay: PAUSED replay-resume: ${out#*	}; run scripts/ready-replay.sh $PR --slice $RR_SLICE again; see docs/consumer-reference.md (replay-resume)" >&2; exit 4 ;;
+       echo "ready-replay: PAUSED replay-resume: ${out#*	}; run $LM_RERUN $PR --slice $RR_SLICE again; see docs/consumer-reference.md (replay-resume)" >&2; exit 4 ;;
     *) env_die "the proof replay did not finish (exit $rc); nothing ticked" ;;
   esac
 }

@@ -49,7 +49,7 @@ case_ready_green() {
   check_that "green: the ticks before the status" test "$(line_of 'PATCH repos/o/r/pulls/7')" -lt "$(line_of 'POST repos/o/r/statuses/')"
   check_that "green: the status before the undraft" test "$(line_of 'POST repos/o/r/statuses/')" -lt "$(line_of 'gh pr ready')"
   check_that "green: the command boxes ticked, the gate untouched" test "$(boxes 1 2 3)" = '[x][x][x]'
-  check_that "green: the comment names the script" said 'Proof replay posted by scripts/ready-replay.sh: GREEN'
+  check_that "green: the comment names the script" said 'Proof replay posted by lgtmgate-ready-replay: GREEN'
   check_that "green: the comment names the PR head" said "Replayed SHA: $head."
   check_that "green: the record holds the base tip" field_is "$D/log.comment" "base=$base"
   check_that "green: the user checkout is not written" test "$(cd "$D/work" && git rev-parse HEAD)" = "$before_head" -a "$(cd "$D/work" && git status --porcelain)" = "$before_state"
@@ -156,7 +156,7 @@ case_ready_all_reds() {
   expect_ready_refusal "all-reds: a red list refuses" 'ready-replay: REFUSED replay-red: box ac:2 expected 0, got 1 then 1 (retry)' 1
   check_that "all-reds: the second red box is returned too" has 'ready-replay: REFUSED replay-red: box ac:3 expected 0, got 2 then 2 (retry)'
   check_that "all-reds: a hollow box is returned beside them" has 'ready-replay: REFUSED replay-hollow: change box ac:4'
-  check_that "all-reds: the refusal names the script to run again" has 'then run scripts/ready-replay.sh 7 again; see docs/consumer-reference.md (replay-red)'
+  check_that "all-reds: the refusal names the script to run again" has 'then run lgtmgate-ready-replay 7 again; see docs/consumer-reference.md (replay-red)'
   check_that "all-reds: one record" test "$(grep -c '^<!-- pipeline-proof-replay ' "$D/log.comment")" = 1
   check_that "all-reds: the record verdict: a hollow box is a wrong proof" field_is "$D/log.comment" verdict=proof-wrong
   check_that "all-reds: the record names every refused box" field_is "$D/log.comment" red=2,3,4
