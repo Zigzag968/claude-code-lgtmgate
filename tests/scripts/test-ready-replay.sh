@@ -121,7 +121,7 @@ case_ready_redraft() {
   check_that "redraft: the pull request is redrafted before the post" test "$(line_of 'gh pr ready 7 --undo')" -lt "$(line_of 'gh issue comment 9')"
 }
 
-ALL="green write-failure all-reds prechecks status slices sandbox probe-rule resume-sandbox resume-prepare empty-prepare draft-refusal record-reuse redraft proof-wrong standing stale-slice redraft-unreadable"
+ALL="green write-failure all-reds prechecks status slices sandbox ssh-origin network-remedy probe-rule resume-sandbox resume-prepare empty-prepare draft-refusal record-reuse redraft proof-wrong standing stale-slice redraft-unreadable"
 SELECTED="${1:-$ALL}"
 for name in $SELECTED; do
   case " $ALL " in
