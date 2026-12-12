@@ -15,6 +15,7 @@
 //        node scripts/runtime/init-specifics.cjs [--root <repo>] --propose [--plugin-version <x.y.z>] [--lanes a,b]   readable proposal, writes nothing
 //        node scripts/runtime/init-specifics.cjs [--root <repo>] --lanes ios,web          create only sam|nick|morgan.<lane>.md (#271)
 //        node scripts/runtime/init-specifics.cjs [--root <repo>] --answers <file.json>     create the missing stubs, then write the owner's answers into the pristine ones (#669)
+//        node scripts/runtime/init-specifics.cjs [--root <repo>] --answers <file.json> --full   init without a question (scripts/lib/init-full.cjs, #669)
 // Stdout (write mode): one JSON line {"created":[...],"kept":[...]} (relative paths, fixed role order; lane files after the role files).
 // --answers: a JSON object, one key per QUESTIONS name; a shared question holds a string, a per-role question an object keyed by
 //        role; the string 'default' leaves that stub line untouched. All validation happens before any write; an answer is appended
@@ -22,7 +23,8 @@
 // Exit:  0 ok · 2 usage (a lane name outside [a-z0-9-]{1,24} or a role outside sam|nick|morgan included), an absent or non-object config
 //        for --config (file untouched), or a folder that cannot be created.
 // Writes only inside <root>/.claude/lgtmgate/, only a file that does not exist (open flag wx): an existing
-// path (file, symlink, directory) is kept and never opened.
+// path (file, symlink, directory) is kept and never opened. --config and --answers --full write more, as said above
+// and in scripts/lib/init-full.cjs (stdout {"written","kept","default","ignored","notListed"}).
 // Lead allow rule: Bash(node */scripts/runtime/init-specifics.cjs:*)
 
 const fs = require('fs')
@@ -235,6 +237,11 @@ function contextFileRefusals(root, paths) {
   return classifyLanes(['Sam'], done, { Sam: paths }, { Sam: [] }, DIR).errors
 }
 
+// The files of a detection the content screen reads: the rule files and the specifics the owner edited.
+function ownedPaths(d) {
+  return [...d.rules.map((r) => r.path), ...d.existing.filter((entry) => entry.present && !entry.pristine).map((entry) => entry.path), ...d.laneFiles.filter((f) => !f.pristine).map((f) => f.path)]
+}
+
 function propose(root, versionToWrite, lanes = []) {
   const d = detect(root)
   const list = (a) => (a.length ? a.join(', ') : 'none')
@@ -263,8 +270,7 @@ function propose(root, versionToWrite, lanes = []) {
     else if (f.pristine) lines.push(`  keep ${p} (stub unchanged)`)
     else lines.push(`  keep ${p} (edited by the owner, never touched)`)
   }
-  const owned = [...d.rules.map((r) => r.path), ...d.existing.filter((entry) => entry.present && !entry.pristine).map((entry) => entry.path), ...d.laneFiles.filter((f) => !f.pristine).map((f) => f.path)]
-  const refused = screenRefusals(root, owned)
+  const refused = screenRefusals(root, ownedPaths(d))
   if (refused.length > 0) lines.push('refused by the content screen (/lgtmgate:deliver stops with exit 3 on these)', ...refused.map((r) => `  ${r}`))
   const listed = contextFileRefusals(root, d.rules.map((r) => r.path))
   if (listed.length > 0) lines.push('refused if listed under agentContext (/lgtmgate:deliver stops with exit 2 on these)', ...listed.map((r) => `  ${r}`), `  ${CONTEXT_FILE_HINT}`)
@@ -301,13 +307,17 @@ function writeStubs(root, lanes = []) {
   return { created, kept }
 }
 
-// Validates the whole answers object before any write; returns [{ question, role, value }] in QUESTIONS order, value 'default' kept.
-function parseAnswers(file) {
+function readAnswersFile(file) {
   let raw
   try { raw = fs.readFileSync(file, 'utf8') } catch (error) { throw new Error(`answers: cannot read the file ${JSON.stringify(file)} ${ANSWERS_POINTER}`) }
   let data
   try { data = JSON.parse(raw) } catch (error) { throw new Error(`answers: the file is not valid JSON ${ANSWERS_POINTER}`) }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) throw new Error(`answers: the file must hold a JSON object ${ANSWERS_POINTER}`)
+  return data
+}
+
+// Validates the whole answers object before any write; returns [{ question, role, value }] in QUESTIONS order, value 'default' kept.
+function validateAnswers(data) {
   const names = QUESTIONS.map((q) => q.name)
   for (const key of Object.keys(data)) {
     if (!names.includes(key)) throw new Error(`answers: unknown question ${JSON.stringify(key)}, expected one of ${names.map((n) => JSON.stringify(n)).join(', ')} ${ANSWERS_POINTER}`)
@@ -339,8 +349,7 @@ function parseAnswers(file) {
 }
 
 // Creates the missing stubs, then appends the answers to each role file that is still byte-equal to its stub (O_NOFOLLOW: a symlink is kept).
-function writeAnswers(root, file) {
-  const answers = parseAnswers(file)
+function writeAnswers(root, answers) {
   writeStubs(root)
   const written = []
   const kept = []
@@ -409,10 +418,10 @@ function expandLanes(entries) {
   return pairs
 }
 
-const USAGE = 'usage: init-specifics.cjs [--root <repo>] [--detect | --propose [--plugin-version <x.y.z>] | --config [--plugin-version <x.y.z>]] [--lanes a,b | a:sam,b:nick] | [--root <repo>] --answers <file.json>'
+const USAGE = 'usage: init-specifics.cjs [--root <repo>] [--detect | --propose [--plugin-version <x.y.z>] | --config [--plugin-version <x.y.z>]] [--lanes a,b | a:sam,b:nick] | [--root <repo>] --answers <file.json> [--full]'
 
 function main(argv) {
-  const o = { root: process.cwd(), mode: 'write', version: null, lanes: [], answers: null }
+  const o = { root: process.cwd(), mode: 'write', version: null, lanes: [], answers: null, full: false }
   for (let index = 0; index < argv.length; index++) {
     const a = argv[index]
     const value = () => {
@@ -428,6 +437,7 @@ function main(argv) {
         o.lanes = expandLanes(value().split(','))
       }
       else if (a === '--answers') o.answers = value()
+      else if (a === '--full') o.full = true
       else if (a === '--config') o.mode = 'config'
       else throw new Error(`unknown argument: ${a}`)
     } catch (error) {
@@ -443,8 +453,14 @@ function main(argv) {
     process.stderr.write(`init-specifics: --answers cannot be combined with another mode or --lanes\n${USAGE}\n`)
     return 2
   }
+  if (o.full && o.answers === null) {
+    process.stderr.write(`init-specifics: --full needs --answers\n${USAGE}\n`)
+    return 2
+  }
   try {
-    if (o.answers !== null) process.stdout.write(JSON.stringify(writeAnswers(o.root, o.answers)) + '\n')
+    // Required here, not at the top: init-full.cjs requires this file.
+    if (o.full) process.stdout.write(JSON.stringify(require('../lib/init-full.cjs').runFull(o.root, readAnswersFile(o.answers))) + '\n')
+    else if (o.answers !== null) process.stdout.write(JSON.stringify(writeAnswers(o.root, validateAnswers(readAnswersFile(o.answers)))) + '\n')
     else if (o.mode === 'detect') process.stdout.write(JSON.stringify(detect(o.root)) + '\n')
     else if (o.mode === 'config') process.stdout.write(JSON.stringify(setConfigKeys(o.root, o.version || pluginVersion())) + '\n')
     else if (o.mode === 'propose') process.stdout.write(propose(o.root, o.version || pluginVersion(), o.lanes))
@@ -464,6 +480,9 @@ function isInitStub(relativePath, text) {
   return m !== null && LANE_ROLES.includes(m[1]) && laneStub(m[1], m[2]) === text
 }
 
-module.exports = { STUBS, ROLE_FILES, laneStub, isInitStub, detect, propose, writeStubs, QUESTIONS, writeAnswers }
+module.exports = {
+  STUBS, ROLE_FILES, laneStub, isInitStub, detect, propose, writeStubs, QUESTIONS, writeAnswers,
+  DIR, ANSWERS_POINTER, validateAnswers, ownedPaths, screenRefusals, contextFileRefusals, expandLanes, setConfigKeys, pluginVersion,
+}
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2))
