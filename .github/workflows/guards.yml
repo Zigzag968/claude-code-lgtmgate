@@ -81,6 +81,8 @@ jobs:
         run: bash tests/scripts/test-init-specifics.sh
       - name: init-answers self-test
         run: bash tests/scripts/test-init-answers.sh
+      - name: init-full self-test
+        run: bash tests/scripts/test-init-full.sh
       - name: config-check self-test
         run: bash tests/scripts/test-config-check.sh
       - name: template-drift self-test
