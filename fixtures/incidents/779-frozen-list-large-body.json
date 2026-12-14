@@ -23,12 +23,12 @@
       "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
     },
     "probe-779-pr-write-run-state-plan-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=03ba05d3d331bedd59dba862f1731384e415247c2e227a3f69744f526a87633a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=03ba05d3d331bedd59dba862f1731384e415247c2e227a3f69744f526a87633a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8f98d14260909c9d972cee77014f03e0cb92d30e7d92cdee8160e9a123428e23 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8f98d14260909c9d972cee77014f03e0cb92d30e7d92cdee8160e9a123428e23 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-779-pr-write-run-state-plan-ready-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8fee5f801c9eef3c54b2859f5de8ada2ca40b1670b77d42f13a4f3bfad45a33b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8fee5f801c9eef3c54b2859f5de8ada2ca40b1670b77d42f13a4f3bfad45a33b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ac25e294d4ecd1a7f811ff3b9147fae56b68f8f142f77a5d672f0d44163a7743 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ac25e294d4ecd1a7f811ff3b9147fae56b68f8f142f77a5d672f0d44163a7743 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-779-lines-plan-digest-r0": {
       "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=8184972b7d7865532b4128407e001687a2849a7cafce30b174dec8a5da5987b5 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
@@ -269,12 +269,12 @@
       "issues": []
     },
     "probe-779-lines-frozen-list-r0": {
-      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=5a4b0161e37ba2434ea26ca7540b95c162f4dae030e1a61b7c72c1b45ded0bab json={\"lines\":[]}",
-      "verify": "VERIFY ok linesha=b624bb160a777e34091b10e78a92ddbf4f8c71943da55cd32e854ada415e291a"
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=bfde9971ef82a32cf2433e59eb93196c220f119384740fbe8564c0270c401741 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=443f7755d0255a3b170b46182cbbc682d6976d392dc43aba9f5919f77d2e0449"
     },
     "probe-779-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=14dd7831262c7b3d24b9622f1d42ecc065e2c4ba21a51283255287549a8954a0 cmd=16d9373b9e112b2463e54a1e93ed0c221cc4ca88e6b4cfda0f50e436a42a775d json={\"op\":\"frozen-list\",\"result\":\"written\",\"reason\":null,\"bytes\":31950}",
-      "verify": "VERIFY ok linesha=68104e1f7130a8c58456e458a4ec64057bf0afae24f9bd04462cf616a8fabfc1"
+      "line": "PROBE name=pr-write exit=0 sha=14dd7831262c7b3d24b9622f1d42ecc065e2c4ba21a51283255287549a8954a0 cmd=10a8976de8d35657bcc5adc6c753d787164fddaeb2aa898b6b6112def93a0017 json={\"op\":\"frozen-list\",\"result\":\"written\",\"reason\":null,\"bytes\":31950}",
+      "verify": "VERIFY ok linesha=92c5afee400b2a3a4d6b37daabf4bb73bf0c912738cf09ce9aff7b9f2543a93a"
     }
   },
   "expect": {

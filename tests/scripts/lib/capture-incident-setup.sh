@@ -36,10 +36,10 @@ const VPROBE = 'probe-123-lines-plugin-version-r0'
 const engineSrc = fs.readFileSync(path.join(process.env.ROOT, 'workflows/deliver-pipeline.js'), 'utf8')
 const ENGINE = /const BUILD = \{[^}]*\bversion: '([^']+)'/.exec(engineSrc)[1]
 const sha = (x) => require('crypto').createHash('sha256').update(x).digest('hex')
-const cmdFor = (root) => {
-  const blk = engineSrc.slice(engineSrc.indexOf('// --- pluginVersion:start ---'), engineSrc.indexOf('// --- pluginVersion:end ---'))
-  return new Function(blk + '\nreturn pluginVersionCommand')()(root)
-}
+const blockOf = (name) => engineSrc.slice(engineSrc.indexOf('// --- ' + name + ':start ---'), engineSrc.indexOf('// --- ' + name + ':end ---'))
+const padForBase64 = new Function(blockOf('base64Utf8') + '\nreturn padForBase64')()
+// the version probe is a b64 probe: the engine hashes the padded command (#846)
+const cmdFor = (root) => padForBase64(new Function(blockOf('pluginVersion') + '\nreturn pluginVersionCommand')()(root))
 const OLDROOT = '/cache/lgtmgate/1.0.0-beta.3'
 const live = {
   liveversion: [ENGINE, null], oldrun: ['1.0.0-beta.3', OLDROOT], skewrun: ['1.0.0-beta.3', OLDROOT],

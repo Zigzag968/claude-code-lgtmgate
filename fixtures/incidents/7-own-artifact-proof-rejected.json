@@ -30,8 +30,8 @@
       "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=a0350b905a12c8539835966258bf4e77b2ac7a6e555d53eb245209e8e73a8305 cmd=07bd731f6325e2aa322e79fb0b6d1d1bd3e0b03cd9edf939ba4fddae8607678f json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}"
     },
     "probe-123-pr-write-run-state-review-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=88f2b82c0ca3321187f854a28473fd9c3dc8de9638ad0e324e1f0986507e4526 cmd=b547e8a96599c1d4b3c8383ae2e28f05a5a72145566fbd04316178649412628d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=88f2b82c0ca3321187f854a28473fd9c3dc8de9638ad0e324e1f0986507e4526 cmd=b547e8a96599c1d4b3c8383ae2e28f05a5a72145566fbd04316178649412628d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=88f2b82c0ca3321187f854a28473fd9c3dc8de9638ad0e324e1f0986507e4526 cmd=7139d2cb1275def4a02a3d0af2c15fd93694aba5163cf88cf71f2069e06fccf8 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=88f2b82c0ca3321187f854a28473fd9c3dc8de9638ad0e324e1f0986507e4526 cmd=7139d2cb1275def4a02a3d0af2c15fd93694aba5163cf88cf71f2069e06fccf8 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-123-preflight-branch-r0": {
       "line": "PROBE name=preflight exit=0 sha=4c8e6011d37fc7edec386bff6b0a1952879b6fdda948581d5b81468c9d38a25c cmd=64c124979980933aeae1bd72253ccf05b18fbfc9f9a77e1fc74098856b4dd6ec json={\"mode\":\"branch\",\"headRef\":\"feat/issue-123\",\"branchPrefix\":\"feat/\"}",
@@ -77,16 +77,16 @@
       "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=fa81c4ff3396c791c7b014848d6b626267ae7220607376f50922a236c401b922 cmd=dc03cbf0837aacabd63dd8441dd621589cbed7282d90160467b3dfbf22d87782 json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"feat/issue-123\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false,\"files\":[\"report.txt\"]}"
     },
     "probe-123-pr-write-run-state-escalate-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=b7ada72ac4568831f548b78af5c3ccde01c60664f6ed413920709a34e02a877a cmd=986f0b4ba8d580ee2b65c8e438126f978d1a1e8e93c23bc4476c454ca504cfc4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=b7ada72ac4568831f548b78af5c3ccde01c60664f6ed413920709a34e02a877a cmd=986f0b4ba8d580ee2b65c8e438126f978d1a1e8e93c23bc4476c454ca504cfc4 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=b7ada72ac4568831f548b78af5c3ccde01c60664f6ed413920709a34e02a877a cmd=ea73de5d2dc3b87e3e0c0ff3c4a7cac08b2ee51eddf8cf1ce887b60f470d2407 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=b7ada72ac4568831f548b78af5c3ccde01c60664f6ed413920709a34e02a877a cmd=ea73de5d2dc3b87e3e0c0ff3c4a7cac08b2ee51eddf8cf1ce887b60f470d2407 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-123-lines-frozen-list-resume-r0": {
-      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false}]}\"]}",
-      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=05ace2c0262aff8189986db0f5f2cf918ac60d00f066ad29ea823e2efc893979 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false}]}\"]}"
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false}]}\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false}]}\"]}"
     },
     "probe-123-pr-write-list-sync-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=92c05f135feeb19ec04d86a8cd20234529340088df381dedd46c5323806d4208 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=92c05f135feeb19ec04d86a8cd20234529340088df381dedd46c5323806d4208 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
+      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=ed5986aa68152eff9de7156f2a0ec0429e93d12528f6e17951dc588dd5f25c5d json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=ed5986aa68152eff9de7156f2a0ec0429e93d12528f6e17951dc588dd5f25c5d json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
     }
   },
   "expect": {

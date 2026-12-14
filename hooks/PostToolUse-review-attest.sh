@@ -2,9 +2,9 @@
 # PostToolUse + PostToolUseFailure (Bash) - witness that a box command really ran in the review window (#631, #632).
 # Records one JSON line per Bash call of the reviewer in one of two forms: `cd '<dir>' && <rest>` (<dir> quoted the way
 # the engine writes it, each quote as '\'') or the bare command, the form Claude Code's worktree isolation guard leaves
-# the reviewer for a git box (#662). The bare form is recorded only when the payload cwd equals $CLAUDE_PROJECT_DIR
-# (trailing slashes removed on both sides; absent, empty, relative or different records nothing), under the key of the
-# cd line built from that directory. cwd comes from session tracking (anthropics/claude-code#76708).
+# the reviewer for a git box (#662). The bare form takes <dir> from the payload cwd (trailing slashes removed; absent,
+# empty, relative or holding a control character records nothing), keyed as the cd line of that directory; the
+# session's launch directory plays no part (#667). cwd comes from session tracking (anthropics/claude-code#76708).
 # It records when <dir>/.pipeline/review-nonce holds a nonce.
 # The line goes to ${CLAUDE_PLUGIN_DATA}/review-attest-<nonce>.jsonl, outside the worktree: {nonce, agent_id,
 # agent_type, tool_use_id, key, event, exit, ts}. key = first 16 hex of the sha256 of the exact engine line `cd '<dir>' && <command>`;
@@ -15,7 +15,7 @@
 # Resistance to forgery: the record resists a reviewer only under an enabled Bash sandbox with the unsandboxed retry
 # denied (allowUnsandboxedCommands false, or dontAsk) and no excludedCommands pattern over a writing command;
 # otherwise it only witnesses that a call ran.
-# Prune: each append removes review-attest-*.jsonl files in the record directory older than 30 days (find -mtime +30); a run resumed later finds no record and demotes its bound boxes (fail closed) (#635).
+# Prune: each append removes review-attest-*.jsonl files in the record directory older than 30 days (find -mtime +30); a run resumed later finds no record and traces its bound boxes `box-unattested` (#635).
 # DEBT(#636): an unsandboxed retry of the reviewer's call is not detected.
 # DEBT(#640): a foreground call moved to the background at its timeout may be recorded before it exits (payload unobserved).
 # Never blocks: every failed test is a silent exit 0 with nothing written.
@@ -52,9 +52,8 @@ CMD="$(jqi -j '.tool_input.command // empty'; printf x)" || exit 0
 CMD="${CMD%x}"
 [ -n "$CMD" ] || exit 0
 
-# Two forms. Prefixed: cd '<dir>' && <rest>, <dir> decoded from the '\'' encoding. Bare: any other command, taken
-# only when the payload cwd equals $CLAUDE_PROJECT_DIR; <dir> is then that value. A prefixed command that fails a test
-# never falls back to the bare form.
+# Two forms. Prefixed: cd '<dir>' && <rest>, <dir> decoded from the '\'' encoding. Bare: any other command, <dir> taken
+# from the payload cwd. A prefixed command that fails a test never falls back to the bare form.
 ESC="'\\''"
 DIR=""
 REST=""
@@ -77,18 +76,10 @@ if [ "$S" != "$CMD" ]; then
   done
   [ -n "$REST" ] || exit 0
 else
-  CWDV="$(jqi -j '.cwd // empty'; printf x)" || exit 0
-  CWDV="${CWDV%x}"
-  PD="${CLAUDE_PROJECT_DIR:-}"
-  [ -n "$CWDV" ] && [ -n "$PD" ] || exit 0
-  case "$CWDV" in /*) ;; *) exit 0 ;; esac
-  case "$PD" in /*) ;; *) exit 0 ;; esac
-  [[ "$CWDV" =~ [[:cntrl:]] ]] && exit 0
-  [[ "$PD" =~ [[:cntrl:]] ]] && exit 0
-  while [ "${#CWDV}" -gt 1 ] && [ "${CWDV%/}" != "$CWDV" ]; do CWDV="${CWDV%/}"; done
-  while [ "${#PD}" -gt 1 ] && [ "${PD%/}" != "$PD" ]; do PD="${PD%/}"; done
-  [ "$CWDV" = "$PD" ] || exit 0
-  DIR="$CWDV"
+  DIR="$(jqi -j '.cwd // empty'; printf x)" || exit 0
+  DIR="${DIR%x}"
+  [[ "$DIR" =~ [[:cntrl:]] ]] && exit 0
+  while [ "${#DIR}" -gt 1 ] && [ "${DIR%/}" != "$DIR" ]; do DIR="${DIR%/}"; done
   QT="'"
   QD="${DIR//$QT/$ESC}"
   KEYSTR="cd '$QD' && $CMD"

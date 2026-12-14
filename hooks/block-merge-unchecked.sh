@@ -28,8 +28,13 @@
 # pipeline decide them). An unlinked pull request keeps the checks of before: no open box in the acceptance block, and for a direct merge
 # the latest sha-bearing review marker must name the head (#157, scripts/lib/review-check.sh).
 #
+# `<branchPrefix>` is the one of the repository the merge targets (#861), read over REST from its .claude/pipeline.config.json on the base
+# branch of the pull request, else on the default branch, never from the working directory; a repository with the file on neither links no
+# branch by name.
+#
 # Reads, per merge found: the pull request (body, head branch, head sha) and, for an unlinked direct merge, the PR comments; a forced head
-# branch with a `Closes #M` candidate adds one read of the comments of M; a bare `gh pr merge` first resolves its number with one read.
+# branch with a `Closes #M` candidate adds one read of the comments of M; a head holding `issue-<digit>` adds one read of the target config
+# (two when the base branch holds none); a bare `gh pr merge` first resolves its number with one read.
 #
 # Adapted for this repo: only the block delimited by <!-- acceptance:start --> ... <!-- acceptance:end --> is inspected. The PR template
 # carries other `- [ ]` boxes (remoteconfig section) that must NOT block merge. A body with no acceptance section is not gated (PRs
@@ -88,6 +93,22 @@ LC="$HOOK_DIR/../scripts/lib/list-check.cjs"
 
 SESSION_DIRECTORY="$PWD"
 LT_ROOT=""
+# The branch prefix of the repository the merge targets (#861), never of the working directory: its .claude/pipeline.config.json over
+# REST, on the base branch of the pull request, else on the default branch. Prints the prefix (`features/` when the file sets none),
+# nothing when neither ref holds the file (a repository that does not use the pipeline); 1 when it cannot be read.
+target_prefix() { # <repo> <base ref, URI-encoded> <stderr file>
+  local query text
+  for query in "?ref=$2" ""; do
+    if text="$(gh api "repos/$1/contents/.claude/pipeline.config.json$query" -H 'Accept: application/vnd.github.raw' 2>"$3")"; then
+      text="$(printf '%s' "$text" | jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0].branchPrefix | if type == "string" and . != "" then . else "features/" end else empty end' 2>/dev/null)" || return 1
+      [ -n "$text" ] || return 1
+      printf '%s' "$text"
+      return 0
+    fi
+    grep -qF '(HTTP 404)' "$3" || return 1
+  done
+  return 0
+}
 # Judge one merge: kind gh | api | script, the PR number or '-', the repository or '-', the head selector of a bare `gh pr merge` or '-'.
 # The directory is the one of the `cd` before the script call: the merge is judged from there. Returns 0 when the merge may go on; exits 2
 # (ending the hook) when it may not.
@@ -105,7 +126,7 @@ check_merge() { # <kind> <prnum|-> <repo|-> <selector|-> [<directory>]
   [ "$repo" != - ] && [ -n "$repo" ] || repo='{owner}/{repo}'
 
   # A merge with no number: the open pull request of the head branch (one read).
-  local branch owner pull body head_ref head cfg prefix linked cands m candidate_rc
+  local branch owner pull body head_ref head base_ref prefix linked cands m candidate_rc
   if [ -z "$prnum" ]; then
     branch="$selector"; [ -n "$branch" ] || branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
     [ -n "$branch" ] || unreadable "the pull request of the current branch (no branch)"
@@ -125,16 +146,20 @@ check_merge() { # <kind> <prnum|-> <repo|-> <selector|-> [<directory>]
 
   # The link to an issue (P-20): the canonical branch needs no read; a forced one reads the comments of each candidate of the body header
   # (`Closes`, `Refs`, `see`), skipping a number that does not exist as the merge script does (lm_candidate_comments).
-  cfg="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.claude/pipeline.config.json"
-  prefix="$(jq -r 'if (.branchPrefix | type) == "string" and .branchPrefix != "" then .branchPrefix else "features/" end' "$cfg" 2>/dev/null || true)"
-  [ -n "$prefix" ] || prefix="features/"
+  if [ -z "$LT_ROOT" ]; then
+    LT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/bmu-link.XXXXXX")" || unreadable "a temporary directory for the link check"
+    trap 'rm -rf "$LT_ROOT"' EXIT
+  fi
+  prefix=""
+  case "$head_ref" in
+    *issue-[1-9]*) # only such a head can be `<prefix>issue-<N>`, whatever the prefix
+      base_ref="$(printf '%s' "$pull" | jq -r '.base.ref // empty | @uri' 2>/dev/null)" || base_ref=""
+      [ -n "$base_ref" ] || unreadable "the base branch of pull request #$prnum"
+      prefix="$(target_prefix "$repo" "$base_ref" "$LT_ROOT/config.err")" || unreadable "the branch prefix of the repository of pull request #$prnum$where" ;;
+  esac
   linked="$(node "$LC" link "$head_ref" "$prefix" 2>/dev/null)" || unreadable "the link of pull request #$prnum to its issue"
   if [ "$linked" = unlinked ]; then
     cands="$(printf '%s\n' "$body" | node "$LC" refs 2>/dev/null)" || unreadable "the closing references of pull request #$prnum"
-    if [ -z "$LT_ROOT" ]; then
-      LT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/bmu-link.XXXXXX")" || unreadable "a temporary directory for the link check"
-      trap 'rm -rf "$LT_ROOT"' EXIT
-    fi
     set -- "$head_ref" "$prefix"
     for m in $cands; do
       candidate_rc=0; lm_candidate_comments "$repo" "$m" "$LT_ROOT/$m.json" 2>/dev/null || candidate_rc=$?

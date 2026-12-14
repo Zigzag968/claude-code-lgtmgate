@@ -84,16 +84,16 @@
       "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
     },
     "probe-151-pr-write-run-state-plan-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=be02830bb61dfa21547ff368d44ebd7445e0a856fc74d26794836225245df8fa json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=be02830bb61dfa21547ff368d44ebd7445e0a856fc74d26794836225245df8fa json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=a1bac1ece8ac38dfba5d4848c4090b04b84d5fef020bfa3170103167fa7de062 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=a1bac1ece8ac38dfba5d4848c4090b04b84d5fef020bfa3170103167fa7de062 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-151-pr-write-run-state-escalate-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f44ea2fb9258c96c2827c837a490ea5a09fb31f5c418d129555013f93a317345 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=f44ea2fb9258c96c2827c837a490ea5a09fb31f5c418d129555013f93a317345 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-151-lines-frozen-list-r0": {
-      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=2de0992b3f063a867b4441d90851329a3c6abfa54b21f003b04dc03849dd2387 json={\"lines\":[]}",
-      "verify": "VERIFY ok linesha=f4e6798310a1f405c3e24c1d04319dfdf305ac40fcdbc87407291165f3f1af7e"
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=1362f85d4035bfecdb4344268a01ab4cd9a7c6a19ac45251e3cc2ed915d0b618 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=02d89e6d9b622c2383ffbacd35a68b6999534e383aa8924814d6f8bfcc8b78b9"
     }
   },
   "expect": {

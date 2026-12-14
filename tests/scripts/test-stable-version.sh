@@ -27,8 +27,8 @@ VERSION_SENSITIVE=(
   'bash tests/scripts/test-capture-incident.sh'                 # reads BUILD.version, asserts no literal engine version in a capture or its summary
   'bash tests/scripts/test-run-offline.sh'                      # the @@ENGINE_VERSION@@ token, a bumped BUILD version, version probe tokenizing
   'bash tests/templates/test-probe-run.sh'                      # engine parity: a plugin root holding the engine version, one holding another
-  'FLOW_SUITE_STRICT=1 node scripts/run-flow-suite.cjs'         # the plugin-version verdict and precedence cases, BUILD.version read by the engine
-  'OFFLINE_STRICT=1 node scripts/run-offline.cjs --all fixtures' # fixtures quoting the engine version through the token
+  'node scripts/run-flow-suite.cjs'         # the plugin-version verdict and precedence cases, BUILD.version read by the engine
+  'node scripts/run-offline.cjs --all fixtures' # fixtures quoting the engine version through the token
 )
 # The counter-example: this test gets COUNTER_LINE after its first line matching COUNTER_ANCHOR (the test's own ok/bad).
 COUNTER_TEST=tests/scripts/test-run-offline.sh

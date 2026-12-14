@@ -26,8 +26,8 @@
       "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=df70c44d40d7d0dfa302aadd6fc5a8b3ef14fa8ca16cf9856f73932abae06a33 cmd=bea77369f9357ac99a7061ccc64e6c442ad44b7123b2485a3c6f4db0e1311fee json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
     },
     "probe-795-lines-frozen-list-resume-r0": {
-      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=e27e0ae2d9e1a0dc66849bfb0c98dacd64140f0bea5b5034d6eb3d2c791f4e09 json={\"lines\":[]}",
-      "verify": "VERIFY ok linesha=58b6cc7f8294afd6f3c66cab3a84bc3666d0210154e4fe6b880885340a8c548b"
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=95fcecf9aebf116cbdfd4d5ebd8f251e94802600aa130c9029833bc286dd85d0 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=570f4485786091019398748f8fce760f9a4778202264c409b3d97a31fdee5231"
     },
     "probe-795-preflight-already-done-r0": {
       "line": "PROBE name=preflight exit=0 sha=a0350b905a12c8539835966258bf4e77b2ac7a6e555d53eb245209e8e73a8305 cmd=39317557b5cafd75f772aff62ee6cceb983144719cae2b4dd78c3cbe66e81a9a json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}",

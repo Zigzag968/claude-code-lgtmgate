@@ -13,8 +13,8 @@
   },
   "calls": {
     "probe-177-lines-session-root-r0": {
-      "line": "PROBE name=lines exit=0 sha=b03e838dd43d5a01d1eab98cd3e1987c5f231fb4fe3fdd9d17e3f04e58e239e5 cmd=cafd128e4244dc869b2500a199b91f3e69fdd73cd3175db2f9acd7df0e3bdc69 json={\"lines\":[\"SESSION-ROOT:differs\"]}",
-      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=b03e838dd43d5a01d1eab98cd3e1987c5f231fb4fe3fdd9d17e3f04e58e239e5 cmd=cafd128e4244dc869b2500a199b91f3e69fdd73cd3175db2f9acd7df0e3bdc69 json={\"lines\":[\"SESSION-ROOT:differs\"]}"
+      "line": "PROBE name=lines exit=0 sha=b03e838dd43d5a01d1eab98cd3e1987c5f231fb4fe3fdd9d17e3f04e58e239e5 cmd=5ce941082ec3cded85532d428f285851b5d41e8513e57be853a8c318767434a8 json={\"lines\":[\"SESSION-ROOT:differs\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=b03e838dd43d5a01d1eab98cd3e1987c5f231fb4fe3fdd9d17e3f04e58e239e5 cmd=5ce941082ec3cded85532d428f285851b5d41e8513e57be853a8c318767434a8 json={\"lines\":[\"SESSION-ROOT:differs\"]}"
     }
   },
   "expect": {

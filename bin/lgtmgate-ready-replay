@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The ready replay as a bare command (#823): the plugin's bin/ is on the PATH of a Bash call, so the workflow, a permission
+# rule and the sandbox exception can all name it. Everything is in scripts/ready-replay.sh.
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../scripts/ready-replay.sh" "$@"

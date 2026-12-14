@@ -39,7 +39,7 @@
 //                                          // optional (object or array): in that prompt the first occurrence of each string
 //                                          // (at least 2) must appear at strictly increasing offsets
 //     }
-//   Any other `expect` key is refused (the fixture fails), so a misspelled key cannot be dropped in silence.
+//   Any other `expect` key is refused (the fixture fails), so a misspelled key cannot be dropped in silence. The prompt keys read a ` --cmd-b64 ` prompt followed by its decoded command.
 //   }
 // Multi-run format (#185), e.g. a relaunch: `runs` replaces the top-level args/calls/expect (mixing them is refused), at
 // least 2 entries, each run replayed against its OWN calls and expect (a run holds only args, calls, expect and carry; any
@@ -60,20 +60,21 @@
 //
 // Usage:
 //   node scripts/run-offline.cjs <fixture.json> [--fp workflows/deliver-pipeline.js]
-//   node scripts/run-offline.cjs --all <dir> [--fp ...]      # every *.json under <dir>, recursive
+//   node scripts/run-offline.cjs --all <dir> [--fp ...] [--report-only]   # every *.json under <dir>, recursive
 //   node scripts/run-offline.cjs <fixture.json> --report-unused   # lists unconsumed entries; report only, no effect on pass/fail
 // Last stdout line (always): `[offline] status=<ok|fail|harness-error> passed=<n> failed=<n>`
-// Exit 0 when the run(s) completed; OFFLINE_STRICT=1 (CI) turns failed>0 into exit 1.
+// Exit 1 when any fixture fails or on a harness error; `--report-only` exits 0 after a completed run (report only, for a baseline capture). The last stdout line is unchanged.
 
 const fs = require('fs')
 const path = require('path')
 
 function parseArguments(argv) {
-  const out = { fp: 'workflows/deliver-pipeline.js', all: null, reportUnused: false, fixtures: [] }
+  const out = { fp: 'workflows/deliver-pipeline.js', all: null, reportUnused: false, reportOnly: false, fixtures: [] }
   for (let index = 0; index < argv.length; index++) {
     if (argv[index] === '--fp' && argv[index + 1]) { out.fp = argv[++index]; continue }
     if (argv[index] === '--all' && argv[index + 1]) { out.all = argv[++index]; continue }
     if (argv[index] === '--report-unused') { out.reportUnused = true; continue }
+    if (argv[index] === '--report-only') { out.reportOnly = true; continue }
     out.fixtures.push(argv[index])
   }
   return out
@@ -248,7 +249,7 @@ function promptProblems(exp, calls) {
         problems.push(`${key}: no call nth ${nth} of label "${callEntry.label}" (calls: ${calls.map((c) => c.label).join(', ')})`)
         continue
       }
-      const prompt = typeof target.prompt === 'string' ? target.prompt : ''
+      const prompt = typeof target.prompt !== 'string' ? '' : target.prompt.includes(' --cmd-b64 ') ? `${target.prompt}\n${commandOfPrompt(target.prompt) ?? ''}` : target.prompt
       if (key === 'promptIncludes') {
         for (const needle of callEntry.includes) {
           if (!prompt.includes(needle)) problems.push(`promptIncludes: "${callEntry.label}"[${nth}] prompt lacks "${needle}"`)
@@ -550,10 +551,10 @@ async function runSingle(fixture, fpSourceStripped) {
 }
 
 async function main() {
-  const { fp, all, fixtures, reportUnused } = parseArguments(process.argv.slice(2))
+  const { fp, all, fixtures, reportUnused, reportOnly } = parseArguments(process.argv.slice(2))
   const files = all ? listJson(path.resolve(all)) : fixtures.map((f) => path.resolve(f))
   if (!files.length) {
-    process.stderr.write('usage: node scripts/run-offline.cjs <fixture.json>... | --all <dir> [--fp <pipeline.js>]\n')
+    process.stderr.write('usage: node scripts/run-offline.cjs <fixture.json>... | --all <dir> [--fp <pipeline.js>] [--report-only]\n')
     process.stdout.write('[offline] status=harness-error passed=0 failed=0\n')
     // exitCode + return, never process.exit: exit cuts the buffered stdout tail behind a pipe (#241).
     process.exitCode = 1
@@ -584,8 +585,7 @@ async function main() {
   }
   const status = failed === 0 ? 'ok' : 'fail'
   process.stdout.write(`[offline] status=${status} passed=${passed} failed=${failed}\n`)
-  const strict = process.env.OFFLINE_STRICT === '1'
-  process.exitCode = strict && failed > 0 ? 1 : 0
+  process.exitCode = failed > 0 && !reportOnly ? 1 : 0
 }
 
 // Required by scripts/publish-fixture.cjs; run as a CLI otherwise (spawned or direct use is unchanged).

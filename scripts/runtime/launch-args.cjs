@@ -13,7 +13,7 @@
 // Stdout: JSON.stringify(args) + newline. Key order (full): issue, brief, worktreePath, mode, pmReview, config, configLocal,
 //        projectSpecifics (only when the config sets projectSpecifics or agentContext), pluginRoot, sessionRoot;
 //        (ref): issue, brief, worktreePath, mode, pmReview, configRef {path, digest64}, configLocal, projectSpecificsRef
-//        {refSha, fp12} (same condition), pluginRoot, sessionRoot; stage dev|review adds entryStage, review adds prNumber,
+//        {refSha, fp12} (same condition), pluginRoot, sessionRoot; stage dev|review adds entryStage, review and any --pr add prNumber,
 //        --plan-file adds planText (the full form); --plan-ref (#533, mode ref, stage dev|review only) adds planRef, the one
 //        a plan-ready, dev-done or needs-revision result returned, copied as is (the hook expands it to planText; the digest
 //        was pinned by the engine, never computed here). Both together, or --plan-ref in mode full, is a usage error.
@@ -93,7 +93,8 @@ function build(options) {
   }
   arguments_.sessionRoot = options.sessionRoot === undefined ? root : options.sessionRoot
   if (stage !== 'plan') arguments_.entryStage = stage
-  if (stage === 'review') arguments_.prNumber = options.pr === undefined ? 1 : options.pr
+  // #824: a plan or dev relaunch on an open pull request keeps its number; only review has a default
+  if (stage === 'review' || options.pr !== undefined) arguments_.prNumber = options.pr === undefined ? 1 : options.pr
   if (options.planRef !== undefined) {
     if (mode !== 'ref') throw new UsageError('--plan-ref needs --mode ref (mode full carries --plan-file)')
     if (options.planFile !== undefined) throw new UsageError('--plan-file and --plan-ref are exclusive')

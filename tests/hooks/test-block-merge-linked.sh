@@ -3,7 +3,7 @@
 # REST-only gh with a call log. Usage: bash tests/hooks/test-block-merge-linked.sh [section]
 #   sections: refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate non-literal-method
 #   chained repo-flag-position number-after-flag graphql non-literal-number obfuscated-merge directory-change
-#   redirection no-jq no-node hook-input x-equals-put script-after-cd candidate-404
+#   redirection no-jq no-node hook-input x-equals-put script-after-cd candidate-404 incident-861 target-prefix
 # With a section name only that section runs, and the run FAILS when the name matches no section. Offline, bash 3.2 compatible.
 # Trailer: [test-block-merge-linked] passed=<n> failed=<n>
 set -uo pipefail
@@ -39,6 +39,16 @@ case "$*" in
   "api repos/"*"/issues/${FAKE_C502:-none}/comments"*) echo 'gh: HTTP 502' >&2; exit 1 ;;
 esac
 if [ -n "${FAKE_ONLY_REPO:-}" ]; then case "$*" in "api repos/$FAKE_ONLY_REPO/"*) ;; "api repos/"*) exit 1 ;; esac; fi
+# the pipeline config of the target repository: FAKE_CONFIG (a file, `{}` by default), on neither ref (FAKE_CONFIG_NONE) or not on the base
+case "$*" in
+  "api repos/"*"/contents/.claude/pipeline.config.json"*)
+    [ -z "${FAKE_CONFIG_FAIL:-}" ] || { echo 'gh: HTTP 502' >&2; exit 1; }
+    missing="${FAKE_CONFIG_NONE:-}"
+    case "$*" in *"?ref="*) missing="$missing${FAKE_CONFIG_NOT_ON_BASE:-}" ;; esac
+    [ -z "$missing" ] || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }
+    if [ -n "${FAKE_CONFIG:-}" ]; then cat "$FAKE_CONFIG"; else echo '{}'; fi
+    exit 0 ;;
+esac
 case "$*" in
   "pr view"*|"api graphql"*) echo "fake gh: $* must not be called" >&2; exit 97 ;;
   "api repos/"*"/pulls?state=open"*) [ -z "${FAKE_LOOKUP_EMPTY:-}" ] && echo 5; exit 0 ;;
@@ -51,13 +61,13 @@ case "$*" in
   "api repos/"*"/pulls/6")
     python3 -c '
 import json, sys
-print(json.dumps({"body": open(sys.argv[1], encoding="utf-8").read(), "head": {"ref": "feat/x", "sha": open(sys.argv[2]).read().strip()}}))' "$FAKE_OK_BODY" "$FAKE_HEAD" ;;
+print(json.dumps({"body": open(sys.argv[1], encoding="utf-8").read(), "head": {"ref": "feat/x", "sha": open(sys.argv[2]).read().strip()}, "base": {"ref": "main"}}))' "$FAKE_OK_BODY" "$FAKE_HEAD" ;;
   "api repos/"*"/pulls/5")
     [ -z "${FAKE_PULL_FAIL:-}" ] || exit 1
     python3 -c '
 import json, sys
 body = open(sys.argv[1], encoding="utf-8").read()
-print(json.dumps({"body": body, "head": {"ref": sys.argv[2], "sha": open(sys.argv[3]).read().strip()}}))' "$FAKE_BODY" "$FAKE_REF" "$FAKE_HEAD" ;;
+print(json.dumps({"body": body, "head": {"ref": sys.argv[2], "sha": open(sys.argv[3]).read().strip()}, "base": {"ref": "main"}}))' "$FAKE_BODY" "$FAKE_REF" "$FAKE_HEAD" ;;
   *) echo "fake gh: unexpected: $*" >&2; exit 99 ;;
 esac
 FAKE
@@ -127,10 +137,9 @@ if sect refusals; then
   t "linked: gh pr merge with -R is refused" 2 linked-ok.md "gh pr merge 5 -R o/r --merge" "$MP"
   REF=custom/x C9="$T/c9-custom.json" t "linked: a forced branch naming its issue with Refs #9 is refused" 2 linked-refs.md "gh pr merge 5" "$MP"
   REF=custom/x C9="$T/c9-custom.json" t "linked: a forced branch naming its issue with (see #9) is refused" 2 linked-see.md "gh pr merge 5" "$MP"
-  mkdir -p "$T/cfgcwd/.claude"; git init -q -b main "$T/cfgcwd" >/dev/null 2>&1
-  printf '{"branchPrefix":"feat/"}\n' > "$T/cfgcwd/.claude/pipeline.config.json"
-  REF=feat/issue-9 WD="$T/cfgcwd" t "the branch prefix is read from the working tree config: feat/issue-9 is linked" 2 ok.md "gh pr merge 5" "BLOCKED by merge-path gate"
-  REF=features/issue-9 WD="$T/cfgcwd" t "the branch prefix is read from the working tree config: features/issue-9 is not linked" 0 ok.md "gh pr merge 5"
+  printf '{"branchPrefix":"feat/"}\n' > "$T/cfg-feat.json"
+  REF=feat/issue-9 XENV="FAKE_CONFIG=$T/cfg-feat.json" t "the branch prefix is read from the target repository's config: feat/issue-9 is linked" 2 ok.md "gh pr merge 5" "BLOCKED by merge-path gate"
+  REF=features/issue-9 XENV="FAKE_CONFIG=$T/cfg-feat.json" t "the branch prefix is read from the target repository's config: features/issue-9 is not linked" 0 ok.md "gh pr merge 5"
   REF=feat/x; t "unlinked branch: gh api PUT on pulls/5/merge, ticked, review on the head -> pass" 0 ok.md "gh api -X PUT repos/o/r/pulls/5/merge"
   REF=feat/x; t "unlinked branch: gh api PUT with an open box -> block" 2 open.md "gh api -X PUT repos/o/r/pulls/5/merge" "BLOCKED by pr-acceptance gate"
 fi
@@ -182,8 +191,8 @@ if sect bounded; then
   expect_eq "a forced candidate: pull request, candidate comments, review comments: 3 reads" "$(reads)" 3
   REF=custom/x C9="$T/c9-custom.json" t "a forced branch recorded in the candidate's list: linked, refused" 2 cand.md "gh pr merge 5" "BLOCKED by merge-path gate"
   expect_eq "a forced candidate that links: 2 reads (the refusal needs no review read)" "$(reads)" 2
-  t "the script path of a linked PR reads the pull request once" 0 linked-ok.md "bash scripts/lead-merge.sh 5"
-  expect_eq "linked script path: 1 read" "$(reads)" 1
+  t "the script path of a linked PR reads the pull request and the target config" 0 linked-ok.md "bash scripts/lead-merge.sh 5"
+  expect_eq "linked script path: 2 reads" "$(reads)" 2
   TIMEOUT="$(jq -r '[.. | objects | select((.command // "") | contains("block-merge-unchecked.sh")) | .timeout][0]' "$ROOT/hooks/plugin-hooks.json")"
   expect_eq "the hook timeout in hooks/plugin-hooks.json is 30 (is '$TIMEOUT')" "$TIMEOUT" 30
   START=$SECONDS
@@ -285,7 +294,7 @@ if sect redirection; then
   WD="$T/gitcwd" t "redirection: > file with a space" 2 linked-ok.md "gh pr merge --merge > out.log" "$MP"
   expect_eq "redirection: bare merge, the file after > was not the head selector" "$(grep -c '[<>]' "$T/calls" || true)" 0
   WD="$T/gitcwd" t "redirection: a pipe ends the merge command" 2 linked-ok.md "gh pr merge --merge | cat" "$MP"
-  expect_eq "redirection: bare merge, cat was not the head selector" "$(grep -c 'cat' "$T/calls" || true)" 0
+  expect_eq "redirection: bare merge, cat was not the head selector" "$(grep -cF ':cat' "$T/calls" || true)" 0
   WD="$T/gitcwd" t "redirection: 2>/dev/null and <in" 2 linked-ok.md "gh pr merge --merge 2>/dev/null <in.txt" "$MP"
   t "redirection: a redirection before the number" 2 linked-ok.md "gh pr merge >out.log 5" "$MP" "#5"
   t "redirection: a redirection target that is a variable is not a number" 2 linked-ok.md 'gh pr merge 5 >"$F"' "$MP" "#5"
@@ -441,6 +450,51 @@ if sect candidate-404; then
   REF=custom/x XENV="FAKE_C404=999" t "a 404 see candidate is skipped on the script path" 0 see999.md "bash scripts/lead-merge.sh 5"
   REF=custom/x C9="$T/c9-custom.json" XENV="FAKE_C404=999" t "a 404 candidate beside the linking one still refuses" 2 both.md "gh pr merge 5" "$MP"
   REF=custom/x XENV="FAKE_C502=999" t "any other candidate read failure refuses" 2 refs999.md "gh pr merge 5" "$MR" "candidate issue #999"
+fi
+
+# the incident of #861: the prefix of the working directory decided the link, so a linked pull request with nothing in its body merged
+if sect incident-861; then
+  MP="BLOCKED by merge-path gate"
+  mkb i861.md 'a change'
+  printf '{"branchPrefix":"feat/"}\n' > "$T/i861-feat.json"
+  git init -q -b main "$T/i861-other" >/dev/null 2>&1; mkdir -p "$T/i861-other/.claude"
+  printf '{"branchPrefix":"features/"}\n' > "$T/i861-other/.claude/pipeline.config.json"
+  git init -q -b main "$T/i861-broken" >/dev/null 2>&1; mkdir -p "$T/i861-broken/.claude"
+  printf '{"branchPrefix":\n' > "$T/i861-broken/.claude/pipeline.config.json"
+  I861="FAKE_CONFIG=$T/i861-feat.json"; MERGE="gh pr merge 5 -R o/r --merge"
+  REF=feat/issue-9 XENV="$I861" t "incident-861: from outside any repository, an empty-handed linked pull request is refused" 2 i861.md "$MERGE" "$MP"
+  REF=feat/issue-9 XENV="$I861" WD="$T/i861-other" t "incident-861: from a checkout whose own prefix differs" 2 i861.md "$MERGE" "$MP"
+  REF=feat/issue-9 XENV="$I861" WD="$T/i861-broken" t "incident-861: from a checkout whose config is malformed" 2 i861.md "$MERGE" "$MP"
+  REF=feat/issue-9 XENV="$I861" t "incident-861: the gh api PUT form from outside any repository" 2 i861.md "gh api -X PUT repos/o/r/pulls/5/merge" "$MP"
+fi
+
+if sect target-prefix; then
+  MP="BLOCKED by merge-path gate"; MR="BLOCKED by merge-read gate"
+  mkb tp.md 'a change'
+  printf '{"branchPrefix":"feat/"}\n' > "$T/tp-feat.json"
+  printf '{"branchPrefix":\n' > "$T/tp-malformed.json"
+  printf '[]\n' > "$T/tp-array.json"
+  : > "$T/tp-empty.json"
+  FEAT="FAKE_CONFIG=$T/tp-feat.json"; MERGE="gh pr merge 5 -R o/r --merge"
+  XENV="FAKE_CONFIG_FAIL=1" t "target-prefix: a failed config read refuses a direct merge" 2 tp.md "$MERGE" "$MR" "branch prefix"
+  XENV="FAKE_CONFIG_FAIL=1" t "target-prefix: a failed config read refuses on the script path" 2 linked-ok.md "bash scripts/lead-merge.sh 5" "$MR" "branch prefix"
+  for kind in malformed array empty; do
+    XENV="FAKE_CONFIG=$T/tp-$kind.json" t "target-prefix: a config that is not one JSON object refuses ($kind)" 2 tp.md "$MERGE" "$MR" "branch prefix"
+  done
+  t "target-prefix: a config with no branchPrefix links features/issue-9" 2 tp.md "$MERGE" "$MP"
+  XENV="FAKE_CONFIG_NONE=1" t "target-prefix: no config on either ref: features/issue-9 passes" 0 tp.md "$MERGE"
+  REF=issue-9 XENV="FAKE_CONFIG_NONE=1" t "target-prefix: no config on either ref: issue-9 passes" 0 tp.md "$MERGE"
+  REF=feat/issue-9 XENV="$FEAT FAKE_CONFIG_NOT_ON_BASE=1" t "target-prefix: a config on the default branch only still links" 2 tp.md "$MERGE" "$MP"
+  expect_eq "target-prefix: default branch fallback: 3 reads" "$(reads)" 3
+  REF=feat/issue-9 XENV="$FEAT" t "target-prefix: a config on the base branch links" 2 tp.md "$MERGE" "$MP"
+  expect_eq "target-prefix: config on the base: 2 reads" "$(reads)" 2
+  expect_eq "target-prefix: the config is read on the base branch" "$(grep -cF 'contents/.claude/pipeline.config.json?ref=main' "$T/calls")" 1
+  REF=feat/x XENV="FAKE_CONFIG_FAIL=1" t "target-prefix: a head with no issue number needs no config" 0 ok.md "$MERGE"
+  expect_eq "target-prefix: no config read for such a head" "$(grep -cF 'contents/' "$T/calls" || true)" 0
+  git init -q -b main "$T/tp-clone" >/dev/null 2>&1; git -C "$T/tp-clone" remote add origin https://github.com/o/r.git
+  mkdir -p "$T/tp-clone/.claude"; cp "$T/tp-feat.json" "$T/tp-clone/.claude/pipeline.config.json"
+  REF=feat/issue-9 XENV="$FEAT" WD="$T/tp-clone" t "target-prefix: from a checkout of the target, a linked merge is refused" 2 tp.md "gh pr merge 5 --merge" "$MP"
+  REF=feat/x XENV="$FEAT" WD="$T/tp-clone" t "target-prefix: from a checkout of the target, an unlinked ticked merge passes" 0 ok.md "gh pr merge 5 --merge"
 fi
 
 if [ -n "$SEL" ] && [ "$RAN" -eq 0 ]; then echo "FAIL: no section named '$SEL'"; FAIL=$((FAIL+1)); fi

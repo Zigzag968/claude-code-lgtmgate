@@ -1,0 +1,58 @@
+{
+  "name": "824-twice-standing",
+  "note": "Synthetic shape (no raw run data), issue 824: a review relaunch on a head that already carries the second proof-wrong record stops before any agent.",
+  "args": {
+    "pluginRoot": "_",
+    "issue": 123,
+    "brief": "_",
+    "worktreePath": "/wt/root/issue-123",
+    "config": {},
+    "mode": "auto",
+    "entryStage": "review",
+    "planText": "_\n_\n\n_\n- [ ] <!-- ac:1 --> `ls -l report.txt` shows a file\n",
+    "prNumber": 42
+  },
+  "calls": {
+    "probe-123-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=f9094e0ad98178cbb6d60950c845e41efeb578d37c59bd70999484d0f97e89e6 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=f9094e0ad98178cbb6d60950c845e41efeb578d37c59bd70999484d0f97e89e6 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-123-lines-config-project-recheck-r0": {
+      "line": "PROBE name=lines exit=0 sha=2ffd967f41ac1c7ee43c558109ecb4e86721fff4025f22c2a70aff5fcd0a3e32 cmd=c5c02b6f6ba24a10fca25807cc8074aaf1416abf9363a69e1e7c13f8f206e222 json={\"lines\":[]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=2ffd967f41ac1c7ee43c558109ecb4e86721fff4025f22c2a70aff5fcd0a3e32 cmd=c5c02b6f6ba24a10fca25807cc8074aaf1416abf9363a69e1e7c13f8f206e222 json={\"lines\":[]}"
+    },
+    "probe-123-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=6a53faffc682ff23ac09011e330cfd4d706b6cd81cf5a2ad7ab5728d74c7cba7 cmd=c3a94540fd88abd8933ff82a7e2b7911a1a794173cda599b5a5de31e35ef9bb2 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=6a53faffc682ff23ac09011e330cfd4d706b6cd81cf5a2ad7ab5728d74c7cba7 cmd=c3a94540fd88abd8933ff82a7e2b7911a1a794173cda599b5a5de31e35ef9bb2 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-123-lines-frozen-list-resume-r0": {
+      "line": "PROBE name=lines exit=0 sha=2ba4a19e5cac315e07e9761a6efa34d8cfa0383137c053a7cca8e57193ed07b9 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false,\\\"command\\\":\\\"ls -l report.txt\\\",\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"}]}\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=2ba4a19e5cac315e07e9761a6efa34d8cfa0383137c053a7cca8e57193ed07b9 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false,\\\"command\\\":\\\"ls -l report.txt\\\",\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"}]}\"]}"
+    },
+    "probe-123-preflight-already-done-r0": {
+      "line": "PROBE name=preflight exit=0 sha=a0350b905a12c8539835966258bf4e77b2ac7a6e555d53eb245209e8e73a8305 cmd=eeb68789133cf536c13cad2b5d73d2151ca7d345c9a0f39ff5bb886d7137661f json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=a0350b905a12c8539835966258bf4e77b2ac7a6e555d53eb245209e8e73a8305 cmd=eeb68789133cf536c13cad2b5d73d2151ca7d345c9a0f39ff5bb886d7137661f json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"_\",\"issueCreatedAt\":\"_\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}"
+    },
+    "probe-123-pr-write-run-state-review-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=993b441448e75ec1deb60dcf9bb72c1747cac0f546aa4683168b02c5ce267eb6 cmd=208d35360c25a1f47cd7ef7ab836e6bcc6e963b4cee93cb00cca4e1dee23611c json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=993b441448e75ec1deb60dcf9bb72c1747cac0f546aa4683168b02c5ce267eb6 cmd=208d35360c25a1f47cd7ef7ab836e6bcc6e963b4cee93cb00cca4e1dee23611c json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-123-preflight-branch-r0": {
+      "line": "PROBE name=preflight exit=0 sha=a4fdecc7371a1c3383ca1e08641fe7782105b3181a4fdc9cb10eb6190bdf6e83 cmd=6091f888e87a76b21bdd6acdffb84bf864cccff37a37cdd5ee4eb2cce47f0315 json={\"mode\":\"branch\",\"headRef\":\"feat/issue-123\",\"branchPrefix\":\"feat/\",\"replay\":{\"verdict\":\"proof-wrong\",\"current\":true,\"list\":1,\"boxes\":\"1:0:1:1:-\",\"proofWrong\":2}}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=a4fdecc7371a1c3383ca1e08641fe7782105b3181a4fdc9cb10eb6190bdf6e83 cmd=6091f888e87a76b21bdd6acdffb84bf864cccff37a37cdd5ee4eb2cce47f0315 json={\"mode\":\"branch\",\"headRef\":\"feat/issue-123\",\"branchPrefix\":\"feat/\",\"replay\":{\"verdict\":\"proof-wrong\",\"current\":true,\"list\":1,\"boxes\":\"1:0:1:1:-\",\"proofWrong\":2}}"
+    },
+    "probe-123-pr-write-run-state-escalate-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=7f3d4d799cc7c6d54da6c4ae4e65259c03e467e2b7d7f48d0f9ae2dae61eb4e2 cmd=dead35a97c598a310fd2295dfbce4a87f2af6ae810d7bbc13f7e926f06998c23 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":60}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=7f3d4d799cc7c6d54da6c4ae4e65259c03e467e2b7d7f48d0f9ae2dae61eb4e2 cmd=dead35a97c598a310fd2295dfbce4a87f2af6ae810d7bbc13f7e926f06998c23 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":60}"
+    }
+  },
+  "expect": {
+    "status": "escalate",
+    "reason": "replay-proof-wrong-twice",
+    "callLabelsAbsent": [
+      "nick-",
+      "morgan-",
+      "preflight-123"
+    ]
+  }
+}

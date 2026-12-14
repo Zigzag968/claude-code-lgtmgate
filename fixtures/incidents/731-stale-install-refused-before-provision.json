@@ -11,8 +11,8 @@
   },
   "calls": {
     "probe-731-lines-plugin-version-r0": {
-      "line": "PROBE name=lines exit=0 sha=a5111a57a379e4b8c918ca1ae94003c99e4900fe9b421ff22228e898cae1abf2 cmd=f3fcd55dcaf0ff484a285e04f33d6e018bad3e36601a3907b79c0a79ead4935d json={\"lines\":[\"PLUGIN-VERSION:1.6.0-beta.35\"]}",
-      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=a5111a57a379e4b8c918ca1ae94003c99e4900fe9b421ff22228e898cae1abf2 cmd=f3fcd55dcaf0ff484a285e04f33d6e018bad3e36601a3907b79c0a79ead4935d json={\"lines\":[\"PLUGIN-VERSION:1.6.0-beta.35\"]}"
+      "line": "PROBE name=lines exit=0 sha=a5111a57a379e4b8c918ca1ae94003c99e4900fe9b421ff22228e898cae1abf2 cmd=74cffdf7b191feabd91b250f0fc5cf10499a4ab3c87797f79442559b14abcc02 json={\"lines\":[\"PLUGIN-VERSION:1.6.0-beta.35\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=a5111a57a379e4b8c918ca1ae94003c99e4900fe9b421ff22228e898cae1abf2 cmd=74cffdf7b191feabd91b250f0fc5cf10499a4ab3c87797f79442559b14abcc02 json={\"lines\":[\"PLUGIN-VERSION:1.6.0-beta.35\"]}"
     },
     "probe-731-provision-provision-r0": {
       "line": "",

@@ -1,0 +1,101 @@
+{
+  "name": "846-list-sync-quoted-command",
+  "note": "Synthetic shape of issue 846 (the run transcripts and raw captures are not in the repository), built from run 1 of the 808 fixture, labels unchanged: the list-sync write reaches the probe agent as one --cmd-b64 token gated by --expect-cmd, never as a quoted --cmd with an inner --text-b64. The merge gate replays this file with the base branch's runner, which does not decode the token: the assertion on the decoded pr-write.sh command lives in tests/scripts/test-run-offline.sh.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 808,
+    "brief": "fix slugify accents",
+    "worktreePath": "/wt/root/issue-808",
+    "config": {},
+    "mode": "semi",
+    "entryStage": "review",
+    "prNumber": 42,
+    "planText": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the default locale is unchanged\n"
+  },
+  "calls": {
+    "probe-808-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-808-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=2366fed94175032b39c65f70f02b81ceafc19040bcc34022766b9bf3d336e13a json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=2366fed94175032b39c65f70f02b81ceafc19040bcc34022766b9bf3d336e13a json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-808-preflight-branch-r0": {
+      "line": "PROBE name=preflight exit=0 sha=5fbfdf840750936170ea0caa2986e56765751306cca75f230cff37f141b42cdc cmd=25b7bfb97b4dcfc832a11b5a3d441308f11a6c96a37943702623b61ff9ccac17 json={\"mode\":\"branch\",\"headRef\":\"features/issue-808\",\"branchPrefix\":\"\"}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=5fbfdf840750936170ea0caa2986e56765751306cca75f230cff37f141b42cdc cmd=25b7bfb97b4dcfc832a11b5a3d441308f11a6c96a37943702623b61ff9ccac17 json={\"mode\":\"branch\",\"headRef\":\"features/issue-808\",\"branchPrefix\":\"\"}"
+    },
+    "probe-808-git-rev-list-count-worktree-behind-42-r0": {
+      "line": "PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}",
+      "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
+    },
+    "preflight-808-42-0": {
+      "pass": true,
+      "issues": [],
+      "testCommandRun": "run the unit tests"
+    },
+    "probe-808-pr-state-window-start-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=6b872b3e41f36c0f30c8a8ce8a5a92841bdfda428d5ecfcedfbc0f2008493dff json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-808\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=6b872b3e41f36c0f30c8a8ce8a5a92841bdfda428d5ecfcedfbc0f2008493dff json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-808\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+    },
+    "morgan-pr-808-42-r0": {
+      "verdict": "LGTM",
+      "items": [],
+      "boxes": [],
+      "ciGreen": true,
+      "artifactProofs": []
+    },
+    "probe-808-pr-state-window-end-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=ee52303f26c195566e1e3eddf867e778080013854fe9e6d6d6b41e86e6dbceaa json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-808\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":[1],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=ee52303f26c195566e1e3eddf867e778080013854fe9e6d6d6b41e86e6dbceaa json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-808\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":[1],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+    },
+    "probe-808-lines-config-project-recheck-r0": {
+      "line": "PROBE name=lines exit=1 sha=da14e2853923ece193a3486a739f1f8c976028ca04facc681b98671e83078760 cmd=33a5287e856bd81b99691e98a7f9c79ae3244d1328435a3f23ead2c8b3245f29 json={\"lines\":[]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=1 sha=da14e2853923ece193a3486a739f1f8c976028ca04facc681b98671e83078760 cmd=33a5287e856bd81b99691e98a7f9c79ae3244d1328435a3f23ead2c8b3245f29 json={\"lines\":[]}"
+    },
+    "probe-808-preflight-already-done-r0": {
+      "line": "PROBE name=preflight exit=0 sha=8654c00fc2a49fe84f32e7de3bfcc8ab9d4b634bce01164cf451470f34cbbb36 cmd=5890172527703a1757cfc508e4a4d35beae265eaba4d17176c391920f62b3a16 json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"OPEN\",\"issueCreatedAt\":\"2026-01-01T00:00:00Z\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=8654c00fc2a49fe84f32e7de3bfcc8ab9d4b634bce01164cf451470f34cbbb36 cmd=5890172527703a1757cfc508e4a4d35beae265eaba4d17176c391920f62b3a16 json={\"mode\":\"already-done\",\"isAlreadyDone\":false,\"isIssueClosed\":false,\"issueState\":\"OPEN\",\"issueCreatedAt\":\"2026-01-01T00:00:00Z\",\"isMerged\":false,\"mergedAt\":\"\",\"mergedPr\":null,\"mergedHeadRef\":\"\",\"mergedPrClosesIssue\":false,\"checkFailed\":false}"
+    },
+    "probe-808-pr-write-run-state-review-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=e0772cfed91f60ba7769d5010e549f44cb33661b18a06d6a4810fc7a21b80da7 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=e0772cfed91f60ba7769d5010e549f44cb33661b18a06d6a4810fc7a21b80da7 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-808-pr-write-run-state-needs-revision-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=1f02f253affec9c6e47e0f1471bbeb2f81f9f0629c3dda26f30163b647b7fe28 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=1f02f253affec9c6e47e0f1471bbeb2f81f9f0629c3dda26f30163b647b7fe28 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-808-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=72cc69391bac7e800261c658b2846f4d7f9c61abb6f6f1932a0fb7a9b39923cf json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=72cc69391bac7e800261c658b2846f4d7f9c61abb6f6f1932a0fb7a9b39923cf json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "probe-808-lines-frozen-list-resume-r0": {
+      "line": "PROBE name=lines exit=0 sha=00db9e1967885dd2f5757a7741a660a78f333f0cd660aa8ed19c00173a8999f6 cmd=de2df01786d737fb6f19afb2db50c6d9f11f3fbe9a49cdfe7ee914c5efbd9051 json={\"lines\":[\"{\\\"version\\\":2,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout on a narrow screen\\\",\\\"humanGate\\\":true}]}\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=00db9e1967885dd2f5757a7741a660a78f333f0cd660aa8ed19c00173a8999f6 cmd=de2df01786d737fb6f19afb2db50c6d9f11f3fbe9a49cdfe7ee914c5efbd9051 json={\"lines\":[\"{\\\"version\\\":2,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout on a narrow screen\\\",\\\"humanGate\\\":true}]}\"]}"
+    },
+    "probe-808-pr-write-list-sync-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=2b36b4758394dec8f7a884cf099ebd6e9f8db4ecc2d331d2b08fec09cf1d028a cmd=7f3e4e933a937384d194f13c78054c5be0a0b36b75e18e0212701074a1b91a20 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":640}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=2b36b4758394dec8f7a884cf099ebd6e9f8db4ecc2d331d2b08fec09cf1d028a cmd=7f3e4e933a937384d194f13c78054c5be0a0b36b75e18e0212701074a1b91a20 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":640}"
+    }
+  },
+  "expect": {
+    "status": "needs-revision",
+    "logsInclude": [
+      "pr-write body-splice (list-sync, round 0): written"
+    ],
+    "promptIncludes": {
+      "label": "probe-808-pr-write-list-sync-r0",
+      "includes": [
+        " --cmd-b64 ",
+        " --expect-cmd "
+      ]
+    },
+    "promptExcludes": {
+      "label": "probe-808-pr-write-list-sync-r0",
+      "excludes": [
+        " --cmd ",
+        "--text-b64"
+      ]
+    }
+  }
+}

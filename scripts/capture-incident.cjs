@@ -426,7 +426,6 @@ function writePrivate(file, text) {
 function replay(file) {
   const r = spawnSync(process.execPath, ['scripts/run-offline.cjs', file, '--report-unused'], {
     cwd: path.resolve(__dirname, '..'),
-    env: { ...process.env, OFFLINE_STRICT: '1' },
     encoding: 'utf8',
   })
   const text = `${r.stdout || ''}${r.stderr || ''}`
