@@ -14,6 +14,7 @@
 [![CodeQL](https://github.com/Zigzag968/claude-code-lgtmgate/actions/workflows/dynamic/github-code-scanning/codeql/badge.svg)](https://github.com/Zigzag968/claude-code-lgtmgate/security/code-scanning)
 [![Latest release](https://img.shields.io/github/v/release/Zigzag968/claude-code-lgtmgate)](https://github.com/Zigzag968/claude-code-lgtmgate/releases)
 [![Maturity](https://img.shields.io/badge/maturity-beta-orange)](#status)
+[![HOL trust score](https://img.shields.io/endpoint?url=https%3A%2F%2Fhol.org%2Fapi%2Fregistry%2Fbadges%2Fplugin%3Fslug%3Dzigzag968%252Flgtmgate%26metric%3Dtrust%26style%3Dflat)](https://hol.org/registry/plugins/zigzag968%2Flgtmgate)
 [![License](https://img.shields.io/github/license/Zigzag968/claude-code-lgtmgate)](LICENSE)
 
 ## Why lgtmgate
