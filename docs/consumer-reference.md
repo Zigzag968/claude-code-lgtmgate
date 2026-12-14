@@ -33,7 +33,12 @@ Every name a consumer can meet, with the remedy. A guard (`node scripts/guards.c
 
 ## Init answers file
 
-`/lgtmgate:init --answers <file>` (or `node scripts/runtime/init-specifics.cjs --root <repo> --answers <file>`) answers the six owner questions of the stubs without asking. The interactive run writes its answers through the same command.
+`/lgtmgate:init --answers <file>` runs init without a question. The script has two forms, and only the path given is read:
+
+- `node scripts/runtime/init-specifics.cjs --root <repo> --answers <file>` creates the missing stubs and writes the six owner answers into the pristine ones. The interactive run writes its answers through this command.
+- `node scripts/runtime/init-specifics.cjs --root <repo> --answers <file> --full` is what the skill runs for `--answers`: the same, plus the config and the writes the file asks for.
+
+`commands.*` are shell commands the agents run later: review the file like code.
 
 ```json
 {
@@ -41,24 +46,81 @@ Every name a consumer can meet, with the remedy. A guard (`node scripts/guards.c
   "test policy": "unit tests for every change",
   "forbidden actions": "no force push",
   "tools/CLI allowed": { "nick": "node, gh", "theo": "gh read-only" },
-  "rules to target": { "sam": "...", "nick": "...", "morgan": "...", "theo": "...", "mia": "..." },
-  "branch protection": "main protected, CI required"
+  "rules to target": { "sam": ".claude/rules/git.md", "nick": "...", "morgan": "...", "theo": "...", "mia": "..." },
+  "branch protection": "main protected, CI required",
+  "commands.build": "npm run build",
+  "commands.test": "npm test",
+  "commands.format": "npx prettier -w",
+  "baseBranch": "main",
+  "direction docs": true,
+  "CLAUDE.md imports": true,
+  "GitHub templates": true,
+  "lanes": { "ios": { "paths": ["ios/**"] }, "ios:sam": { "persona": "Ada" } }
 }
 ```
 
-- One key per question, all six required. `docs/issues language`, `test policy` and `forbidden actions` go to `shared.md`, `branch protection` to `morgan.md`; `tools/CLI allowed` (roles `nick`, `theo`) and `rules to target` (roles `sam`, `nick`, `morgan`, `theo`, `mia`) take an object keyed by role, a role left out is not written.
+### Owner questions
+
+- One key per question, all six required, in both forms. `docs/issues language`, `test policy` and `forbidden actions` go to `shared.md`, `branch protection` to `morgan.md`; `tools/CLI allowed` (roles `nick`, `theo`) and `rules to target` (roles `sam`, `nick`, `morgan`, `theo`, `mia`) take an object keyed by role, a role left out is not written.
 - A value is a non-empty one-line string, or `default`: that stub line stays as it is.
-- The script validates the whole file before it writes anything, then appends `<question>: <answer>` lines (in the order above) to each role file still byte-equal to its stub. Any other file (edited by the owner, a symlink) is kept untouched and listed under `kept` in the JSON line `{"written":[...],"kept":[...],"default":[...]}`.
-- Not covered by the file: the three-way pre-check of init, the config fields, the GitHub snippets, settings, the Pipeline Status field, the lanes, and `agentContext` (an Edit in the skill).
+- The script validates the whole file before it writes anything, then appends `<question>: <answer>` lines (in the order above) to each role file still byte-equal to its stub. Any other file (edited by the owner, a symlink) is kept untouched and listed under `kept`. Without `--full` the JSON line is `{"written":[...],"kept":[...],"default":[...]}` and the file takes no other key.
+
+### Data keys (`--full`)
+
+All optional. They are used when the repository has no `.claude/pipeline.config.json`; with a config they are listed under `ignored` and the config is changed only as said below. `default` means "detect or default", except for `commands.*`.
+
+| key | type | when absent and there is no config |
+|---|---|---|
+| `commands.build`, `commands.test`, `commands.format` | non-empty one-line string | refused, all missing names in one message (`default` counts as missing) |
+| `baseBranch` | string | `develop` if `origin/develop` exists, else the `origin/HEAD` branch, else refused |
+| `branchPrefix` | string | the most frequent prefix before the first `/` of the origin branches; none or a tie is refused |
+| `worktreeRoot` | string | `../worktrees/<name of the repository folder>` |
+| `preflight.envSymlink` | `required` or `ignore` | `required` if `.env` or `.env.example` exists at the root, else `ignore` |
+| `ciChecks` | array of strings | `[]` |
+| `regressionGuard` | object of strings `testGlob`, `testFnPattern`, `baselineCmd` | empty strings |
+| `ghProject` | object, written as given | key omitted |
+| `planAudit` | boolean | `false` |
+| `stack` | string | the detected stacks joined with `, ` |
+
+The config also gets `projectSpecifics`, `minPluginVersion` and the `agentContext` entries.
+
+### Gate keys (`--full`)
+
+Absent or `false` = no write.
+
+| key | when `true` or given, writes |
+|---|---|
+| `lanes` | an object keyed `lane` or `lane:role`, values `{paths, hint, persona}`, all optional; creates the missing lane files. A `lane:role` key adds to the bare `lane` key of that role; the same field in both is refused. A `persona` belongs on a `lane:role` key (on a bare key three files share it). A lane file adds nothing until the owner writes rules in its body |
+| `"direction docs"` | `VISION.md`, `ARCHITECTURE.md`, `docs/codemap.md` from the templates, absent files only |
+| `"CLAUDE.md imports"` | the import lines of `VISION.md` and `ARCHITECTURE.md` when they exist, in the root `CLAUDE.md`, else `.claude/CLAUDE.md`, else a new root `CLAUDE.md`; a line already there is not repeated |
+| `"GitHub templates"` | `.github/ISSUE_TEMPLATE/feature.yml` and `.github/pull_request_template.md`, each only when the repository has no such template; an existing one is never merged into |
+
+### Result and limits
+
+- `--full` prints `{"written":[...],"kept":[...],"default":[...],"ignored":[...],"notListed":[...]}`: `written` = paths created or appended to, `kept` = present paths left alone (or a path that a link leads outside the repository), `default` = owner answers left at `default`, `ignored` = data keys given while a config exists, `notListed` = `rules to target` files not added to `agentContext`, each with its reason. A file is added when it is a `.md` file of the repository without frontmatter that passes the content screen, up to 8 per role; the values are split on commas.
+- On an existing config, `--full` only adds `agentContext` entries and sets `projectSpecifics` and `minPluginVersion` when absent or empty.
+- Stays manual: overwriting a file, re-init of a config, merging into an existing template, `.claude/settings.json` and hooks, the Pipeline Status field and other remote writes, commit and push.
+- Not reproduced from the interactive run: the model's judgment (detection of the commands, the CI base filter warning).
+- The script alone does not copy `.claude/scripts/blocked-by-check.sh` nor ignore `.pipeline/`: the skill does (sections 1 and 3bis).
+- A headless `claude -p` init is untested.
 
 | refusal (exit 2, prefixed `init-specifics:`) | remedy |
 |---|---|
-| `answers: missing question(s): "<q>", ...` | Add each named question to the file; use `default` to leave a stub line as it is. |
-| `answers: unknown question "<name>"` | Fix the spelling to one of the six names listed in the message. |
+| `answers: missing question(s): "<q>", ...` | Add each named key to the file. For a question, `default` leaves the stub line as it is; `commands.*` need the real command when there is no config. |
+| `answers: unknown question "<name>"` or `unknown key(s) "<name>", ...` (`--full`) | Fix the spelling to one of the keys above (without `--full`, the six questions only). |
 | `answers: "<q>" has no role "<role>"` or `must be an object keyed by role` | Give `tools/CLI allowed` and `rules to target` as an object whose keys are roles from the list in the message. |
 | `answers: <q> must be a non-empty one-line string, or "default"` | Replace the empty, multi-line or non-string value. |
+| `answers: "<key>" must be <type>` | Give the value the type of the tables above. |
 | `answers: the file is not valid JSON`, `must hold a JSON object`, `cannot read the file` | Fix the file or its path. |
-| a file listed under `kept` (not a refusal) | The file was edited by the owner or is not a regular file: add the answer to it by hand. |
+| `answers: cannot detect "baseBranch"` or `"branchPrefix"` | Give the key in the file. |
+| `answers: the existing .claude/pipeline.config.json is not a JSON object` | Fix or remove the config by hand. |
+| `answers: refused by the content screen, ...` | Fix each `<path>: <rule> at line N` named, as for the assembler refusals below. |
+| `answers: lane "<key>": ...` or `must be an object with paths ...` | Use lane names of `a-z`, `0-9` and `-` (24 at most), the roles `sam`, `nick`, `morgan`, and only `paths`, `hint`, `persona`. |
+| `answers: lane <lane>, role <role>: "<field>" is given twice` | Set the field on the bare `lane` key or on the `lane:role` key, not both. |
+| `answers: lane file refused: <path>: <rule> at line N` | Fix the value the rule names (see the assembler refusals below). |
+| `answers: the root "<path>" is not a directory` | Pass the repository folder to `--root`. |
+| `--full needs --answers` | Give the answers file. |
+| a file listed under `kept` (not a refusal) | The file is present, or is reached through a link: add the content by hand. |
 
 ## Assembler refusals
 
