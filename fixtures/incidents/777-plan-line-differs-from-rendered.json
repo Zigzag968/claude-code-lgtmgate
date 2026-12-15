@@ -1,0 +1,15 @@
+{
+  "name": "777-plan-line-differs-from-rendered",
+  "blocks": ["acceptanceItems"],
+  "cases": [
+    { "fn": "planLineForId",
+      "args": ["intro\n- [ ] <!-- ac:3 --> **ac:3** `node a.cjs` ends with `failed=0`\nouttro", 3],
+      "expect": { "returns": "- [ ] <!-- ac:3 --> **ac:3** `node a.cjs` ends with `failed=0`" } },
+    { "fn": "planLineForId",
+      "args": ["- [ ] <!-- ac:1 --> **ac:1** one", 9],
+      "expect": { "returns": null } },
+    { "fn": "planLineForId",
+      "args": [null, 1],
+      "expect": { "returns": null } }
+  ]
+}
