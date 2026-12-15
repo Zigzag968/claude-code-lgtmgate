@@ -56,7 +56,7 @@ want="$(readme_text "${NEW[@]}")"
 [ "$r" -eq 0 ] && ok "b: review_own_commits_only accepts the recount commit from the reviewed head" || bad "b: rc=$r"
 
 # (c) the same README edit under another subject is refused
-( cd "$W" && git checkout -q -b other "$PRE" && git merge -q --no-edit origin/main >/dev/null 2>&1; printf '%s\n' "$want" > README.md && git add README.md && git commit -qm "docs: edit README" )
+( cd "$W" && export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t && git checkout -q -b other "$PRE" && git merge -q --no-edit origin/main >/dev/null 2>&1; printf '%s\n' "$want" > README.md && git add README.md && git commit -qm "docs: edit README" )
 ( cd "$W" && review_own_commits_only "$PRE" "$(git rev-parse HEAD)" origin/main ); r=$?
 [ "$r" -eq 1 ] && ok "c: a README edit under another subject is refused" || bad "c: rc=$r"
 
