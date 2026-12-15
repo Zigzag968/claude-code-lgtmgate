@@ -103,7 +103,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { countAgentCalls, countSimulateSeams, countRegexApps, parserMarkerErrors, ymlRunText, jobRunText, parseSemver, cmp, proseLines, importReferences, STATUS_SECTION, statusRegistryKeys, statusTableRows, declaredPhaseTitles } = require('./lib/guards-scan.cjs')
+const { countAgentCalls, countSimulateSeams, countRegexApps, parserMarkerErrors, ymlRunText, jobRunText, gatedRunText, looseJobs, parseSemver, cmp, proseLines, importReferences, STATUS_SECTION, statusRegistryKeys, statusTableRows, declaredPhaseTitles } = require('./lib/guards-scan.cjs')
 const consumerReference = require('./lib/consumer-reference.cjs')
 const canaryStep = require('./lib/canary-step.cjs')
 const readmeContract = require('./lib/readme-contract.cjs')
@@ -226,18 +226,19 @@ function checkWired() {
 }
 
 // ---- Guard steps (#308) -----------------------------------------------------------------------
-// The `guards` job must keep running the three suites that judge every PR, compared with origin/main's guards.yml:
-// a step the base runs and the branch no longer runs fails (the command text counts, not the step name; comments do not).
+// The `guards` job, or a job it `needs`, must keep running the three suites that judge every PR, compared with origin/main's guards.yml:
+// a step the base runs and the branch no longer runs fails (the command text counts, not the step name; comments do not). A job `guards` does not need fails too.
 const GUARD_STEPS = ['templates/test-canonical-guards.sh', 'scripts/run-flow-suite.cjs', 'scripts/run-offline.cjs']
 function checkGuardSteps() {
   const branch = readOr(path.join(ROOT, GUARDS_YML))
   if (branch === null) { bad(`FAIL: guard-steps: ${GUARDS_YML} missing`); return }
   const base = process.env.GUARDS_BASE_YML ? readOr(process.env.GUARDS_BASE_YML) : gitShow(GUARDS_YML)
   if (base === null) { bad(`FAIL: guard-steps: cannot read base ${GUARDS_YML} (origin/main not resolvable) - run 'git fetch origin main' first`); return }
-  const baseRun = jobRunText(base, 'guards')
-  const branchRun = jobRunText(branch, 'guards')
+  const baseRun = gatedRunText(base)
+  const branchRun = gatedRunText(branch)
   const lost = GUARD_STEPS.filter((s) => baseRun.includes(s) && !branchRun.includes(s))
   if (lost.length) { bad(`FAIL: guard-steps: the guards job of ${GUARDS_YML} no longer runs, compared with origin/main: ${lost.join(', ')}`); return }
+  const loose = looseJobs(branch); if (loose.length) { bad(`FAIL: guard-steps: job ${loose.join(', ')} of ${GUARDS_YML} is not needed by the guards job, so it does not gate the merge`); return }
   const n = GUARD_STEPS.filter((s) => baseRun.includes(s)).length
   out(`PASS: guard-steps: ${n} protected step(s) still run in the guards job (${GUARD_STEPS.join(', ')})`)
 }

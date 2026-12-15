@@ -132,6 +132,24 @@ case_timeout() {
   check_that "timeout: the default is at least 600 s" test "$(printf '{}' | node "$ROOT/scripts/lib/proof-replay.cjs" config 2>/dev/null | python3 -c 'import json,sys; print(int(json.load(sys.stdin)["replayTimeout"] >= 600))' 2>/dev/null)" = 1
 }
 
+case_prepare_timeout() {
+  local pid
+  rsetup prep-timeout; rcfg "{\"replayTimeout\": 3, \"replayPrepare\": \"bash $D/prep.sh\"}"
+  printf '#!/bin/bash\necho x >> %s/count\nsleep 30 &\necho $! >> %s/pids\nwait\n' "$D" "$D" > "$D/prep.sh"
+  rlist 'change|0|bash t.sh'; rbody; rrun
+  expect_refusal "prepare-timeout: a replayPrepare that never returns refuses" replay-prepare 3
+  check_that "prepare-timeout: killed after its limit and retried once, not more" test "$(wc -l < "$D/count" | tr -d ' ')" = 2
+  check_that "prepare-timeout: the limit is a third of replayTimeout, and the refusal says twice" has 'ran over 1 s twice'
+  sleep 1
+  for pid in $(cat "$D/pids"); do
+    if kill -0 "$pid" 2>/dev/null; then bad "prepare-timeout: a child of replayPrepare is still alive"; else ok "prepare-timeout: no process of the attempt is left"; fi
+  done
+  rsetup prep-hang-once; rcfg "{\"replayTimeout\": 3, \"replayPrepare\": \"bash $D/prep.sh\"}"
+  printf '#!/bin/bash\nif [ ! -f %s/flag ]; then touch %s/flag; sleep 30; fi\n' "$D" "$D" > "$D/prep.sh"
+  rlist 'change|0|bash t.sh'; rbody; rrun
+  expect_merge "prepare-timeout: a replayPrepare that hangs once then passes is retried and the merge goes on"
+}
+
 case_clone() {
   local where pid tries=0
   rsetup clone; where="$D/where"
