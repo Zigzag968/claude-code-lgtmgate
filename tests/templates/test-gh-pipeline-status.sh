@@ -12,6 +12,8 @@
 # Not wired into .github/workflows/guards.yml — same precedent as
 # tests/templates/test-blocked-by-check.sh (README.md), an offline-only test file not invoked there.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../templates" && pwd)"
 RESOLVER="$SCRIPT_DIR/gh-pipeline-status.sh"

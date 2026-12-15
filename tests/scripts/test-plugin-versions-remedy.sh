@@ -4,6 +4,8 @@
 # Cases: no failing shape proposes an uninstall or a command run from a linked worktree, a stale loaded root is updated from the
 # main checkout, a disabled loaded record is restarted or enabled, and an informational worktree record comes with no command.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/plugin-versions.sh"

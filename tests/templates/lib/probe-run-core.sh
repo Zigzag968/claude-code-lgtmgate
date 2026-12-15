@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # probe-run.cjs parsers, e2e, verify mode and preflight.sh cases (a) to (i) (sourced by tests/templates/test-probe-run.sh, never executed).
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../templates" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PR="$ROOT/scripts/runtime/probe-run.cjs"

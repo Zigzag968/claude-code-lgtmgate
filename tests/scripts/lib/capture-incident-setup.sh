@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # temp repo, run generator and the newrun/cap/jsq/expect_ok helpers (sourced by tests/scripts/test-capture-incident.sh, never executed).
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 . "$ROOT/tests/scripts/lib/harness.sh"
 TMP="${TMPDIR:-/tmp}/capture-incident-selftest.$$"
 mkdir -p "$TMP"

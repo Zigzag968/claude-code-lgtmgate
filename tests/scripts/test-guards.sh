@@ -15,6 +15,8 @@
 # readme-contract (#159): sections, dynamic badges, config rows, environment variables and test counts, in tests/scripts/lib/readme-contract-cases.sh.
 # Ends with `[test-guards] status=<ok|fail> passed=<n> failed=<n>`.
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 T="$(mktemp -d "${TMPDIR:-/tmp}/test-guards.XXXXXX")"

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # fixture shared by the lead-merge tests (sourced, never executed): the fake gh and claude on $BASE/bin, setup/run/review_at/head_of/main_commit.
 # Needs $ROOT and $BASE. Split from lead-merge-gate-cases.sh (#731) so tests/scripts/test-lead-merge-install.sh runs a real lead-merge without the gate cases.
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 SCRIPT="$ROOT/scripts/lead-merge.sh"
 RUN_FLAGS=""
 mkdir -p "$BASE/bin"

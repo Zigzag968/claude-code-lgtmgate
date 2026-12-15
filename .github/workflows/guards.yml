@@ -73,6 +73,8 @@ jobs:
         run: node scripts/gen-launch-fixtures.cjs --check
       - name: launch-args self-test
         run: bash tests/scripts/test-launch-args.sh
+      - name: git-env scrub self-test
+        run: bash tests/scripts/test-git-env-scrub.sh
       - name: context-print self-test
         run: bash tests/scripts/test-context-print.sh
       - name: context-audit self-test

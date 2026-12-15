@@ -3,6 +3,8 @@
 # proof-replay-cases-merge.sh (r2_setup, rows_of) and replay-record-cases.sh (rrsetup, rrecord, rserve_posted, expect_skip).
 # The `bash t.sh` box appends to $D/ran, so a missing $D/ran means no box command ran.
 
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 READY="$ROOT/scripts/ready-replay.sh"
 
 qsetup() { rrsetup "ready-$1" "${@:2}"; } # <name> [further list specs]

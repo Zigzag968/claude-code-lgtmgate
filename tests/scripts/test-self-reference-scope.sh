@@ -3,6 +3,8 @@
 # base or on a judged tip. Offline: the fixture of the lead-merge tests (fake gh and claude, throwaway repositories under $TMPDIR).
 # Usage: bash tests/scripts/test-self-reference-scope.sh [consumer|engine]   (none = both). Trailer: [self-reference-scope test] passed= failed=
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/harness.sh
