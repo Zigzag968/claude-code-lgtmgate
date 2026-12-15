@@ -185,6 +185,8 @@ jobs:
         run: bash tests/scripts/test-plugin-versions-remedy.sh
       - name: lead-merge install update regression test
         run: bash tests/scripts/test-lead-merge-install.sh
+      - name: lead-merge base-merge conflict test
+        run: bash tests/scripts/test-merge-base-in.sh
       - name: lead-merge README recount test
         run: bash tests/scripts/test-lead-merge-recount.sh
       - name: lead-merge parent close gate test

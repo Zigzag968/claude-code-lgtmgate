@@ -3,7 +3,7 @@
 # merged tree. Sourced by both. bash 3.2 safe. Defines functions and one constant; no side effect on source.
 #   lm_gate_review_fresh <pr-head>   needs $lm_tmp/comments.json, the globals PR, REPO, LM_BASE and die(), review_* of review-check.sh
 #   lm_merge_base_in <base>          merges origin/<base> into HEAD (needs MANIFEST, WORKFLOW, die()). Only the version files in conflict:
-#                                    the base's copy is taken. Any other conflict: the merge is aborted, rc 1, names in $LM_CONFLICTS
+#                                    only the base's version line is taken, the rest is merged. Any other conflict: the merge is aborted, rc 1, names in $LM_CONFLICTS
 #   lm_audit_applies                 rc 0 when the tree of the current folder holds the audit
 #   lm_recount_applies               rc 0 when the tree holds scripts/readme-recount.cjs and README.md (engine repo only)
 #   lm_recount_readme                rewrites the README test counts (node scripts/readme-recount.cjs); commits README.md alone as
@@ -31,15 +31,46 @@ lm_gate_review_fresh() {
   esac
 }
 
+# The ERE of the version line of a version file ($WORKFLOW: the BUILD line, $MANIFEST: "version"); rc 1 for any other file.
+lm_version_pattern() {
+  case "$1" in
+    "$WORKFLOW") printf '%s' '^const BUILD = ' ;;
+    "$MANIFEST") printf '%s' '^[[:space:]]*"version"[[:space:]]*:' ;;
+    *) return 1 ;;
+  esac
+}
+
+# Resolves one conflicting version file: the version line of the base (stage 3) wins, the rest is a 3-way merge with that line
+# masked in the three copies, so an engine edit of either side is kept. rc 1: any conflict left, a missing stage or no version line.
+lm_resolve_version_file() {
+  local f="$1" pat line tdir rc=0
+  pat="$(lm_version_pattern "$f")" || return 1
+  tdir="$(mktemp -d "${TMPDIR:-/tmp}/lm-vf.XXXXXX")" || return 1
+  {
+    git show ":2:$f" > "$tdir/ours" && git show ":1:$f" > "$tdir/base" && git show ":3:$f" > "$tdir/theirs" \
+      && line="$(grep -E -m1 -e "$pat" "$tdir/theirs")" && [ -n "$line" ] \
+      && sed -E "s/$pat.*/@@VERSION-LINE@@/" "$tdir/ours" > "$tdir/ours.m" \
+      && sed -E "s/$pat.*/@@VERSION-LINE@@/" "$tdir/base" > "$tdir/base.m" \
+      && sed -E "s/$pat.*/@@VERSION-LINE@@/" "$tdir/theirs" > "$tdir/theirs.m" \
+      && git merge-file -p "$tdir/ours.m" "$tdir/base.m" "$tdir/theirs.m" > "$tdir/merged" \
+      && LM_VLINE="$line" awk '$0 == "@@VERSION-LINE@@" { print ENVIRON["LM_VLINE"]; next } { print }' "$tdir/merged" > "$f" \
+      && git add -- "$f"
+  } 2>/dev/null || rc=1
+  rm -f "$tdir"/ours "$tdir"/base "$tdir"/theirs "$tdir"/ours.m "$tdir"/base.m "$tdir"/theirs.m "$tdir"/merged
+  rmdir "$tdir" 2>/dev/null || true
+  return "$rc"
+}
+
 lm_merge_base_in() {
-  local base="$1" other f
+  local base="$1" f
   LM_CONFLICTS=""
   if git merge --no-edit "origin/$base"; then return 0; fi
   LM_CONFLICTS="$(git diff --name-only --diff-filter=U)"
-  other="$(printf '%s\n' "$LM_CONFLICTS" | grep -vxF -e "$MANIFEST" -e "$WORKFLOW" | grep -v '^$' || true)"
-  if [ -n "$LM_CONFLICTS" ] && [ -z "$other" ]; then
-    # the base bumped as well: take its copy (stage 3) of the version files; the bump step recomputes them
-    for f in $LM_CONFLICTS; do git show ":3:$f" > "$f" && git add -- "$f" || { git merge --abort 2>/dev/null || true; die "cannot resolve the version-file conflict in $f"; }; done
+  if [ -n "$LM_CONFLICTS" ]; then
+    # the base bumped as well: its version line wins (the bump step recomputes it), the rest of each version file is merged
+    for f in $LM_CONFLICTS; do
+      lm_resolve_version_file "$f" || { git merge --abort 2>/dev/null || true; return 1; }
+    done
     git commit --no-edit || { git merge --abort 2>/dev/null || true; die "merge commit failed"; }
     return 0
   fi
