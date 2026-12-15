@@ -5,7 +5,7 @@
 # Usage: test-lead-merge-dependency.sh [<case>]   (merges, red, pending, missing, not-dependabot, foreign-commit, rerun; exit 2 on another name)
 # Cases: a Dependabot pull request with no acceptance block and no review merges with green checks and is refused with a red, pending or
 # missing required check; a pull request that is not the Dependabot account (any other author, another bot, another type) is refused by the
-# acceptance gate whatever its branch name; a Dependabot branch carrying another author's commit is refused; a re-run after the script's own
+# acceptance gate whatever its branch name, after the script read the author account from GitHub; a Dependabot branch carrying another author's commit is refused; a re-run after the script's own
 # bump commit still merges.
 set -uo pipefail
 # repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
@@ -78,8 +78,8 @@ if want not-dependabot; then
   for who in "dev|User" "renovate[bot]|Bot" "dependabot[bot]|User"; do
     n=$((n + 1)); repo "not-dep-$n"; commits "${who%%|*}"
     RUN_ENV="FAKE_AUTHOR=${who%%|*} FAKE_AUTHOR_TYPE=${who##*|}" run "$D" "$BASE/dep.md"; rc=$?
-    [ "$rc" -ne 0 ] && grep -qF 'acceptance gate failed (rc=3)' "$D/out" && ! grep -qF 'dependency-update' "$D/out" && ! merged && ! pushed \
-      && ok "not-dependabot: ${who%%|*} (${who##*|}) on a dependabot/ branch: refused by the acceptance gate, nothing pushed or merged" \
+    [ "$rc" -ne 0 ] && grep -qF 'acceptance gate failed (rc=3)' "$D/out" && ! grep -qF 'dependency-update' "$D/out" && ! merged && ! pushed && grep -qF 'user.login' "$D/log" \
+      && ok "not-dependabot: ${who%%|*} (${who##*|}) on a dependabot/ branch: refused by the acceptance gate after reading the author account, nothing pushed or merged" \
       || bad "not-dependabot $who (rc=$rc): $(tail -4 "$D/out")"
   done
   unset LM_BRANCH
