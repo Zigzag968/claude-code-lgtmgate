@@ -128,7 +128,8 @@ script itself. The `.claude/lgtmgate/*.md` files read from the base, and the fil
 | `LGTMGATE_WORKTREE_ROOT` | the Lead at launch, the engine when `process` exists (`resolveWorktreeRoot`), `hooks/lib-worktree-root.sh` (every hook that sources it), `scripts/cleanup-worktree.sh`, `scripts/worktree-inventory.sh`, `scripts/doctor.cjs` | unset | absolute worktree root that wins over both config files; a relative value is not used and does not fall through to the config files: the parent directory of the worktree is used (the hooks only from a linked worktree) |
 | `LGTMGATE_TEMPLATES` | set by `scripts/runtime/probe-run.cjs` for the command it runs (read by the probe commands of `session-root.cjs`, `frozen-list.cjs` and `plan-digest.cjs`) | set by the gate | the plugin `templates` directory of the running probe-run, so a probe command carries no plugin path; never set it by hand |
 | `LGTMGATE_CONFIG_FILE` | `templates/gh-pipeline-status.sh` | `<repo root>/.claude/pipeline.config.json` | the config file the board-status script reads |
-| `LEAD_MERGE_POLL_MAX` | `scripts/lead-merge.sh` | 30 | number of polls while waiting for the checks of the pushed sha |
+| `LEAD_MERGE_POLL_MAX` | `scripts/lead-merge.sh` | 30 | number of polls while waiting for the first check of the pushed sha (and the first required check) to be reported |
+| `LEAD_MERGE_REQUIRED_POLL_MAX` | `scripts/lead-merge.sh` | 180 | number of polls while waiting for every required check name to be reported on the head (required-checks mode); the refusal names the missing check |
 | `LEAD_MERGE_POLL_SLEEP` | `scripts/lead-merge.sh` | 10 | seconds between two polls |
 | `PROBE_EVALS_IMAGE` | `scripts/run-probe-evals-docker.sh` | `lgtmgate-probe-evals` | Docker image name |
 | `PROBE_EVALS_MAX_COST_USD` | `scripts/run-probe-evals.sh` | 3 | cost cap passed as `--max-cost-usd` to `claude plugin eval` |

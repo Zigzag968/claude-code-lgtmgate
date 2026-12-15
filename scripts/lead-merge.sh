@@ -71,7 +71,8 @@
 #      The commit status `lgtmgate/proof-replay` is not a CI check in any reading of step 6.
 #   6. wait until the PR reports the pushed sha with at least one check (bounded poll, cli/cli#7401), then ask whether
 #      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
-#      refuses). Required (mode: required-checks): bounded wait for them to register, then
+#      refuses). Required (mode: required-checks): bounded wait for them to register, then a separately bounded wait
+#      (LEAD_MERGE_REQUIRED_POLL_MAX) until every required name the base lists is reported (a check behind `needs:` registers late), then
 #      gh pr checks --watch --fail-fast --required. None (mode: no-required-checks): poll `gh pr checks --json` until
 #      the head's checks are green, restricted to config.ciChecks when set. A timeout names the mode.
 #   7. linked PR: the base tip must still be the one merged in step 3 (`base-moved`), then the proven boxes are ticked (the body id
@@ -88,7 +89,7 @@
 #   stale user-scope or main-checkout install found by `scripts/plugin-versions.sh --check`, never `--yes`) and prints the sessions to restart, with the
 #   manual command of every install it did not update (other project; a linked-worktree record is informational, no command); a failure prints the old hint (#233) and never changes the exit code.
 #   This script bumps, never the PR.
-# Env: LEAD_MERGE_POLL_MAX (default 30), LEAD_MERGE_POLL_SLEEP seconds (default 10).
+# Env: LEAD_MERGE_POLL_MAX (default 30), LEAD_MERGE_REQUIRED_POLL_MAX (default 180), LEAD_MERGE_POLL_SLEEP seconds (default 10).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -360,6 +361,7 @@ fi
 # cli/cli#7401: right after a push `gh pr checks` can exit 1 ("no checks reported") or show the
 # previous sha. Poll until the PR head is the pushed sha and at least one check is reported.
 poll_max="${LEAD_MERGE_POLL_MAX:-30}"; poll_sleep="${LEAD_MERGE_POLL_SLEEP:-10}"
+req_poll_max="${LEAD_MERGE_REQUIRED_POLL_MAX:-180}"
 # The commit status of a replay record is not a CI check (#821): no reading below counts it.
 REPLAY_STATUS="lgtmgate/proof-replay"
 seen=0; n=0
@@ -453,6 +455,33 @@ else:
 only_replay_status() {
   printf '%s\n' "$1" | awk -F '\t' -v name="$REPLAY_STATUS" 'NF == 0 { next } $1 == name { mine = 1; next } { other = 1 } END { exit !(mine && !other) }'
 }
+# required_check_names: print the required check names of $base_branch, one per line, from both sources of
+# base_requires_checks, without the replay status. rc 2 when a probe is inconclusive.
+required_check_names() {
+  local body rc=0
+  body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
+  case "$rc" in
+    0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
+print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))' || return 2 ;;
+    1) ;;
+    *) return 2 ;;
+  esac
+  rc=0
+  body="$(api_probe "rules/branches/$base_branch")" || rc=$?
+  case "$rc" in 0) ;; 1) return 0 ;; *) return 2 ;; esac
+  printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
+rules = json.load(sys.stdin)
+names = [c.get("context") for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
+print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))' || return 2
+}
+# missing_required_checks <`gh pr checks` text>: print each name of $REQUIRED_NAMES that is not the first column of any row.
+missing_required_checks() {
+  printf '%s\n' "$1" | NAMES="$REQUIRED_NAMES" awk -F '\t' 'BEGIN { n = split(ENVIRON["NAMES"], a, "\n") } { have[$1] = 1 } END { for (i = 1; i <= n; i++) if (a[i] != "" && !(a[i] in have)) print a[i] }'
+}
 req=""
 if gh pr checks --help 2>&1 | grep -q -- --required; then req="--required"; fi
 mode="required-checks"
@@ -477,6 +506,17 @@ else
       n=$((n + 1))
       [ "$n" -lt "$poll_max" ] || die "PR #$PR never reported its required checks after $poll_max polls (mode: $mode on $base_branch); not merging"
       sleep "$poll_sleep"
+    done
+    # Completeness: a required check behind `needs:` is not listed yet, and --watch only watches listed checks.
+    REQUIRED_NAMES="$(required_check_names)" || die "cannot read the required check names of $base_branch; not merging"
+    n=0
+    while :; do
+      missing="$(missing_required_checks "$out" | paste -sd, -)"
+      [ -n "$missing" ] && missing_list="$missing" || break
+      n=$((n + 1))
+      [ "$n" -lt "$req_poll_max" ] || die "PR #$PR required check(s) $missing_list never reported after $req_poll_max polls (mode: $mode on $base_branch); not merging"
+      sleep "$poll_sleep"
+      out="$(gh pr checks "$PR" -R "$REPO" --required 2>&1 || true)"
     done
   fi
   if [ -n "$req" ]; then
