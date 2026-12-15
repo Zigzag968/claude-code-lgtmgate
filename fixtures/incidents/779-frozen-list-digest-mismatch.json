@@ -92,7 +92,7 @@
       "nick-"
     ],
     "logsInclude": [
-      "probe failed (cmd-mismatch)",
+      "probe failed (command-not-run)",
       "pr-write frozen-list (frozen-list-v1, round 1): failed — readback-mismatch"
     ]
   }

@@ -1,0 +1,58 @@
+{
+  "name": "848-gated-write-copy-retry",
+  "blocks": [
+    "probeRetryable"
+  ],
+  "cases": [
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "line-mismatch",
+        true
+      ],
+      "expect": {
+        "returns": true
+      }
+    },
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "unparseable-verify",
+        true
+      ],
+      "expect": {
+        "returns": true
+      }
+    },
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "sha-mismatch",
+        true
+      ],
+      "expect": {
+        "returns": true
+      }
+    },
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "unparseable-line",
+        true
+      ],
+      "expect": {
+        "returns": false
+      }
+    },
+    {
+      "fn": "probeRetryable",
+      "args": [
+        "line-mismatch",
+        false
+      ],
+      "expect": {
+        "returns": true
+      }
+    }
+  ]
+}
