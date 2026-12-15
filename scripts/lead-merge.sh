@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Lead merge gesture (#74): scripts/lead-merge.sh <pr> [-R owner/repo] [--cleanup]
 # Run from a checkout of the PR head branch. Steps, each exit code checked:
+#   0. dependency update (#787, scripts/lib/dependency-update.sh): a pull request by the Dependabot app account (user type Bot, login
+#      dependabot[bot], read from the PR) whose commits are all by that account (no script commit at start: a resume after a partial stop is refused) skips steps 1, 1a, 1a2,
+#      1a3, 1b, 1b2, 1b2b and the proof replay (no acceptance block, review marker or frozen list); every other step runs, and the checks on
+#      the pushed head must all be green. Any other pull request is judged as before. Refusals: `FAIL: dependency-update`.
 #   1. acceptance checklist via scripts/lib/acceptance-check.sh (same lib as the merge hook):
 #      any `- [ ]` between the acceptance markers, or missing markers, refuses. For a linked PR (1a2) the open id boxes are left
 #      to the proof replay; an open box with no `<!-- ac:N -->` id still refuses (no list entry replays it).
@@ -91,6 +95,8 @@
 #   This script bumps, never the PR.
 # Env: LEAD_MERGE_POLL_MAX (default 30), LEAD_MERGE_REQUIRED_POLL_MAX (default 180), LEAD_MERGE_POLL_SLEEP seconds (default 10).
 set -euo pipefail
+# #787 review 3: isolate every python3 call (here and in the sourced libs) from a json.py at the tree root; -I ignores PYTHON* env and cwd.
+python3() { command python3 -I "$@"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/acceptance-check.sh
@@ -109,6 +115,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/post-merge-cleanup.sh"
 # shellcheck source=lib/post-merge-install.sh
 . "$SCRIPT_DIR/lib/post-merge-install.sh"
+# shellcheck source=lib/dependency-update.sh
+. "$SCRIPT_DIR/lib/dependency-update.sh"
 
 MANIFEST=".claude-plugin/plugin.json"
 WORKFLOW="workflows/deliver-pipeline.js"
@@ -137,12 +145,16 @@ if [ -z "$REPO" ]; then
 fi
 [ -n "$REPO" ] || die "cannot resolve the repo (pass -R owner/repo)"
 
+# --- 0. dependency update (#787) ---------------------------------------------------
+# Rule: scripts/lib/dependency-update.sh. LM_DEP=1 only for the Dependabot account; its commits (every one by the account) and the clean tree are judged at 1a, before the base merge, audit or recount.
+lm_dep_detect
+
 # --- 1. acceptance checklist -------------------------------------------------
 acceptance_read_pr_body "$PR" "$REPO" || die "cannot read PR #$PR body (or it holds a NUL byte); nothing bumped, nothing merged"
 # header_issue_refs <keyword alternation>: `#N` references in the body's header block (the issue closing, step 8)
 header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
 rc=0
-printf '%s\n' "$body" | acceptance_check_body || rc=$?
+[ "$LM_DEP" -eq 1 ] || { printf '%s\n' "$body" | acceptance_check_body || rc=$?; }
 # open boxes (rc 1) of a linked PR are settled by the proof replay: that refusal waits for the link (step 1a2)
 [ "$rc" -le 1 ] || die "PR #$PR acceptance gate failed (rc=$rc); nothing bumped, nothing merged"
 
@@ -157,8 +169,13 @@ git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/head
 # The latest review verdict must name the PR head as it is NOW (before this script adds its own merge-from-base and bump commits); runs before the
 # exceptions and every merge/push. The comments read here are the snapshot of the verdict of step 1a2.
 lm_tmp="$(mktemp -d "${TMPDIR:-/tmp}/lead-merge.XXXXXX")"
-gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 pr_head="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" || die "cannot read the head sha of PR #$PR"
+if [ "$LM_DEP" -eq 1 ]; then
+  # a dependency update has no review marker, frozen list, exception, R2 waiver or parent close (#787): its commits are judged instead
+  LM_ISSUE=""; export lm_tips=""
+  lm_dep_commits "$pr_head"
+else
+gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 lm_gate_review_fresh "$pr_head"
 
 # --- 1a2. verdict and frozen list (#755) ----
@@ -184,6 +201,7 @@ lm_gate_r2_waivers "$body" "$pr_head" "$lm_tmp"
 # --- 1b2b. no closing keyword on an issue with open sub-issues (#656) ----------
 # Rule: scripts/lib/merge-gates.sh (lm_gate_parent_close).
 lm_gate_parent_close "$body" "$pr_head" "$lm_tmp"
+fi
 
 # --- 1b3. self-reference (#455) ---
 # Rule: scripts/lib/merge-gates.sh (lm_gate_self_reference).
@@ -341,6 +359,9 @@ PY
   merged_ver="$new_ver"
 fi
 fi
+
+# --- 4b. dependency update (#787): only this run's own commits above the verified head, before any push (scripts/lib/dependency-update.sh) ---
+[ "$LM_DEP" -ne 1 ] || lm_dep_before_push
 
 # --- 5. push once --------------------------------------------------------------
 pushed_sha="$(git rev-parse HEAD)"
@@ -526,6 +547,12 @@ else
   fi
 fi
 
+# --- 6b. dependency update (#787): the proof is CI on the pushed head; `--watch` can return before a late or pending row ---
+if [ "$LM_DEP" -eq 1 ] && [ "$mode" = "required-checks" ]; then
+  dep_rows="$(gh pr checks "$PR" -R "$REPO" $req 2>&1 || true)"
+  lm_dep_rows_green "$dep_rows" || lm_dep_refuse "checks on the pushed head are not all green"
+fi
+
 # --- 7. merge ------------------------------------------------------------------
 [ -z "$LM_ISSUE" ] || { lm_replay_base_moved; lm_replay_tick; }
 gh pr merge "$PR" -R "$REPO" --merge --delete-branch --match-head-commit "$pushed_sha" || die "gh pr merge failed"
@@ -537,7 +564,10 @@ merged_at="$(gh api "repos/$REPO/pulls/$PR" --jq .merged_at)" || die "cannot rea
 { [ "$merged" = "true" ] && [ -n "$merged_at" ] && [ "$merged_at" != "null" ]; } \
   || die "PR #$PR is not merged (merged=$merged merged_at=$merged_at); no issue closed"
 # Closing keywords in the header block ONLY (#119, see header_issue_refs); `Refs #N` never matches.
-closing_issues="$(header_issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?')" || die "cannot parse closing references; PR #$PR is merged, close issues by hand"
+closing_issues=""   # a Dependabot body quotes upstream `Fixes #N`: it never closes a local issue (#787)
+if [ "$LM_DEP" -ne 1 ]; then
+  closing_issues="$(header_issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?')" || die "cannot parse closing references; PR #$PR is merged, close issues by hand"
+fi
 close_failed=0
 for issue in $closing_issues; do
   state="$(gh api "repos/$REPO/issues/$issue" --jq .state)" || { echo "lead-merge: cannot read issue #$issue state" >&2; close_failed=1; continue; }
