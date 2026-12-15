@@ -11,6 +11,8 @@
 # fixtures folder and extensionless shebang script.
 # Ends with `[test-audit] status=<ok|fail> passed=<n> failed=<n>`.
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 T="$(mktemp -d "${TMPDIR:-/tmp}/test-audit.XXXXXX")"

@@ -76,17 +76,19 @@
 //      remedy in docs/consumer-reference.md, or a name in scripts/consumer-reference-baseline.json; a row for a name the code no longer
 //      emits, an empty remedy, a baseline name that is gone or already has a row, and a baseline name absent from origin/main's baseline
 //      each FAIL. The rule lives in scripts/lib/consumer-reference.cjs.
-//   readme-contract (#159): README.md keeps its Status, Known limitations, Use at your own risk and environment-variable sections, its dynamic badges
-//      (no number typed in a badge URL), a row for every config key and a documented variable for every override the code reads, and the test numbers
-//      the suites report (scripts/count-tests.cjs). The rule lives in scripts/lib/readme-contract.cjs.
+//   readme-contract (#159): README.md keeps its Status, Known limitations and Use at your own risk sections, its dynamic badges (no number typed
+//      in a badge URL), the test numbers the suites report (scripts/count-tests.cjs) and a link to docs/configuration.md; that page keeps a row for
+//      every config key and, in its environment-variable section, every override the code reads. The rule lives in scripts/lib/readme-contract.cjs.
+//   git-scrub (#687): a tests/**/*.sh that runs git init or git commit carries the line `for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv`, so a scratch repo never
+//      inherits GIT_DIR and friends from a hook. The rule lives in scripts/lib/git-scrub.cjs.
 //
 // Env (test seams, all optional)
-//   GUARDS_ONLY            comma list among r1,wired,guard-steps,version,parity,budgets,instructions,status,phases,init-stubs,audit,consumer-reference,canary-step,readme-contract,launch-bytes (default: all)
+//   GUARDS_ONLY            comma list among r1,wired,guard-steps,version,parity,budgets,instructions,status,phases,init-stubs,audit,consumer-reference,canary-step,readme-contract,launch-bytes,git-scrub (default: all)
 //   GUARDS_CONSUMER_BASELINE_BASE  base consumer-reference baseline file (default: git show origin/main:scripts/consumer-reference-baseline.json)
 //   GUARDS_BASE_YML        guards.yml used as the base for guard-steps (default: git show origin/main:.github/workflows/guards.yml)
 //   GUARDS_BASE_FILE       workflow file used as the base for R1 (default: git show origin/main:<file>)
 //   GUARDS_BRANCH_FILE     workflow file used as the branch for R1 (default: workflows/deliver-pipeline.js)
-//   GUARDS_BASE_MANIFEST   base plugin.json path for the version floor (default: git show origin/main:...)
+//   GUARDS_BASE_MANIFEST   base plugin.json path for the version floor (default: plugin.json at the merge-base of HEAD and origin/main, else origin/main)
 //   GUARDS_BRANCH_MANIFEST branch plugin.json path (default: .claude-plugin/plugin.json)
 //   GUARDS_SAM_FILE        Sam persona for sam-parity (default: agents/sam.md)
 //   GUARDS_SAM_JS_FILE     workflow file for sam-parity (default: workflows/deliver-pipeline.js)
@@ -101,7 +103,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { countAgentCalls, countSimulateSeams, countRegexApps, parserMarkerErrors, ymlRunText, jobRunText, parseSemver, cmp, proseLines, importReferences, STATUS_SECTION, statusRegistryKeys, statusTableRows, declaredPhaseTitles } = require('./lib/guards-scan.cjs')
+const { countAgentCalls, countSimulateSeams, countRegexApps, parserMarkerErrors, ymlRunText, jobRunText, gatedRunText, looseJobs, parseSemver, cmp, proseLines, importReferences, STATUS_SECTION, statusRegistryKeys, statusTableRows, declaredPhaseTitles } = require('./lib/guards-scan.cjs')
 const consumerReference = require('./lib/consumer-reference.cjs')
 const canaryStep = require('./lib/canary-step.cjs')
 const readmeContract = require('./lib/readme-contract.cjs')
@@ -112,7 +114,7 @@ const WORKFLOW = 'workflows/deliver-pipeline.js'
 const MANIFEST = '.claude-plugin/plugin.json'
 const GUARDS_YML = '.github/workflows/guards.yml'
 const DELIVER_MD = 'skills/deliver/SKILL.md'
-const ONLY = process.env.GUARDS_ONLY ? process.env.GUARDS_ONLY.split(',') : ['r1', 'wired', 'guard-steps', 'version', 'parity', 'budgets', 'instructions', 'status', 'phases', 'init-stubs', 'audit', 'consumer-reference', 'canary-step', 'readme-contract', 'launch-bytes']
+const ONLY = process.env.GUARDS_ONLY ? process.env.GUARDS_ONLY.split(',') : ['r1', 'wired', 'guard-steps', 'version', 'parity', 'budgets', 'instructions', 'status', 'phases', 'init-stubs', 'audit', 'consumer-reference', 'canary-step', 'readme-contract', 'launch-bytes', 'git-scrub']
 
 // Suites that are NOT named in guards.yml, each with its reason. Add a suite here only if it is
 // red on main (report it, do not wire it) or is run through another runner.
@@ -147,6 +149,18 @@ const bad = (s) => { failed++; out(s) }
 function gitShow(relativePath) {
   try {
     return execFileSync('git', ['show', `origin/main:${relativePath}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  } catch (_) {
+    return null
+  }
+}
+// The file as the branch was cut: at the merge-base of HEAD and origin/main, so a base that moved
+// (another PR merged and bumped main) is not read as a version this branch lowered. Null when the
+// merge-base is unresolvable (shallow clone): the caller falls back to the origin/main tip.
+function gitShowAtMergeBase(relativePath) {
+  try {
+    const sha = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (!sha) return null
+    return execFileSync('git', ['show', `${sha}:${relativePath}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
   } catch (_) {
     return null
   }
@@ -212,25 +226,26 @@ function checkWired() {
 }
 
 // ---- Guard steps (#308) -----------------------------------------------------------------------
-// The `guards` job must keep running the three suites that judge every PR, compared with origin/main's guards.yml:
-// a step the base runs and the branch no longer runs fails (the command text counts, not the step name; comments do not).
+// The `guards` job, or a job it `needs`, must keep running the three suites that judge every PR, compared with origin/main's guards.yml:
+// a step the base runs and the branch no longer runs fails (the command text counts, not the step name; comments do not). A job `guards` does not need fails too.
 const GUARD_STEPS = ['templates/test-canonical-guards.sh', 'scripts/run-flow-suite.cjs', 'scripts/run-offline.cjs']
 function checkGuardSteps() {
   const branch = readOr(path.join(ROOT, GUARDS_YML))
   if (branch === null) { bad(`FAIL: guard-steps: ${GUARDS_YML} missing`); return }
   const base = process.env.GUARDS_BASE_YML ? readOr(process.env.GUARDS_BASE_YML) : gitShow(GUARDS_YML)
   if (base === null) { bad(`FAIL: guard-steps: cannot read base ${GUARDS_YML} (origin/main not resolvable) - run 'git fetch origin main' first`); return }
-  const baseRun = jobRunText(base, 'guards')
-  const branchRun = jobRunText(branch, 'guards')
+  const baseRun = gatedRunText(base)
+  const branchRun = gatedRunText(branch)
   const lost = GUARD_STEPS.filter((s) => baseRun.includes(s) && !branchRun.includes(s))
   if (lost.length) { bad(`FAIL: guard-steps: the guards job of ${GUARDS_YML} no longer runs, compared with origin/main: ${lost.join(', ')}`); return }
+  const loose = looseJobs(branch); if (loose.length) { bad(`FAIL: guard-steps: job ${loose.join(', ')} of ${GUARDS_YML} is not needed by the guards job, so it does not gate the merge`); return }
   const n = GUARD_STEPS.filter((s) => baseRun.includes(s)).length
   out(`PASS: guard-steps: ${n} protected step(s) still run in the guards job (${GUARD_STEPS.join(', ')})`)
 }
 
 // ---- Invariant 1 (relaxed) --------------------------------------------------------------------
 function checkVersion() {
-  const baseTxt = process.env.GUARDS_BASE_MANIFEST ? readOr(process.env.GUARDS_BASE_MANIFEST) : gitShow(MANIFEST)
+  const baseTxt = process.env.GUARDS_BASE_MANIFEST ? readOr(process.env.GUARDS_BASE_MANIFEST) : (gitShowAtMergeBase(MANIFEST) ?? gitShow(MANIFEST))
   const branchTxt = readOr(process.env.GUARDS_BRANCH_MANIFEST || path.join(ROOT, MANIFEST))
   if (baseTxt === null) { bad(`FAIL: version-floor: cannot read base ${MANIFEST} (origin/main not resolvable) — run 'git fetch origin main' first`); return }
   if (branchTxt === null) { bad(`FAIL: version-floor: cannot read ${MANIFEST}`); return }
@@ -577,9 +592,9 @@ function checkCanaryStep() {
 function checkReadmeContract() {
   const found = readmeContract.problems(ROOT, process.env.GUARDS_TEST_COUNTS)
   if (found.length) { for (const problem of found) bad(problem); return }
-  out('PASS: readme-contract: README.md keeps its sections, dynamic badges, config rows, environment variables and test counts')
+  out('PASS: readme-contract: README.md keeps its sections, dynamic badges, test counts and configuration link; docs/configuration.md keeps the config rows and environment variables')
 }
 
-const CHECKS = { r1: checkR1, wired: checkWired, 'guard-steps': checkGuardSteps, version: checkVersion, parity: checkSamParity, budgets: checkDocumentBudgets, instructions: checkInstructionsWired, status: checkStatusTable, phases: checkPhaseTitles, 'init-stubs': checkInitStubs, audit: checkAudit, 'consumer-reference': checkConsumerReference, 'canary-step': checkCanaryStep, 'readme-contract': checkReadmeContract, 'launch-bytes': () => { failed += require('./lib/launch-bytes.cjs').run(ROOT, out) } }
+const CHECKS = { r1: checkR1, wired: checkWired, 'guard-steps': checkGuardSteps, version: checkVersion, parity: checkSamParity, budgets: checkDocumentBudgets, instructions: checkInstructionsWired, status: checkStatusTable, phases: checkPhaseTitles, 'init-stubs': checkInitStubs, audit: checkAudit, 'consumer-reference': checkConsumerReference, 'canary-step': checkCanaryStep, 'readme-contract': checkReadmeContract, 'launch-bytes': () => { failed += require('./lib/launch-bytes.cjs').run(ROOT, out) }, 'git-scrub': () => { failed += require('./lib/git-scrub.cjs').run(ROOT, out) } }
 for (const [key, run] of Object.entries(CHECKS)) if (ONLY.includes(key)) run()
 process.exit(failed ? 1 : 0)

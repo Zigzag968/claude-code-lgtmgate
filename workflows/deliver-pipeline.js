@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.73', cutFrom: '70cc8b5' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.17', cutFrom: '1acea19' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -465,6 +465,8 @@ const regressionGuard = config.regressionGuard || {}
 const testGlob = regressionGuard.testGlob || ''
 const testFunctionPattern = regressionGuard.testFnPattern || 'func test'
 const baselineCommand = regressionGuard.baselineCmd || ''
+// #867: the first issue of a check-3 failure when the session refused the script call (nothing ran: not a red test)
+const CHECK3_NOT_RUN = 'check-3-not-run:'
 const provisionLinks = config.provision?.extraLinks || []
 const canonicalStringBan = config.preflight?.canonicalStringBan || []
 // preflight.envNote: free-form, run-specific environment constraints from the Lead (e.g. "the browser
@@ -1030,6 +1032,7 @@ function reviewProgress(previous, current) {
   for (const key of afterBody) if (!before.has(key)) return 'regressed'
   return 'flat'
 }
+// --- ciGate:start --- (pure & self-contained, no regex — keep extractable by the flow suite)
 // ciScope(overall, checks, names): the CI state the ready gate judges. `overall` is the pr-state probe's state over EVERY check
 // on the head, `checks` its per-check map ({ '<name>': 'green'|'failing'|'pending' }), `names` the repo's config.ciChecks (the
 // checks Morgan waits for). With a non-empty `names` and a map, only the named checks count, by precedence: any failing ->
@@ -1059,16 +1062,18 @@ function ciAbsent(checks, names) {
 // line (a fixed sentence per source, so a persistent red CI reads identically across rounds). `ciState` is the live pr-state
 // read of the round ('green'|'failing'|'pending'|'absent'|'none'|null, ciScope's result) and wins over Morgan's report.
 // 'absent' (ciAbsent's names are `absentNames`) is its own line naming the configured checks GitHub does not report. 'none' means
-// the probe answered: the head has no check, Morgan's word decides (a blocker only when she reported ciGreen false). null or
+// the probe answered: the head has no check, nothing can be red, the gate does not block and ciGreen is ignored. null or
 // absent means the probe gave no evidence (it failed, or is an older script): CI is unproven, a blocker unless Morgan reported
 // ciGreen true. The unproven line also names action_required (bot-pushed head, workflow run never approved) and its approve gesture.
 function ciBlocker(ciState, morganCiGreen, absentNames) {
   if (ciState === 'green') return null
   if (ciState === 'failing' || ciState === 'pending') return `CI is not green on the PR head (live pr-state read: ${ciState})`
   if (ciState === 'absent') return `config.ciChecks names check(s) not reported on the PR head: ${(Array.isArray(absentNames) ? absentNames : []).join(', ')}`
-  const unproven = ciState === 'none' ? morganCiGreen === false : morganCiGreen !== true
+  if (ciState === 'none') return null
+  const unproven = morganCiGreen !== true
   return unproven ? 'CI is not green on the PR head (reported by the review). If no check ran, a bot-pushed commit may have left its workflow run at action_required: approve it with gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/approve' : null
 }
+// --- ciGate:end ---
 // redChecks(items, names): the red configured checks behind a `nick-no-op` (#459). [] unless `items` and `names` are non-empty arrays
 // AND EVERY item contains at least one non-empty configured check name (first match in config order, a plain substring test, no
 // parser, no model); then one { check, reason } per distinct matched name, `reason` = the first non-blank line of the first item
@@ -1475,6 +1480,22 @@ function frozenListReasonsOf(reasons) {
     out.push(Number.isInteger(entry.to) ? { id: entry.id, reason, to: entry.to } : { id: entry.id, reason })
   })
   return { reasons: out, problems }
+}
+// #881: Sam writes the items file by hand and may double the backslash of a `\uXXXX` escape, so the file holds six characters
+// where her returned items hold one. These read such a sequence as its character; the caller (templates/frozen-list.cjs) keeps
+// the result only when its digest is the engine's, so a command that really holds such a sequence is never rewritten.
+function unescapedText(value) {
+  const parts = value.split('\\u')
+  let out = parts[0]
+  for (const part of parts.slice(1)) {
+    const hex = part.slice(0, 4)
+    const isHex = hex.length === 4 && [...hex.toLowerCase()].every((c) => '0123456789abcdef'.includes(c))
+    out += isHex ? String.fromCodePoint(Number.parseInt(hex, 16)) + part.slice(4) : `\\u${part}`
+  }
+  return out
+}
+function unescapedItemsData(data) {
+  return JSON.parse(JSON.stringify(data), (key, value) => (typeof value === 'string' ? unescapedText(value) : value))
 }
 // The comparison of the previous published list ({ version, items } or null) with the new items: { kept: [{ from, to }],
 // changed: [{ from, reason?, to? }] (a previous box no new box matches, with the written reason when there is one), added: [to] }.
@@ -3307,10 +3328,12 @@ function gitDirectoryNotWritableDetail({ gitDir: gitDirectory, sessionRoot: star
 // #823: the proofs of the frozen list are replayed after the LGTM, by ONE bare plugin command (bin/lgtmgate-ready-replay):
 // a permission rule and the sandbox exception match the text of a Bash call, so it takes no `cd`, no `&&`, no redirect and is
 // not run through probe-run.cjs. The script leaves one result line in the worktree; an attested probe reads it back.
-function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false }) {
+function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false, engineVersion = '' }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const repositoryFlag = repositoryName ? ` -R ${q(repositoryName)}` : ''
-  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
+  // #889: the script refuses a plugin version other than the engine's (a stale bin/ earlier on the PATH)
+  const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
 }
 // `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or -> [<box codes>]` -> null for anything else, another call's token
 // included.
@@ -3640,6 +3663,32 @@ async function runState(state) {
   const savedFailure = prWriteFailure
   try {
     await prWrite('run-state', 'run-state-' + sanitizeProbeToken(state), 0, ['--issue', issue, '--status', state])
+  } finally {
+    prWriteFailure = savedFailure
+  }
+}
+
+// issueBodyListArguments (#900): the pr-write `issue-body` arguments, or null when nothing is to be written: the opt-in key
+// `config.issueBodyList` must be exactly true and the rendered list a non-empty string.
+function issueBodyListArguments(listText) {
+  if (config.issueBodyList !== true || typeof listText !== 'string' || listText.trim() === '') return null
+  return ['--number', issue, '--text', listText]
+}
+
+// writeIssueBodyList (#900): at plan-ready only, put Sam's list in the acceptance block of the issue body (opt-in). Best effort:
+// one attempt, the result is traced and logged, and a failed or skipped write changes nothing of the run.
+async function writeIssueBodyList() {
+  if (simulate || dryRun || probeOnly) return
+  const argv = issueBodyListArguments(samAcceptanceItems ? renderChecklist(samAcceptanceItems) : '')
+  if (argv === null) return
+  const savedFailure = prWriteFailure
+  try {
+    const written = await prWrite('issue-body', 'issue-body-list', 0, argv)
+    if (written) trace.push(`issue-body-list:${written.result}`)
+    else {
+      trace.push('issue-body-list-failed')
+      log(`issue body list not written (${prWriteFailure})`)
+    }
   } finally {
     prWriteFailure = savedFailure
   }
@@ -4423,6 +4472,7 @@ if (after('plan', entryStage)) {
 
   if (gate('plan')) {
     planTargetsInHand = sam.targetFiles
+    await writeIssueBodyList()
     const planReference = await planReferenceFor(sam.plan)
     return finish(STATUS['plan-ready'], {
     plan: appendDoorFacts(sam.plan, { targets: sam.targetFiles, designStep: designStepOpen }), planPath, issue, trace,
@@ -5305,12 +5355,21 @@ if (after('review', entryStage)) {
 
   // Preflight check 3 — same set-diff rule as the regression guard, stated once (#617): a red whose
   // failing names are all in the baseline log is pre-existing and must not park every PR.
+  // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
+  // worktree configuration; the model types one short line and never the configured command text.
+  const check3Line = (key) =>
+    `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
+    (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
+  const check3NotRunRule =
+    `NOT-RUN RULE (either script line of check 3, test or baseline): if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, check 3 did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form.\n`
   const check3BaselineRule = baselineCommand
-    ? `BASELINE RULE: run the baseline capture command below (export WORKTREE="${worktreePath}" and BASE_BRANCH="${baseBranch}" first), ` +
+    ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself). ` +
+      `The baseline log is that line's output, or the file written by the command that the script shows on stderr ` +
+      `(the line starting \`run-configured: baseline command\`: information only, never run it yourself); ` +
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
       `or its source file is in \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`. ` +
       `Failures whose exact name is in the baseline log (and not in that list) are PRE-EXISTING: check 3 PASSES and each is listed in issues[] as advisory \`pre-existing failure: <name>\`.\n` +
-      `${baselineCommand}\n`
+      `${check3Line('baseline')}\n`
     : `BASELINE RULE: no regression baseline is configured (regressionGuard.baselineCmd is empty), so any failing or erroring test fails check 3.\n`
 
   // Artifact-proof gate — lane-agnostic, shared by both Morgan prompts below (initial +
@@ -5380,6 +5439,10 @@ if (after('review', entryStage)) {
       return
     }
     log(`Preflight check-3 command as run: ${ran}`)
+    if (commands.test) {
+      if (!ran.includes(check3Line('test'))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
+      return
+    }
     const head = String(testCommand).split(';')[0].trim()
     if (head && !ran.includes(head)) log(`WARNING: preflight check-3 drift — reported command does not contain the configured head "${head}"`)
   }
@@ -5405,16 +5468,26 @@ if (after('review', entryStage)) {
           ? `1. test ! -e "${worktreePath}/.env" — env file/symlink MUST be ABSENT (this project runs envless by contract)\n`
           : `1. test -L "${worktreePath}/.env" — env symlink present\n`) +
       `2. git -C "${worktreePath}" diff --cached --name-only | head -5 — no stray staged files\n` +
-      `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
-      `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
-      `re-quote or improvise another runner — a bare \`pytest\` is NOT this command. ` +
-      `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
-      `Report in \`testCommandRun\` the command you actually ran, verbatim: a command that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
-      `--- BEGIN TEST COMMAND (run verbatim) ---\n` +
-      `cd "${worktreePath}"\n` +
-      `${testCommand}\n` +
-      `--- END TEST COMMAND ---\n` +
+      (commands.test
+        ? `3. Unit suite still green. Run EXACTLY the one line below, ONCE, with the Bash timeout set to 600000. ` +
+          `The script reads the configured test command and runs it as written: its output and exit code are the suite's own. ` +
+          `Do NOT run the configured test command yourself, nor any other command for this check; do NOT substitute, simplify, split, re-quote or improvise another runner. ` +
+          `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
+          `Report in \`testCommandRun\` the line you ran, verbatim: a line that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
+          `--- BEGIN CHECK-3 COMMAND (run verbatim) ---\n` +
+          `${check3Line('test')}\n` +
+          `--- END CHECK-3 COMMAND ---\n`
+        : `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
+          `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
+          `re-quote or improvise another runner — a bare \`pytest\` is NOT this command. ` +
+          `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
+          `Report in \`testCommandRun\` the command you actually ran, verbatim: a command that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
+          `--- BEGIN TEST COMMAND (run verbatim) ---\n` +
+          `cd "${worktreePath}"\n` +
+          `${testCommand}\n` +
+          `--- END TEST COMMAND ---\n`) +
       `${check3BaselineRule}` +
+      (commands.test || baselineCommand ? check3NotRunRule : '') +
       `ADVISORY checks (require live GitHub/gh access):\n` +
       (banPattern
         ? `4. gh pr view ${pr}${prFlag} --json body -q .body | grep -iE "${banPattern}" — no banned strings in PR body (fail if match found)\n`
@@ -5490,6 +5563,12 @@ if (after('review', entryStage)) {
       `second preflight fails and the workflow escalates for the Lead/human.`
     )
     if (simulate) preflightFixPromptPreview = nickFixPrompt
+    // #867: a refused script call is not a defect Nick can fix: no Nick call, the run ends preflight-stuck with the label
+    const notRun = foldedIssues.some((entry) => String(entry).startsWith(CHECK3_NOT_RUN))
+    if (notRun) {
+      log('Preflight check 3 did not run (session guard refusal): skipping the Nick fix, ending preflight-stuck')
+      return finish(STATUS['preflight-stuck'], { pr, issue, round: currentRound, issues: foldedIssues, relaunch: { entryStage: 'review', prNumber: pr, planPath }, trace })
+    }
     const redraftStop = await redraftBeforeNick({ pr, round: currentRound })
     if (redraftStop) return redraftStop
     const nickFix = await callAgentSafe(
@@ -5687,7 +5766,7 @@ if (after('review', entryStage)) {
     return replayClock
   }
   const replayCall = async ({ token, readName, call, recordOnly = false }) => {
-    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly })
+    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly, engineVersion: BUILD.version })
     const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label: readName, round: call, noReuse: true, b64: true, lead, onFail: () => null })
     return readyReplayResult(read?.json?.lines, token)
   }

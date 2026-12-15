@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]] [--record-only]
-#     [--after-no-change]
+#     [--after-no-change] [--engine-version <v>]
+# --engine-version (#889): the plugin version of the engine that calls; a script of another version refuses (exit 3) before any read
+# or write, and the final line prints the version of the script that ran.
 # bin/lgtmgate-ready-replay is the bare command the workflow runs it by (#823).
 # Replays the frozen list of a linked pull request before it is ready for review. Run from a checkout of the repository; that checkout
 # is not written, nothing is pushed or merged. Inside a harness sandbox it stays in it and redacts the injected values from its output
@@ -47,7 +49,7 @@ export LM_SANDBOX_ACCEPTED=1 # after the sources, which empty it: this script ru
 export MANIFEST=".claude-plugin/plugin.json"
 export WORKFLOW="workflows/deliver-pipeline.js"
 export LM_PREFIX="ready-replay"
-export LM_RERUN="scripts/ready-replay.sh"
+export LM_RERUN="lgtmgate-ready-replay" # the command a consumer repository can run: it holds no scripts/ready-replay.sh
 export LM_NO_POST=1 # no comment before the run: a refused pre-check writes nothing
 export LM_REPLAY_SHA LM_RECORD_TREE
 body="" # set by acceptance_read_pr_body
@@ -98,7 +100,7 @@ rr_exit() {
 }
 trap rr_exit EXIT
 
-RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only] [--after-no-change]"
+RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only] [--after-no-change] [--engine-version <version>]"
 rr_slice() { # <seconds>
   case "$1" in ''|*[!0-9]*|????*) die "$RR_USAGE" ;; esac
   RR_SLICE=$((10#$1))
@@ -106,13 +108,14 @@ rr_slice() { # <seconds>
 }
 
 rr_arguments() {
-  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""; RR_AFTER_NO_CHANGE=no
+  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""; RR_AFTER_NO_CHANGE=no; RR_ENGINE_VERSION=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
       --slice) [ $# -ge 2 ] || die "$1 needs a value"; rr_slice "$2"; shift 2 ;;
       --dir) [ $# -ge 2 ] || die "$1 needs a value"; RR_DIR="$2"; shift 2 ;;
       --token) [ $# -ge 2 ] || die "$1 needs a value"; case "$2" in ''|*[!A-Za-z0-9.:-]*) die "$RR_USAGE" ;; esac; RR_TOKEN="$2"; shift 2 ;;
+      --engine-version) [ $# -ge 2 ] || die "$1 needs a value"; case "$2" in ''|*[!A-Za-z0-9.+-]*) die "$RR_USAGE" ;; esac; RR_ENGINE_VERSION="$2"; shift 2 ;;
       --record-only) RR_RECORD_ONLY=1; shift ;;
       --after-no-change) RR_AFTER_NO_CHANGE=yes; shift ;;
       -*) die "unknown option: $1" ;;
@@ -130,6 +133,20 @@ rr_session() {
   RR_DIR="$(pwd)"
   [ -n "$RR_TOKEN" ] || return 0
   LM_REPLAY_NAMES="$(mktemp "${TMPDIR:-/tmp}/ready-replay-state.XXXXXX")" || env_die "no temporary file"
+}
+
+# The plugin version of this script's own root (#889): `unknown` when the manifest cannot be read.
+rr_script_version() {
+  RR_SCRIPT_VERSION="$(node -e 'process.stdout.write(String(require(process.argv[1]).version || ""))' "$SCRIPT_DIR/../.claude-plugin/plugin.json" 2>/dev/null || true)"
+  [ -n "$RR_SCRIPT_VERSION" ] || RR_SCRIPT_VERSION=unknown
+}
+
+# First step of the run: an older bin/ earlier on the PATH runs an older script than the engine that asked (#889).
+rr_check_version() {
+  rr_script_version
+  [ -n "$RR_ENGINE_VERSION" ] || return 0
+  [ "$RR_ENGINE_VERSION" = "$RR_SCRIPT_VERSION" ] && return 0
+  lm_replay_refuse replay-version-mismatch "the script is lgtmgate $RR_SCRIPT_VERSION but the engine that called it is lgtmgate $RR_ENGINE_VERSION (an older bin/ comes first on the PATH)" 3
 }
 
 # Repo resolution, as the merge script: -R flag, else .claude/pipeline.config.json "repo", else gh repo view.
@@ -159,6 +176,28 @@ rr_read_pull_request() {
   acceptance_read_pr_body "$PR" "$REPO" || env_die "cannot read PR #$PR body (or it holds a NUL byte)"
 }
 
+rr_fetch() { # <clone>
+  git -C "$1" fetch --quiet origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/heads/$LM_DEFAULT:refs/remotes/origin/$LM_DEFAULT" \
+    "+refs/heads/$head_branch:refs/remotes/origin/$head_branch"
+}
+
+# A sandbox hides the SSH keys (#885): an SSH origin is then read over HTTPS with the GitHub CLI. The settings travel in
+# GIT_CONFIG_PARAMETERS, so every later git read of origin has them too: the clones of the replay and the box commands.
+rr_over_https() { # <origin url>
+  local https host
+  [ -n "${SANDBOX_RUNTIME:-}" ] || return 1
+  case "$1" in
+    ssh://*) ;;
+    /*|*://*) return 1 ;;
+    *) case "${1%%/*}" in *:*) ;; *) return 1 ;; esac ;;
+  esac
+  https="$(gh api "repos/$REPO" --jq .clone_url)" || return 1
+  [ -n "$https" ] || return 1
+  host="${https%/*/*}"
+  export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'url.$https.insteadOf=$1' 'credential.$host.helper=' 'credential.$host.helper=!gh auth git-credential'"
+  echo "ready-replay: the SSH origin cannot be read from the sandbox, reading it over HTTPS with the GitHub CLI"
+}
+
 # A clone of the local repository, detached on the PR head, so the user's checkout is never written.
 rr_clone() {
   local url clone
@@ -175,8 +214,7 @@ rr_clone() {
   git -C "$clone" config user.name ready-replay
   git -C "$clone" config user.email ready-replay@localhost
   git -C "$clone" config commit.gpgsign false
-  git -C "$clone" fetch --quiet origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/heads/$LM_DEFAULT:refs/remotes/origin/$LM_DEFAULT" \
-    "+refs/heads/$head_branch:refs/remotes/origin/$head_branch" || lm_replay_refuse replay-network "origin cannot be fetched" 3
+  rr_fetch "$clone" || { rr_over_https "$url" && rr_fetch "$clone"; } || lm_replay_refuse replay-network "origin cannot be fetched" 3
   git -C "$clone" checkout --quiet --detach "$pr_head" || lm_replay_refuse replay-clone "the PR head $pr_head cannot be checked out" 3
   cd "$clone"
 }
@@ -228,6 +266,7 @@ rr_merge_and_fixture() {
   [ -z "$RR_SLICE" ] || rr_pin_base
   lm_merge_base_in "$LM_BASE" >/dev/null \
     || lm_replay_refuse mergeable-conflicting "merging $LM_BASE at $LM_BASE_SHA into the head conflicts ($(printf '%s' "${LM_CONFLICTS:-unknown}" | tr '\n' ' '))" 1
+  if lm_recount_applies; then lm_recount_readme >/dev/null || env_die "the README test recount failed on the merged head"; fi
   merged_sha="$(git rev-parse HEAD)"
   LM_RECORD_TREE="$(review_prebump_tree)" || env_die "cannot read the tree of the merged head"
   LM_REPLAY_SHA="$merged_sha"
@@ -316,7 +355,7 @@ rr_run() {
     3) lm_replay_say "${out%%	*}" "${out#*	}"; exit 3 ;;
     4) steps="${out#*	}"
        [ -z "$LM_REPLAY_NAMES" ] || echo "steps=${steps%% *}" >> "$LM_REPLAY_NAMES"
-       echo "ready-replay: PAUSED replay-resume: ${out#*	}; run scripts/ready-replay.sh $PR --slice $RR_SLICE again; see docs/consumer-reference.md (replay-resume)" >&2; exit 4 ;;
+       echo "ready-replay: PAUSED replay-resume: ${out#*	}; run $LM_RERUN $PR --slice $RR_SLICE again; see docs/consumer-reference.md (replay-resume)" >&2; exit 4 ;;
     *) env_die "the proof replay did not finish (exit $rc); nothing ticked" ;;
   esac
 }
@@ -347,7 +386,7 @@ rr_finish() { # <csv of ids to tick> <what stands for the proofs>
   else
     outcome="pull request #$PR stays in draft: human gates ac:$(printf '%s' "$LM_GATES_OPEN" | sed 's/,/ ac:/g') not ticked"
   fi
-  echo "ready-replay: $2, $count boxes ticked, status lgtmgate/proof-replay set, $outcome"
+  echo "ready-replay: $2, $count boxes ticked, status lgtmgate/proof-replay set, $outcome (script $RR_SCRIPT_VERSION)"
   [ -z "$LM_REPLAY_NAMES" ] || echo "green=" >> "$LM_REPLAY_NAMES"
 }
 
@@ -362,6 +401,7 @@ rr_green() {
 }
 
 rr_main() {
+  rr_check_version
   rr_repository
   [ -z "$RR_SLICE" ] || RR_WORK="${TMPDIR:-/tmp}/ready-replay-slice.$(printf '%s' "$REPO" | tr '/' '.').$PR"
   rr_read_pull_request

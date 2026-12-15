@@ -21,7 +21,8 @@
 #       read the issue's comments; one starting with M -> skipped/marker-present; else gh issue comment.
 #   frozen-list --number N --version K --digest D --branch B [--fixture-dir F]
 #       (#798) publish one version of the frozen acceptance list. No list body on the command line: templates/frozen-list.cjs
-#       renders it to .pipeline/frozen-list-N-vK.md (else failed/render-failed); its digest must equal D (64 lowercase hex, the
+#       renders it to .pipeline/frozen-list-N-vK.md (else failed/render-failed), reading doubled `\uXXXX` escapes of the items
+#       file as their characters when only that gives D (#881); its digest must equal D (64 lowercase hex, the
 #       engine's) else failed/digest-mismatch, nothing written; posted as issue-comment does (version marker, same skip); the
 #       published comment is then read back by digest, after a skipped/marker-present too: failed/readback-mismatch or
 #       failed/read-failed, else the line of the post. --fixture-dir F (#809): the renderer appends the engine's fixture box of F.
@@ -69,6 +70,11 @@
 #       (#614) one phase transition in ONE call: the `status` write (the project args) then the `run-state` write (--status S is the
 #       run-state value). Both always run, results independent (a failed status read never suppresses the local run-state file).
 #       Prints ONE line, op `phase`: the first failed of (status, run-state), else the status line (skipped/written).
+#   issue-body --number N --text T|--text-b64 B
+#       (#900) write the acceptance list lines T between `<!-- acceptance:start -->` and `<!-- acceptance:end -->` of the ISSUE body
+#       (REST only): the block is replaced, or appended when the body has no marker; the rest of the body is kept byte for byte.
+#       A closed issue -> skipped/issue-closed; same body -> skipped/unchanged; unbalanced markers -> failed/no-markers; same
+#       stale-read recheck and read-back (restore) as body-splice. It sets no label and no status.
 #   comment ops: on a thread of >= 100 comments the marker lookup re-reads ALL comments through REST.
 # pii-guard (#167): issue-comment, frozen-list, pr-comment and body-splice (decision-log|acceptance|tick) pipe their text to pii-guard.sh; a match of a
 #   pattern of the repository's .pii-patterns file -> failed/pii-refused:<name>, nothing read from or written to GitHub. No file = no effect.
@@ -172,7 +178,7 @@ frozen_list_op() {
   fl="$SD/../../templates/frozen-list.cjs"
   if ! is_num "$NUMBER" || ! is_num "$VERSION" || ! is_hex64 "$DIGEST" || [ -z "$BRANCH" ]; then emit failed bad-args; return; fi
   file=".pipeline/frozen-list-$NUMBER-v$VERSION.md"
-  node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" "$REPO" "$FIXTURE_DIR" >/dev/null 2>&1 || { emit failed render-failed; return; }
+  node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" "$REPO" "$FIXTURE_DIR" "$DIGEST" >/dev/null 2>&1 || { emit failed render-failed; return; }
   [ "$(node "$fl" digest "$file" 2>/dev/null)" = "$DIGEST" ] || { emit failed digest-mismatch; return; }
   # #831: the proofs of the pull request were replayed against the list this one replaces
   # only an answer that says the pull request is a draft, or that there is none, lets the list out (#824)
@@ -345,6 +351,48 @@ body_splice_op() {
   fi
 }
 
+# issue_body_op (#900): the acceptance block of an ISSUE body holds the list lines (--text / --text-b64). REST only: read
+# (state must be open), splice (pr-body-splice.cjs issue-block), unchanged -> skipped, re-read and compare the digest
+# (stale-read), PATCH the body, read back by digest; a body that does not read back as written is restored.
+issue_body_op() {
+  local repo_path path pre out state again
+  if ! is_num "$NUMBER" || [ -z "$TEXT" ]; then emit failed bad-args; return; fi
+  pii_check "$TEXT" || return
+  repo_path="repos/{owner}/{repo}"
+  if [ -n "$REPO" ]; then repo_path="repos/$REPO"; fi
+  path="$repo_path/issues/$NUMBER"
+  pre=".pipeline/issue-$NUMBER-body.pre.md"
+  out=".pipeline/issue-$NUMBER-body.md"
+  mkdir -p .pipeline
+  gh api "$path" > ".pipeline/issue-$NUMBER.json" 2>"$ERRF" || { read_failed; return; }
+  state="$(jq -r '.state // ""' ".pipeline/issue-$NUMBER.json" 2>/dev/null)" || state=""
+  if [ -z "$state" ]; then emit failed read-failed; return; fi
+  if [ "$state" != "open" ]; then emit skipped issue-closed; return; fi
+  jq -j '.body // ""' ".pipeline/issue-$NUMBER.json" > "$pre" 2>/dev/null || { emit failed read-failed; return; }
+  printf '%s\n' "$TEXT" > ".pipeline/issue-$NUMBER-body.text.md" || { emit failed splice-failed; return; }
+  node "$SD/pr-body-splice.cjs" issue-block "$pre" ".pipeline/issue-$NUMBER-body.text.md" "$out" >/dev/null 2>&1
+  case $? in
+    0) ;;
+    3) emit failed no-markers; return ;;
+    *) emit failed splice-failed; return ;;
+  esac
+  if cmp -s "$pre" "$out"; then emit skipped unchanged; return; fi
+  gh api "$path" > ".pipeline/issue-$NUMBER.recheck.json" 2>"$ERRF" || { read_failed; return; }
+  state="$(jq -r '.state // ""' ".pipeline/issue-$NUMBER.recheck.json" 2>/dev/null)" || state=""
+  if [ "$state" != "open" ]; then emit skipped issue-closed; return; fi
+  jq -j '.body // ""' ".pipeline/issue-$NUMBER.recheck.json" > ".pipeline/issue-$NUMBER-body.recheck.md" 2>/dev/null || { emit failed read-failed; return; }
+  if [ "$(body_digest ".pipeline/issue-$NUMBER-body.recheck.md")" != "$(body_digest "$pre")" ]; then emit failed stale-read; return; fi
+  gh api -X PATCH "$path" -F body=@"$out" >/dev/null 2>&1 || { emit failed write-failed; return; }
+  again=".pipeline/issue-$NUMBER-body.post.md"
+  gh api "$path" 2>"$ERRF" | jq -j '.body // ""' > "$again" 2>/dev/null
+  if [ "$(body_digest "$again")" = "$(body_digest "$out")" ]; then
+    emit written "" "$(wc -c < "$again" | tr -d ' ')"
+  else
+    gh api -X PATCH "$path" -F body=@"$pre" >/dev/null 2>&1
+    emit failed guard-failed-restored "$(wc -c < "$again" | tr -d ' ')"
+  fi
+}
+
 main() {
   if [ -n "$WORKTREE" ]; then cd "$WORKTREE" || { emit failed bad-args; return; }; fi
   mkdir -p .pipeline 2>/dev/null || ERRF=/dev/null
@@ -358,6 +406,7 @@ main() {
     run-state) run_state_op ;;
     phase) phase_op ;;
     body-splice) body_splice_op ;;
+    issue-body) issue_body_op ;;
     *) emit failed bad-args ;;
   esac
 }

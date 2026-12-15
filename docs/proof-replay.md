@@ -1,6 +1,6 @@
-# Proof replay at merge
+# Proof replay
 
-For a pull request linked to an issue, `scripts/lead-merge.sh` runs the commands of the issue's frozen acceptance list again, on the code that is about to be merged, and ticks the command boxes it proved. The keys and the refusals, with their remedies, are in [consumer-reference.md](consumer-reference.md) (Proof replay keys, Proof replay refusals).
+For a pull request linked to an issue, the commands of the issue's frozen acceptance list run again, on the code that is about to be merged, and the command boxes they prove are ticked. This happens twice: before the pull request is ready (`scripts/ready-replay.sh`) and at merge (`scripts/lead-merge.sh`), which reuses a valid green record when nothing changed. The sections below describe the merge replay first, then the ready replay. The keys and the refusals, with their remedies, are in [consumer-reference.md](consumer-reference.md) (Proof replay keys, Proof replay refusals).
 
 ## Order
 
@@ -50,7 +50,7 @@ Any doubt, an unreadable input included, replays. The refusal names are in [cons
 `scripts/ready-replay.sh <N> [-R owner/repo] [--record-only]` replays the same list before the pull request is ready for review. It runs from a checkout of the repository, inside a harness sandbox or outside it, and stays where it is started. It pushes and merges nothing and does not write that checkout. Without `--slice` it runs to its end in one call.
 
 1. The pull request must be open.
-2. Clone the local repository into a temporary folder, point its `origin` at the repository and check out the PR head.
+2. Clone the local repository into a temporary folder, point its `origin` at the repository and check out the PR head. Inside a sandbox, which hides the SSH keys, an SSH `origin` that cannot be fetched is read over HTTPS with the GitHub CLI credential helper, for this run only.
 3. Pre-checks, which write nothing: review freshness, the verdict and the frozen list, the link to an issue, open boxes without id, declared exceptions, R2 waivers, the replay keys and body boxes, the base merged into the head, the fixture box.
 4. A valid green record of this pull request (Replay record) stands for the proofs: no box runs and no comment is posted; the head is read again, then the proven boxes are ticked, the status is set and, with no open human gate, the pull request is taken out of draft. With `--record-only` and no such record the script writes nothing and exits 1. Otherwise, untick the command boxes.
 5. On the merged commit, in a fresh clone of `origin` to which only that commit is added (branches and tags are those the merge replay sees): `replayPrepare`, the audit of the merged tree when the repository holds one, every command box, then the old version. Every refused box is reported, not only the first.
@@ -58,6 +58,8 @@ Any doubt, an unreadable input included, replays. The refusal names are in [cons
 7. On green, in this order: the PR head is read again, the record is posted, the proven boxes are ticked, the commit status `lgtmgate/proof-replay` is set on the PR head, the pull request is taken out of draft.
 
 When a human gate is unticked at the start, the verdict and the gates are not checked, and the pull request stays in draft.
+
+The engine passes its own plugin version as `--engine-version`; a script of another version refuses with `replay-version-mismatch` before any read or write, and the final line of a green run ends with `(script <version>)` (#889).
 
 In its record, `sha` is the pull request head, `base` is the base tip merged with it and `tree` is the tree of that merge, so `scripts/lead-merge.sh` reads it by the rules above.
 
@@ -71,7 +73,7 @@ A run that holds a frozen list replays it before it answers `ready` (after the r
 
 The token of the call comes from the clock of the merge-state read, else from one read of the clock. After the person ticked the gate, the relaunched review reuses the record: when a squash is due, the run first asks with `--record-only`, and a valid record means nothing is squashed or replayed again.
 
-A pull request that changes goes back to draft: before its first call to Nick, a run that inherited a published list puts the open pull request of the branch back in draft and unticks its command boxes (a human gate keeps its tick), and so does the publication of a new list, before it posts it. When that write fails twice the run ends `escalate` (`redraft-failed`) and Nick is not called. `scripts/lead-merge.sh` refuses a draft pull request that has a frozen list (`replay-draft`).
+A run that changes a pull request puts it back in draft first: before its first call to Nick, a run that inherited a published list puts the open pull request of the branch back in draft and unticks its command boxes (a human gate keeps its tick), and so does the publication of a new list, before it posts it. When that write fails twice the run ends `escalate` (`redraft-failed`) and Nick is not called. `scripts/lead-merge.sh` refuses a draft pull request that has a frozen list (`replay-draft`).
 
 With `--dir <checkout>` the script moves into that checkout and writes one result line in `<checkout>/.pipeline/ready-replay-<N>`, which the workflow reads back:
 
@@ -90,7 +92,7 @@ The record says `sandbox=yes`, which the merge refuses to reuse for a list with 
 `--slice <seconds>` (1 to 540) is for a caller whose call is capped at 10 minutes; give that call a timeout of 600 s. The clone and the exit code of each finished step (`replayPrepare`, the audit, each run of each box) are kept in `${TMPDIR:-/tmp}/ready-replay-slice.<owner>.<repo>.<pr>`.
 
 - A step cut by the end of the slice ends the call with exit 4 and `ready-replay: PAUSED replay-resume:`; nothing is posted, ticked or set. The same call again runs the cut step on a clean tree (ignored files stay, except when the cut step is `replayPrepare`) and goes on.
-- When a step other than `replayPrepare` was cut, `replayPrepare` runs again first, since the clean tree drops the files it wrote that are not ignored. It must therefore be idempotent: one that fails on a second run ends `replay-prepare`, and a `replayPrepare` plus a cut box that together exceed a slice end `replay-slice`.
+- When a step other than `replayPrepare` was cut, `replayPrepare` runs again first, since the clean tree drops the files it wrote that are not ignored. One attempt runs at most a third of `replayTimeout` (rounded up); a timeout is retried once on a clean tree, a non-zero exit is not, and a retry that does not fit the remaining slice is not made. It must therefore be idempotent: one that fails on a second run ends `replay-prepare`, and a `replayPrepare` plus a cut box that together exceed a slice end `replay-slice`.
 - The replay keeps the base it started with, also when the base moved between two calls. A new PR head, list or replay keys, or another sandbox state of the call, start again from zero.
 - A step that does not finish within a whole slice refuses (`replay-slice`).
 - One replay at a time per folder (`replay-lock`). The folder is removed when the replay concludes (green, red or refusal).
@@ -101,7 +103,7 @@ The record says `sandbox=yes`, which the merge refuses to reuse for a list with 
 - Exit 3: the environment (`replay-sandbox`, `replay-config`, `replay-disk`, `replay-network`, `replay-clone`, `replay-prepare`, `replay-write`, and for a sliced ready replay `replay-slice`, `replay-lock`). No retry.
 - Exit 4 (sliced ready replay only): `replay-resume`, not a refusal.
 
-On any refusal nothing is ticked and nothing is merged.
+On any refusal nothing is merged, and nothing is ticked unless the commit status or the undraft fails: both come after the ticks.
 
 ## Environment of the commands
 

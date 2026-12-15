@@ -1,8 +1,7 @@
 ---
 name: init
 description: Bootstrap the lgtmgate in this project — copy templates, generate pipeline.config.json, wire GH + settings.
-disable-model-invocation: true
-argument-hint: ""
+argument-hint: "[--answers <file>]"
 allowed-tools: Bash, Read, Write, Edit, AskUserQuestion
 ---
 
@@ -20,6 +19,14 @@ Work from the project root (`${CLAUDE_PROJECT_DIR}`). The plugin lives under `${
 - `git rev-parse --show-toplevel` — confirm we're in a git repo. If not, stop and ask.
 - If `.claude/pipeline.config.json` already exists → **AskUserQuestion 3-way**: (a) **complete** — only reinstall the missing machinery artifacts (workflows/rules/scripts), validate the existing config against the template schema, **without overwriting it** (recommended default if the existing config is valid); (b) **re-init** — regenerate everything, overwrites the config; (c) **abort**. (friction F1)
   - Note (legacy#73): `complete` NEVER refreshes a file that's already present (e.g. `.claude/scripts/blocked-by-check.sh`) even if its template has been hardened since the initial provisioning. After every `claude plugin update lgtmgate`, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/template-drift.cjs --root "${CLAUDE_PROJECT_DIR}"`: it lists each copy that differs from the current template with the `diff` command to run. Propagate by hand what you want to keep in sync; a deliberate customisation stays. The three direction docs of section 2ter (`VISION.md`, `ARCHITECTURE.md`, `docs/codemap.md`) are also kept when present.
+
+## 0bis. With `--answers <file>`
+No AskUserQuestion at all. In this order:
+
+1. Run the prerequisite checks of section 0, not its 3-way question.
+2. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --propose --plugin-version <version of ${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json>` and show it, then run without waiting `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --answers <file> --full`. On exit 2 print the refusal and stop. It writes the config from the file and does the create-if-absent and append-only writes the file asks for (keys and refusals: `docs/consumer-reference.md`, entry "Init answers file").
+3. Run section 1 with the `complete` rule (a present file is kept) and section 3bis as written: both are unprompted steps of every init, and 3bis keeps the fast launches by reference (#520).
+4. Print the JSON line of step 2, then, without running them: the commit and push commands of section 1 (add `.gitignore` when 3bis wrote it, and the other paths of `written`), the reminders of sections 4 and 5, and, when a config existed before, that re-init is by hand. End here: sections 1 to 6 below are the interactive run.
 
 ## 1. Copy the templates
 Create the target folder if missing (`.claude/scripts`), then copy:
@@ -95,8 +102,10 @@ The agents read the owner's rules from `.claude/lgtmgate/` (config key `projectS
    - `rules to target`, per role: the answer goes to `agentContext` (`"*"` or a role)
    - `branch protection`: see (7)
    There is no `oneWayDoorPaths` question (documented option only). Lanes are a separate, optional step (8).
+   **With `--answers <file>`** this step is not reached: section 0bis runs init without a question.
+   **Without the argument** interactive mode is unchanged, except for the write: put the collected answers in a temporary answers file under `$TMPDIR` (same shape) and apply it with that same command instead of an Edit in (4). `rules to target` also goes to `agentContext` by Edit, as before.
 3. **Proposal before any write.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --propose --plugin-version <version of ${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json>` prints what would be created or kept and which config keys would be set. It also runs the assembler's content screen on the rule files and the owner-edited specifics it lists and prints each refusal as `<path>: <rule> at line N` (a line starting with `@` is accepted only inside a closed fenced code block, every other refusal applies everywhere). Show it, tell the owner to fix any refusal first, and wait for the owner's confirmation.
-4. **Write.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}"` creates only the missing stubs and never touches an existing path. Add the owner's answers, in the owner's words, with Edit ONLY into a stub that `--detect` reports `pristine: true`. For any other existing file, print the proposed diff and write nothing: the file is project-owned, never overwrite (P-04).
+4. **Write.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}"` creates only the missing stubs and never touches an existing path. The six answers of (2) are written by `--answers` (script, pristine stubs only; a kept file is listed in its output). Anything else the owner adds, in the owner's words, goes with Edit ONLY into a stub that `--detect` reports `pristine: true`. For any other existing file, print the proposed diff and write nothing: the file is project-owned, never overwrite (P-04).
 5. **Config keys (script, only when absent or empty).** Right after the config is written in section 2, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --config --plugin-version <version of .claude-plugin/plugin.json>`: it sets `projectSpecifics: ".claude/lgtmgate"` and `minPluginVersion` (together, because an older engine ignores the key), never overwrites or lowers a present value, and prints `{"set":[...],"kept":[...]}`. `agentContext` entries stay an Edit: added, never removed. Validate the JSON afterwards.
 6. **Never copy** a file of `${CLAUDE_PLUGIN_ROOT}/templates/` under `.claude/lgtmgate/` (a copy drifts from the plugin).
 7. **Security.** The pipeline needs branch protection on `<baseBranch>` plus required CI (threats: a reviewer ticking everything, an agent pushing to the base or disabling a hook, one shared `gh` identity so a forged review marker is indistinguishable). Ask the branch protection question, then verify with `gh api repos/{o}/{r}/branches/<base>/protection` (REST): 200 with required status checks = ok; 404 = warn and record the need in `.claude/lgtmgate/morgan.md` (the reviewer stub that carries the `branch protection` question), written with Edit only when that stub is `pristine: true`, otherwise print the proposed text and write nothing; 403 plan limit = report "cannot verify", never block.

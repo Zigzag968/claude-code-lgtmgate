@@ -35,6 +35,7 @@ const { RECORD_START, RECORD_END, recordsOf, redIdsOf, boxCodes } = require('./r
 
 const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths']
 const DEFAULT_TIMEOUT = 600
+const PREPARE_ATTEMPTS_PER_TIMEOUT = 3 // an attempt of replayPrepare gets a third of replayTimeout; a timeout is retried once
 const ENVIRONMENT_ALLOWED = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR', 'SSH_AUTH_SOCK']
 const MIN_FREE_KILOBYTES = 2 * 1024 * 1024
 const COMMENT_LIMIT = 60000
@@ -199,17 +200,17 @@ function endSlice(slice, label) {
 }
 
 // One command of the replay. In a sliced run a step already done gives its saved result, and none runs past the deadline.
-async function runStep(run, step, label, command) {
+async function runStep(run, step, label, command, limit = run.settings.replayTimeout) {
   const { slice } = run
-  if (!slice) return runShell(command, run.shell)
+  if (!slice) return runShell(command, { ...run.shell, timeout: limit })
   run.shell.log = path.join(slice.logs, `${step}.log`)
   if (slice.progress.done[step]) return slice.progress.done[step]
   const left = slice.deadline - Date.now() / 1000
   if (left <= 0) endSlice(slice, label)
   slice.progress.running = step
   writeProgress(slice.folder, slice.progress)
-  const result = await runShell(command, { ...run.shell, timeout: Math.min(run.settings.replayTimeout, left) })
-  if (result.timedOut && left < run.settings.replayTimeout) endSlice(slice, label)
+  const result = await runShell(command, { ...run.shell, timeout: Math.min(limit, left) })
+  if (result.timedOut && left < limit) endSlice(slice, label)
   slice.progress.done[step] = result
   slice.progress.running = ''
   writeProgress(slice.folder, slice.progress)
@@ -226,10 +227,20 @@ function commandEnvironment(settings, temporary) {
 
 async function prepare(run) {
   if (run.settings.replayPrepare === '') return
-  const result = await runStep(run, 'prepare', 'replayPrepare', run.settings.replayPrepare)
+  // One attempt gets a third of replayTimeout, so a stalled install leaves room for one retry on a clean tree (#865).
+  const limit = Math.ceil(run.settings.replayTimeout / PREPARE_ATTEMPTS_PER_TIMEOUT)
+  let result = await runStep(run, 'prepare', 'replayPrepare', run.settings.replayPrepare, limit)
+  let retried = false
+  if (result.timedOut && (!run.slice || run.slice.deadline - Date.now() / 1000 >= limit)) {
+    showOutput(run.shell.log, 'replayPrepare, first attempt')
+    if (run.slice) delete run.slice.progress.done.prepare
+    resetTree(run, run.shell.cwd, 'prepare')
+    result = await runStep(run, 'prepare', 'replayPrepare', run.settings.replayPrepare, limit)
+    retried = true
+  }
   if (result.code === 0 && !result.timedOut) return
   showOutput(run.shell.log, 'replayPrepare')
-  throw environmentRefusal('replay-prepare', result.timedOut ? `replayPrepare ran over ${run.settings.replayTimeout} s` : `replayPrepare exited ${result.code}`)
+  throw environmentRefusal('replay-prepare', result.timedOut ? `replayPrepare ran over ${limit} s${retried ? ' twice' : ''}` : `replayPrepare exited ${result.code}`)
 }
 
 async function runBefore(run) {

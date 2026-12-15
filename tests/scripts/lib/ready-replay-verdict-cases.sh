@@ -4,6 +4,8 @@
 # ready-replay-session-cases.sh and of test-ready-replay.sh (rdsetup, rdraft, rdlist).
 
 # pw_serve <posted comment file>...: these records, oldest first, with an LGTM on the current head
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 pw_serve() {
   local file entries=()
   for file in "$@"; do entries+=("$file:lead:same"); done
@@ -25,7 +27,7 @@ pw_hollow() {
   qsetup pw-hollow 'change|0|true'; mkdir -p "$D/work/.pipeline"
   RUN_FLAGS="--dir $D/work --token t.1" qrun
   expect_ready_refusal "proof-wrong: a hollow box" \
-    'ready-replay: REFUSED replay-proof-wrong: change box ac:2 already passes on the old version; publish a new list through a new plan, then run scripts/ready-replay.sh 7 again' 1
+    'ready-replay: REFUSED replay-proof-wrong: change box ac:2 already passes on the old version; publish a new list through a new plan, then run lgtmgate-ready-replay 7 again' 1
   check_that "proof-wrong: hollow: the record verdict" field_is "$D/log.comment" verdict=proof-wrong
   check_that "proof-wrong: hollow: the record holds the codes" field_is "$D/log.comment" codes=2:0:0:0:0
   check_that "proof-wrong: hollow: the result line" test "$(cat "$D/work/.pipeline/ready-replay-7")" = 'REPLAY t.1 1 no 0 replay-hollow,replay-proof-wrong 2:0:0:0:0'

@@ -2,7 +2,8 @@
 
 Read-only: it never writes, never labels, never pulls from the intake or waiting statuses. A fetch or
 parse failure prints `[next-item] error: ...` and exits 1 -- it is never reported as an empty queue.
-All label names come from the config.
+All label names come from the config. With `status_source: native` the ready status is the native one, the
+promotion checks run again at read time, and every issue they refuse is reported as skipped.
 """
 
 from __future__ import annotations
@@ -13,7 +14,18 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Set, Tuple
 
-from backlog_common import axis_labels, axis_rank, is_open, label_names, load_json_list
+from backlog_common import (
+    axis_labels,
+    axis_rank,
+    is_intake,
+    is_open,
+    is_ready,
+    label_names,
+    load_json_list,
+    open_blockers,
+    printable,
+)
+from backlog_promote import read_refusals
 
 
 @dataclass
@@ -22,6 +34,7 @@ class Selection:
     candidates: List[int] = field(default_factory=list)
     inbox: int = 0
     needs_info: int = 0
+    skipped: List[Tuple[int, Tuple[str, ...]]] = field(default_factory=list)  # native statuses only
 
 
 def default_executors(cfg) -> Tuple[str, ...]:
@@ -45,21 +58,18 @@ def open_pr_references(prs: List[dict]) -> Set[int]:
     return referenced
 
 
-def open_blockers(issue: dict) -> List[int]:
-    """Numbers of the OPEN issues blocking this one (`blockedBy.nodes[]`); missing key = none."""
-    blocked_by = issue.get("blockedBy") or {}
-    nodes = blocked_by.get("nodes") or []
-    return [int(node["number"]) for node in nodes if isinstance(node, dict) and is_open(node)]
-
-
-def _is_candidate(issue: dict, referenced: Set[int], allowed: Tuple[str, ...], cfg) -> bool:
-    if not is_open(issue):
-        return False
+def _status_allows(issue: dict, cfg) -> bool:
     names = label_names(issue)
-    if cfg.role_label("ready") not in names:
+    if cfg.status_source == "native":
+        return is_ready(issue, cfg) and not axis_labels(names, "status")
+    if not is_ready(issue, cfg):
         return False
-    if cfg.role_label("intake") in names or cfg.role_label("waiting") in names:
-        return False
+    return cfg.role_label("intake") not in names and cfg.role_label("waiting") not in names
+
+
+def _passes_queue(issue: dict, referenced: Set[int], allowed: Tuple[str, ...], cfg) -> bool:
+    """Every queue filter other than the status."""
+    names = label_names(issue)
     if any(label in names for label in cfg.role_labels("human")):
         return False
     if not any(executor in names for executor in allowed):
@@ -71,6 +81,16 @@ def _is_candidate(issue: dict, referenced: Set[int], allowed: Tuple[str, ...], c
     if open_blockers(issue):
         return False
     return int(issue["number"]) not in referenced
+
+
+def _skip_reasons(issue: dict, referenced: Set[int], allowed: Tuple[str, ...], cfg) -> Tuple[str, ...]:
+    """Native statuses: why an open issue that looks pickable is not. Any reason keeps it out of the queue."""
+    if is_ready(issue, cfg):
+        stale = tuple("status-label:%s" % label for label in axis_labels(label_names(issue), "status"))
+        return stale + read_refusals(issue, cfg, allowed)
+    if issue.get("nativeStatus") is None and _passes_queue(issue, referenced, allowed, cfg):
+        return ("no-native-status",)
+    return ()
 
 
 def _sort_key(issue: dict, cfg) -> tuple:
@@ -86,17 +106,31 @@ def _sort_key(issue: dict, cfg) -> tuple:
 def select_next(issues: List[dict], prs: List[dict], cfg, allowed_executors: Optional[Tuple[str, ...]] = None) -> Selection:
     allowed = tuple(allowed_executors) if allowed_executors else default_executors(cfg)
     referenced = open_pr_references(prs)
+    open_issues = [issue for issue in issues if is_open(issue)]
+    skipped = []
+    if cfg.status_source == "native":
+        for issue in sorted(open_issues, key=lambda i: int(i["number"])):
+            reasons = _skip_reasons(issue, referenced, allowed, cfg)
+            if reasons:
+                skipped.append((int(issue["number"]), reasons))
+    refused = {number for number, _ in skipped}
     ranked = sorted(
-        (issue for issue in issues if _is_candidate(issue, referenced, allowed, cfg)),
+        (
+            issue
+            for issue in open_issues
+            if _status_allows(issue, cfg)
+            and int(issue["number"]) not in refused
+            and _passes_queue(issue, referenced, allowed, cfg)
+        ),
         key=lambda issue: _sort_key(issue, cfg),
     )
-    open_issues = [issue for issue in issues if is_open(issue)]
-    intake, waiting = cfg.role_label("intake"), cfg.role_label("waiting")
+    waiting = cfg.role_label("waiting")
     return Selection(
         selected=ranked[0] if ranked else None,
         candidates=[int(issue["number"]) for issue in ranked],
-        inbox=sum(1 for issue in open_issues if intake in label_names(issue)),
+        inbox=sum(1 for issue in open_issues if is_intake(issue, cfg)),
         needs_info=sum(1 for issue in open_issues if waiting in label_names(issue)),
+        skipped=skipped,
     )
 
 
@@ -128,7 +162,7 @@ def main(argv: List[str], cfg, gh=None) -> int:
                 from backlog_gh import Gh
 
                 gh = Gh(cfg)
-            issues = load_json_list(args.issues_file) if args.issues_file else gh.fetch_issues("open", 500)
+            issues = load_json_list(args.issues_file) if args.issues_file else gh.fetch_backlog(500)
             prs = load_json_list(args.prs_file) if args.prs_file else gh.fetch_prs(200)
     except (RuntimeError, ValueError, OSError, json.JSONDecodeError) as exc:
         print("[next-item] error: %s" % exc)
@@ -139,22 +173,24 @@ def main(argv: List[str], cfg, gh=None) -> int:
 
     if args.as_json:
         chosen = selection.selected
-        print(
-            json.dumps(
-                {
-                    "selected": (
-                        {"number": chosen["number"], "title": chosen.get("title"), "labels": sorted(label_names(chosen))}
-                        if chosen
-                        else None
-                    ),
-                    "queue_empty": chosen is None,
-                    "inbox": selection.inbox,
-                    "needs_info": selection.needs_info,
-                    "candidates": selection.candidates,
-                }
-            )
-        )
+        payload = {
+            "selected": (
+                {"number": chosen["number"], "title": chosen.get("title"), "labels": sorted(label_names(chosen))}
+                if chosen
+                else None
+            ),
+            "queue_empty": chosen is None,
+            "inbox": selection.inbox,
+            "needs_info": selection.needs_info,
+            "candidates": selection.candidates,
+        }
+        if cfg.status_source == "native":
+            payload["skipped"] = [{"number": number, "reasons": list(reasons)} for number, reasons in selection.skipped]
+        print(json.dumps(payload))
         return 0
+
+    for number, reasons in selection.skipped:
+        print(printable("[next-item] skipped=#%d reasons=%s" % (number, ",".join(reasons))))
 
     if selection.selected is None:
         print("[next-item] queue empty: inbox=%d needs-info=%d" % (selection.inbox, selection.needs_info))

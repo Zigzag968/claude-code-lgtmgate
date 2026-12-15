@@ -5,7 +5,7 @@
 # call, no network. node is the JSON/regex reader, as in probe-eval-gate.sh. bash 3.2 safe.
 #
 # Metrics
-#   incidents  `OFFLINE_STRICT=1 node scripts/run-offline.cjs --all fixtures` is green AND every E2
+#   incidents  `node scripts/run-offline.cjs --all fixtures` is green AND every E2
 #              incident (E2_INCIDENTS below: #10 #14 #27 #32 #40) still has a fixtures/incidents/<n>-*.json
 #              (run-offline alone passes when a fixture is deleted).
 #   eval       (a) every evals/probe-*/ case still pins its probe-line and verify-ok graders: probe-line is
@@ -151,7 +151,7 @@ metric_incidents() {
     set -- "$ROOT"/fixtures/incidents/"$n"-*.json
     [ -f "$1" ] || missing="$missing #$n"
   done
-  out="$(OFFLINE_STRICT=1 node "$SCRIPT_DIR/run-offline.cjs" --all "$ROOT/fixtures" --fp "$SELF_ROOT/workflows/deliver-pipeline.js" 2>&1)"
+  out="$(node "$SCRIPT_DIR/run-offline.cjs" --all "$ROOT/fixtures" --fp "$SELF_ROOT/workflows/deliver-pipeline.js" 2>&1)"
   rc=$?
   last="$(printf '%s\n' "$out" | tail -n 1)"
   case "$last" in

@@ -8088,16 +8088,16 @@ await testCase('T184g the CI half of the ready gate: a red CI at LGTM is REQUIRE
   const error6 = eq('green wins over a Morgan false', callback('green', false), null)
   const error7 = typeof callback('failing', true) === 'string' ? null : { ok: false, msg: 'failing + true must give a blocker line' }
   const error8 = typeof callback('pending', true) === 'string' ? null : { ok: false, msg: 'pending + true must give a blocker line' }
-  // The probe ANSWERED 'none' (no check on the head): Morgan's word decides. No evidence at all (null, absent: the probe
-  // failed or is an older script): a blocker unless Morgan reported ciGreen true.
+  // The probe ANSWERED 'none' (no check on the head, #720): nothing can be red, no blocker whatever Morgan reported. No evidence
+  // at all (null, absent: the probe failed or is an older script): a blocker unless Morgan reported ciGreen true.
   const isLine = (label, x) => (typeof x === 'string' && x !== '' ? null : { ok: false, msg: `${label} must give a blocker line, got ${JSON.stringify(x)}` })
   const error9 = isLine('null + false', callback(null, false))
-  const error10 = isLine('none + false', callback('none', false))
+  const error10 = eq('none + false -> null', callback('none', false), null)
   const error11 = eq('null + true -> null', callback(null, true), null)
   const error12 = isLine('undefined + undefined', callback(undefined, undefined)) || isLine('null + undefined', callback(null, undefined))
   const error12b = eq('undefined + true -> null', callback(undefined, true), null)
   const error12c = eq('none + undefined -> null', callback('none', undefined), null) || eq('none + true -> null', callback('none', true), null)
-  const error12d = eq('the no-evidence line is the same sentence as the one of the Morgan report', callback(null, undefined), callback('none', false))
+  const error12d = eq('the no-evidence line is the same sentence as the one of the Morgan report', callback(null, undefined), callback(null, false))
   const error13 = eq('the line is stable across calls', callback('failing', true), callback('failing', true))
   // 'absent' (a configured check GitHub never reports) is its own STABLE line naming the names, never the 'pending' sentence
   const abs = callback('absent', true, ['build', 'deploy'])
@@ -8112,7 +8112,7 @@ await testCase('T623a ciBlocker: the unproven CI line names action_required and 
   if (!fns) return t182Skip('T623a')
   const callback = fns.ciBlocker
   const named = (label, x) => (typeof x === 'string' && x.includes('action_required') && x.includes('actions/runs/<run-id>/approve') ? null : { ok: false, msg: `${label} must name action_required and the approve gesture, got ${JSON.stringify(x)}` })
-  const error1 = named('none + false', callback('none', false))
+  const error1 = eq('none + false -> null', callback('none', false), null)
   const error2 = named('null + undefined', callback(null, undefined))
   const failing = callback('failing', true)
   const error3 = typeof failing === 'string' && !failing.includes('action_required') ? null : { ok: false, msg: `failing line must not name action_required, got ${JSON.stringify(failing)}` }
@@ -8121,7 +8121,22 @@ await testCase('T623a ciBlocker: the unproven CI line names action_required and 
   return error1 || error2 || error3 || error4 || error5 || { ok: true }
 })
 
-await testCase('T184h ciScope: the CI state is judged over config.ciChecks only, else the overall state', async () => {
+await testCase('T720 no check on the head with ciChecks empty: the ready gate does not block an LGTM, a failing check still does', async () => {
+  const fns = t182Block()
+  if (!fns) return t182Skip('T720')
+  const state = fns.ciScope('none', {}, [])
+  const error1 = eq('no check and ciChecks empty -> none', state, 'none')
+  const error2 = eq('none + false -> null', fns.ciBlocker(state, false, []), null)
+  const error3 = eq('none + undefined -> null', fns.ciBlocker(state, undefined, []), null)
+  const error4 = eq('none + true -> null', fns.ciBlocker(state, true, []), null)
+  const failing = fns.ciBlocker(fns.ciScope('failing', { a: 'failing' }, []), true, [])
+  const error5 = typeof failing === 'string' && failing !== '' ? null : { ok: false, msg: `a failing check must still block, got ${JSON.stringify(failing)}` }
+  const isLine = (label, x) => (typeof x === 'string' && x !== '' ? null : { ok: false, msg: `${label} must give a blocker line, got ${JSON.stringify(x)}` })
+  const error6 = isLine('null + undefined', fns.ciBlocker(null, undefined, [])) || isLine('null + false', fns.ciBlocker(null, false, []))
+  return error1 || error2 || error3 || error4 || error5 || error6 || { ok: true }
+})
+
+await testCase('T184hciScope: the CI state is judged over config.ciChecks only, else the overall state', async () => {
   const fns = t182Block()
   if (!fns) return t182Skip('T184h')
   const cs = fns.ciScope

@@ -5,6 +5,8 @@
 # serves the PR head ($FAKE_HEAD) and the REST comments ($FAKE_COMMENTS); a bare `gh pr merge` needs the latest
 # sha-bearing review marker to name that head (default fixture: a review on the head, so the older cases are unaffected).
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$ROOT/hooks/block-merge-unchecked.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq missing"; exit 0; }

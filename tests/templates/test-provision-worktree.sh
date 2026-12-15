@@ -16,6 +16,8 @@
 # — nothing in this file deletes them (.claude/rules/pr-acceptance.md: scratch vs in-place
 # deletion), style modeled on tests/templates/test-blocked-by-check.sh.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../templates" && pwd)"
 PROVISION="$SCRIPT_DIR/provision-worktree.sh"

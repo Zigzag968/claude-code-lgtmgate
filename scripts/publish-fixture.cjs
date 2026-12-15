@@ -36,7 +36,7 @@
 //      it at every merge). The replay resolves the token to the same string; the answer of a stale root stays literal.
 //   4. COUPLED PROBES: a `probe-*` answer whose `cmd=` is the SHA-256 of the command the engine composed is re-hashed after every change
 //      of args; #699: a digest-form VERIFY (`linesha=`) follows its PROBE line after every rewrite (a minimizer change, the redaction).
-//   5. scripts/redact-fixture.cjs (exit 3 refuses on residue), re-hash, `--check`, a strict replay (in process, then run-offline.cjs OFFLINE_STRICT=1): same outcome.
+//   5. scripts/redact-fixture.cjs (exit 3 refuses on residue), re-hash, `--check`, a strict replay (in process, then run-offline.cjs, which exits 1 on a failure): same outcome.
 //   6. the entries of `calls` the final replay never consumed are dropped, the file is written, and what remains is
 //      printed as JSON paths and character counts, never values: kept strings (free text flagged: plan lines, paths,
 //      protected fields with a path, PROBE / VERIFY lines whose `json=` payload holds a space or a path separator, and
@@ -446,7 +446,7 @@ async function redactAndCheck(session, rehash, outName, fp) {
     const chk = runNode([path.join(__dirname, 'redact-fixture.cjs'), '--check', temporary])
     if (chk.status !== 0) refuse(`redact-fixture --check exited ${chk.status === null ? 'abnormally' : chk.status} on the redacted candidate`)
     if (oracleOf(settled, session.keep) !== base) refuse('outcome changed after redaction')
-    const strict = runNode([path.join(__dirname, 'run-offline.cjs'), temporary, '--report-unused', '--fp', fp], { ...process.env, OFFLINE_STRICT: '1' })
+    const strict = runNode([path.join(__dirname, 'run-offline.cjs'), temporary, '--report-unused', '--fp', fp])
     const strictOutput = `${strict.stdout || ''}${strict.stderr || ''}`
     if (strict.status !== 0 || !strictOutput.includes('passed=1 failed=0')) {
       refuse(`strict replay of the redacted candidate failed (exit ${strict.status === null ? 'abnormally' : strict.status})`)

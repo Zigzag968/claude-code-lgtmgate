@@ -136,7 +136,7 @@ to consult — no separate file to keep in sync.
 
 **`config.preflight.envNote` is TRUSTED-OPERATOR input, injected unescaped ahead of the hard
 preflight checks** — same exposure class as `commands.test` / `regressionGuard.baselineCmd` (see
-README.md's "How it stays generic" trust warning for the full enumeration). A PR touching only
+the trust warning in `docs/configuration.md` for the full enumeration). A PR touching only
 `pipeline.config.json` is a code-review surface, not inert data.
 
 **Enforcement is mechanical since the public switch (2026-09-29).** `.github/workflows/guards.yml`
@@ -408,6 +408,8 @@ then `claude plugin install lgtmgate@zigzag-plugins`.
 - The label `found-by:consumer` marks an issue that reports a defect a consumer met (a consumer repository, its session or its canary run), whatever its `type:` label. It is put by hand, through REST: `gh api -X POST repos/{owner}/{repo}/issues/<n>/labels -f 'labels[]=found-by:consumer'`.
 - `bash scripts/consumer-defects.sh` counts them per release (read-only, REST only): one line per window between two tags with the issues created, still open and the date of the last one, then `[consumer-defects] total=<n> open=<k> last=<date>`; exit 2 when the listing cannot be read.
 - Release criterion: zero new `found-by:consumer` issue created during the freeze window, that is, once the candidate is tagged (`v<x.y.z>-rc.<n>`), the `unreleased` window of the script has `created=0` when the candidate is promoted. A new one reopens the freeze after its fix.
+
+- Any real end-to-end trial that needs artificial issues or data runs on the `lgtmgate-canary` repository, never on the plugin repository.
 
 ### Canary re-initialised from scratch before every release candidate
 

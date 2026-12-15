@@ -206,5 +206,46 @@ LAST="$(jq -r '.[0].body' "$GHSTATE/comments.json" | awk '/^```json$/ {grab=1; n
 [ "$(printf '%s' "$LAST" | jq -r '.id == 4 and (has("command") | not) and (.text | startswith("fixture `fixtures/incidents/753-*.json` present"))')" = true ] \
   && ok "the stored comment ends with the command-less fixture item" || bad "the stored comment ends with the command-less fixture item ($LAST)"
 
+# #881: Sam wrote the items file with the backslash of each non-ASCII escape doubled; the engine holds the characters
+published() { jq -r '.[0].body' "$GHSTATE/comments.json" | awk '/^```json$/ {grab=1; next} /^```$/ {grab=0} grab' | jq -c '[.items[].command]'; }
+cat > "$A/uni-source.json" <<'JSON'
+{ "acceptanceItems": [
+  { "text": "the café folder is listed", "humanGate": false, "expectedExit": 0, "type": "change", "command": "ls café" },
+  { "text": "the kelvin folder is listed", "humanGate": false, "expectedExit": 0, "type": "change", "command": "ls éàK" }
+], "listChangeReasons": [] }
+JSON
+node -e '
+const fs = require("fs")
+const [source, literal, doubled, sam] = process.argv.slice(1)
+const data = JSON.parse(fs.readFileSync(source, "utf8"))
+const text = JSON.stringify(data)
+fs.writeFileSync(literal, text)
+fs.writeFileSync(doubled, text.replace(/[^\x00-\x7f]/g, (c) => "\\\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")))
+fs.writeFileSync(sam, data.acceptanceItems.map((x, i) => "proof-command ac:" + (i + 1) + ": " + x.command + "\n").join(""))
+' "$A/uni-source.json" "$A/uni.json" "$A/uni-doubled.json" "$A/uni-sam.md"
+read -r DIGESTU _ <<<"$(node "$A/expect.js" "$A/engine.js" 1 "$A/uni.json" "$A/uni-sam.md" -)"
+echo '[]' > "$GHSTATE/comments.json"
+cp "$A/uni-doubled.json" "$plans/issue-753-items.json"; cp "$A/uni-sam.md" "$plans/issue-753-sam.md"
+OUT="$(publish 1 "$DIGESTU")"
+WANTU="$(jq -c '[.acceptanceItems[].command]' "$A/uni.json")"
+[ "$(printf '%s' "$OUT" | res)" = "written/" ] && [ "$(published)" = "$WANTU" ] \
+  && ok "#881 doubled escapes publish and read back" || bad "#881 doubled escapes publish and read back ($OUT)"
+echo '[]' > "$GHSTATE/comments.json"
+check "#881 doubled escapes with another digest are still failed/digest-mismatch" "failed/digest-mismatch" "$(publish 1 "$OTHER")"
+[ "$(count)" = 0 ] && ok "#881 nothing written on that mismatch" || bad "#881 nothing written on that mismatch"
+
+# a command that really holds the six characters is published as written
+cat > "$A/real.json" <<'JSON'
+{ "acceptanceItems": [
+  { "text": "the escape is in the notes", "humanGate": false, "expectedExit": 0, "type": "change", "command": "command grep -F '\\u00e9' notes.md" }
+], "listChangeReasons": [] }
+JSON
+printf '%s\n' "proof-command ac:1: command grep -F 'é' notes.md" > "$A/real-sam.md"
+read -r DIGESTR _ <<<"$(node "$A/expect.js" "$A/engine.js" 1 "$A/real.json" "$A/real-sam.md" -)"
+cp "$A/real.json" "$plans/issue-753-items.json"; cp "$A/real-sam.md" "$plans/issue-753-sam.md"
+OUT="$(publish 1 "$DIGESTR")"
+[ "$(printf '%s' "$OUT" | res)" = "written/" ] && [ "$(published)" = "$(jq -c '[.acceptanceItems[].command]' "$A/real.json")" ] \
+  && ok "#881 a literal escape sequence in a command is kept" || bad "#881 a literal escape sequence in a command is kept ($OUT)"
+
 echo "[test-frozen-list] passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]

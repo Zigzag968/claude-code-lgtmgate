@@ -9,6 +9,8 @@
 # non-default base, an `owner/repo#N` (or full URL) header reference must not count as a real close either — step 8 itself only
 # recognises `#N` there — so it neither exempts a named child nor is itself gated.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/harness.sh

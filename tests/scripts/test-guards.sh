@@ -9,12 +9,13 @@
 # instructions-wired (imports outside code, once each, no @AGENTS.md, AGENTS.md names both, omitClaudeMd),
 # status-table (registry <-> §5 table both ways, grouped rows, missing registry or table; #180),
 # phase-titles (the real file declares none, a declared list is refused naming its titles, a meta block without a list passes, no meta block fails; #141, #462).
-# audit (the default list runs the audit check: a baseline raised vs origin/main fails; #289; rename-aware rule 2 and NEW-RULE, #303).
-# The audit cases really run scripts/audit.cjs: like test-audit.sh this file needs `npm ci` and ruff at the version of ruff.toml on PATH.
+# audit (the default list runs the audit check: a baseline raised vs origin/main fails; #289; rename-aware rule 2 and NEW-RULE, #303). The audit cases really run scripts/audit.cjs: like test-audit.sh this file needs `npm ci` and ruff at the version of ruff.toml on PATH.
 # canary-step (the real MAINTAINING.md passes; no section and a missing script name fail naming the rule; #432).
 # readme-contract (#159): sections, dynamic badges, config rows, environment variables and test counts, in tests/scripts/lib/readme-contract-cases.sh.
 # Ends with `[test-guards] status=<ok|fail> passed=<n> failed=<n>`.
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 T="$(mktemp -d "${TMPDIR:-/tmp}/test-guards.XXXXXX")"
@@ -115,6 +116,21 @@ EOF
 printf '{"version":"1.0.0-beta.1"}\n' > "$T/vf-base.json"; printf '{"version":"1.0.0-beta.2"}\n' > "$T/vf-branch.json"
 OUT="$(GUARDS_ONLY=version GUARDS_BASE_MANIFEST="$T/vf-base.json" GUARDS_BRANCH_MANIFEST="$T/vf-branch.json" node scripts/guards.cjs 2>&1)"
 if [ "$OUT" = "PASS: version-floor: branch 1.0.0-beta.2 >= origin/main 1.0.0-beta.1" ]; then ok "version floor message names the full prerelease versions"; else ko "version floor message: $OUT"; fi
+# version floor vs a moving base: the floor reads the manifest at the merge-base (real temp git repo)
+VR="$T/vf-repo"; mkdir -p "$VR/.claude-plugin"; git -C "$VR" init -q
+vf_commit() { printf '{"version":"%s"}\n' "$1" > "$VR/.claude-plugin/plugin.json"; git -C "$VR" add -A; git -C "$VR" -c user.name=t -c user.email=t@t commit -q -m "v$1"; }
+vf_commit 1.0.0-beta.29; git -C "$VR" update-ref refs/remotes/origin/main HEAD
+vf_commit 1.0.0-beta.30   # the branch, cut from beta.29
+BR="$(git -C "$VR" rev-parse HEAD)"
+git -C "$VR" checkout -q --detach "$(git -C "$VR" rev-parse origin/main)"
+vf_commit 1.0.0-beta.31   # main moved on with a bump
+git -C "$VR" update-ref refs/remotes/origin/main HEAD
+git -C "$VR" checkout -q --detach "$BR"
+OUT="$(GUARDS_ROOT="$VR" GUARDS_ONLY=version node scripts/guards.cjs 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && echo "$OUT" | grep -q '^PASS: version-floor: branch 1.0.0-beta.30 >= origin/main 1.0.0-beta.29'; then ok "version floor: base moved with a bump"; else ko "version floor: base moved with a bump (rc=$RC) $OUT"; fi
+vf_commit 1.0.0-beta.28   # branch lowered below its merge-base
+OUT="$(GUARDS_ROOT="$VR" GUARDS_ONLY=version node scripts/guards.cjs 2>&1)"; RC=$?
+if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q '^FAIL: version-floor'; then ok "version floor: branch below merge-base -> FAIL"; else ko "version floor: branch below merge-base (rc=$RC) $OUT"; fi
 
 # ---- R1: comments and multi-line calls ----
 # block comments are skipped by all three counters
@@ -287,7 +303,8 @@ OUT="$(GUARDS_ROOT="$T/gs9" GUARDS_ONLY=guard-steps GUARDS_BASE_YML="$T/gs-base/
 if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q '^FAIL: guard-steps:.*missing'; then ok "guard-steps: branch guards.yml missing -> FAIL"; else ko "guard-steps branch missing (rc=$RC) $OUT"; fi
 OUT="$(GUARDS_ROOT="$T/gs1" GUARDS_ONLY=guard-steps GUARDS_BASE_YML="$T/does-not-exist.yml" node scripts/guards.cjs 2>&1)"; RC=$?
 if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q "git fetch origin main"; then ok "guard-steps: base unreadable -> FAIL with actionable message"; else ko "guard-steps base unreadable (rc=$RC) $OUT"; fi
-
+. tests/scripts/lib/guard-steps-needs-cases.sh # guard-steps with needs (#910): helper and the failing cases
+gsneeds "$T/gn1" $'    needs: [core]\n' "$GS_ALL"; run_gs "$T/gn1"; if [ "$RC" -eq 0 ] && echo "$OUT" | grep -q '^PASS: guard-steps: 3 protected'; then ok "guard-steps: protected step in a needed job -> PASS"; else ko "guard-steps needed job (rc=$RC) $OUT"; fi
 # ---- sam-parity ----
 # PR = neutral PLAN_RULE (persona + workflow), LR = engine LAYER_RULE (workflow only; the persona must not carry it, #163)
 PR="$(node -e "const s=require('fs').readFileSync('scripts/guards.cjs','utf8');console.log(/const PLAN_RULE = '(.*)'\n/.exec(s)[1])")"

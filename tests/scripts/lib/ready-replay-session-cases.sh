@@ -16,7 +16,7 @@ srun() { RUN_FLAGS="--slice $SLICE" RUN_ENV="TMPDIR=$D/t" SCRIPT="$READY" run "$
 lines_of() { wc -l < "$1" | tr -d ' '; }
 no_slice_folder() { [ ! -e "$SL_FOLDER" ]; }
 expect_paused() { # <label>: exit 4, nothing posted, ticked or set, still in draft
-  if [ "$rc" -eq 4 ] && has 'ready-replay: PAUSED replay-resume:' && has "run scripts/ready-replay.sh 7 --slice $SLICE again" \
+  if [ "$rc" -eq 4 ] && has 'ready-replay: PAUSED replay-resume:' && has "run lgtmgate-ready-replay 7 --slice $SLICE again" \
     && has 'see docs/consumer-reference.md (replay-resume)'; then ok "$1"; else bad "$1 (rc=$rc): $(tail -n 6 "$D/out")"; fi
   check_that "$1: nothing written, still in draft" nothing_written
   check_that "$1: the folder is kept" test -d "$SL_FOLDER"
@@ -141,4 +141,73 @@ case_ready_sandbox() {
   rrsetup ready-sb-merge
   RUN_ENV="SANDBOX_RUNTIME=1 LM_SANDBOX_ACCEPTED=1" rrun
   expect_refusal "sandbox: the merge still refuses, whatever the environment says" replay-sandbox 3
+}
+
+# ---- an SSH origin (#885) --------------------------------------------------------------------
+# GIT_SSH_COMMAND=false stands for the hidden keys; FAKE_CLONE_URL is what GitHub returns as clone_url (here a local path).
+ssh_origin() { git -C "$D/work" remote set-url origin git@github.com:o/r.git; }
+ssh_env() { echo "GIT_SSH_COMMAND=false FAKE_CLONE_URL=$1 GIT_CONFIG_PARAMETERS=$SB_SETTING"; }
+SSH_FALLBACK='ready-replay: the SSH origin cannot be read from the sandbox, reading it over HTTPS with the GitHub CLI'
+
+case_ready_ssh_origin() {
+  local specs=('non-regression|0|git ls-remote --exit-code --heads origin main'
+    "non-regression|0|git config --get-regexp ^credential 'gh auth git-credential'"
+    'non-regression|0|test "$(git config --get lgtmgate.probe)" = injected-830')
+
+  qsetup ssh-origin "${specs[@]}"; ssh_origin
+  RUN_ENV="SANDBOX_RUNTIME=1 $(ssh_env "$D/origin.git")" qrun
+  expect_ready "ssh-origin: in a sandbox the replay ends ready, and the boxes read origin with the credential helper"
+  check_that "ssh-origin: the output says the origin is read over HTTPS" has "$SSH_FALLBACK"
+
+  qsetup ssh-outside "${specs[@]}"; ssh_origin
+  RUN_ENV="$(ssh_env "$D/origin.git")" qrun
+  expect_refused_before "ssh-origin: control, outside a sandbox there is no fallback" 'ready-replay: REFUSED replay-network' 3
+}
+
+case_ready_network_remedy() {
+  qsetup ssh-nowhere; ssh_origin
+  RUN_ENV="SANDBOX_RUNTIME=1 $(ssh_env "$D/nowhere.git")" qrun
+  expect_refused_before "network-remedy: SSH and HTTPS both fail" 'ready-replay: REFUSED replay-network' 3
+  check_that "network-remedy: the message names the sandbox cause" has 'the harness sandbox hides the SSH keys'
+  check_that "network-remedy: the message names the command" has 'then run lgtmgate-ready-replay 7 again'
+}
+
+# ---- the version of the script (#889) --------------------------------------------------------
+script_version() { node -e 'process.stdout.write(require(process.argv[1]).version)' "$ROOT/.claude-plugin/plugin.json"; }
+
+case_ready_version_mismatch() {
+  local current
+  current="$(script_version)"
+  qsetup version-mismatch
+  RUN_FLAGS="--engine-version 0.0.1" qrun
+  expect_refused_before "version-mismatch: a script of another version than the engine" 'ready-replay: REFUSED replay-version-mismatch' 3
+  check_that "version-mismatch: the output names the script version" has "the script is lgtmgate $current"
+  check_that "version-mismatch: the output names the engine version" has 'the engine that called it is lgtmgate 0.0.1'
+  check_that "version-mismatch: the output names the remedy" has 'first on the PATH'
+}
+
+case_ready_version_printed() {
+  local current
+  current="$(script_version)"
+  qsetup version-printed
+  RUN_FLAGS="--engine-version $current" qrun
+  expect_ready "version-printed: the replay ends ready"
+  check_that "version-printed: the final line prints the version of the script" has "(script $current)"
+}
+
+case_ready_version_match() {
+  local current
+  current="$(script_version)"
+  qsetup version-match
+  RUN_FLAGS="--engine-version $current" qrun
+  expect_ready "version-match: a matching version ends ready"
+  check_that "version-match: no refusal in the output" test -z "$(grep 'REFUSED' "$D/out" || true)"
+  check_that "version-match: the box ran" test -e "$D/ran"
+  qsetup version-none
+  qrun
+  expect_ready "version-match: control, no version flag, no comparison"
+  check_that "version-match: control: the script version is still printed" has "(script $current)"
+  qsetup version-bad
+  RUN_FLAGS="--engine-version a/b" qrun
+  expect_refused_before "version-match: a value outside the version characters is a usage error" 'usage: scripts/ready-replay.sh' 1
 }

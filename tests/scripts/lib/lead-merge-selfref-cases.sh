@@ -3,6 +3,8 @@
 # and merges when the branch's own copy runs (sourced by tests/scripts/test-lead-merge.sh, never executed).
 # Fixture: setup() branch feat/x gets the changed files committed and pushed; `run` uses the global $SCRIPT (overridden for the branch-copy case).
 
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 selfref_commit() { # <dir> <path> <content>: commit and push <path> on feat/x of the working clone
   ( cd "$1/work" && mkdir -p "$(dirname "$2")" && printf '%s\n' "$3" > "$2" && git add -A \
     && git commit -qm "feat: change $2" && git push -q origin feat/x ) >/dev/null 2>&1
