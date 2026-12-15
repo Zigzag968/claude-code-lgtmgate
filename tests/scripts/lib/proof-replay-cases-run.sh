@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # The cases of tests/scripts/test-proof-replay.sh about the replay itself: what is run, where, and how a result is judged.
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 rc="${rc:-0}" # set by rrun and direct
 
 case_frozen() {

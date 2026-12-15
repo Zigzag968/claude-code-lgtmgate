@@ -5,6 +5,7 @@
 # accepts that commit from the reviewed head; (c) a README edit under another subject is refused; (d) a re-run adds no second recount
 # commit; (e) a tree without scripts/readme-recount.cjs gets no recount commit and still merges.
 set -uo pipefail
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/harness.sh

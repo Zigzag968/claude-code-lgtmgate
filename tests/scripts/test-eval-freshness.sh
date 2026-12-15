@@ -3,6 +3,8 @@
 # path of scripts/gate-check.sh. Real git merges in throwaway repos. No claude call, no network. bash 3.2 safe.
 # Usage: test-eval-freshness.sh [merge|agents|gate-check]   (none = all)
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"

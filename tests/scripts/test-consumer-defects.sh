@@ -5,6 +5,8 @@
 # Tags come from a throwaway git repository under $TMPDIR with controlled commit dates. Nothing touches the real tree.
 # bash 3.2 compatible. Trailer: [test-consumer-defects] status=<ok|fail> passed=<n> failed=<n>
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
 SCRIPT="$ROOT/scripts/consumer-defects.sh"
