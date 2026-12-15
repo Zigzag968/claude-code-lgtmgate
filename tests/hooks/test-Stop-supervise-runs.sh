@@ -317,6 +317,40 @@ case "$err27" in
 esac
 assert_exit "fresh contaminated run keeps its current message" 0 "$((ok27 == 0 ? 0 : 1))"
 
+# --- cases 28-30: runId change between two Stops (issue #746) ---
+# case 28: old run contaminated, new run clean -> 2 then 0 (cached dir of the old run must not be reused)
+fixture28="$(new_fixture)"
+state28="$(write_state "$fixture28" "run.json" '{"status":"in-progress","runId":"wf_old28"}')"
+backdate_mtime "$state28" 0
+write_transcript "$fixture28" "sess28" "wf_old28" 1 1 1 >/dev/null
+write_transcript "$fixture28" "sess28" "wf_new28" 1 1 0 >/dev/null
+first28="$(run_hook "$fixture28")"
+printf '%s' '{"status":"in-progress","runId":"wf_new28"}' > "$state28"
+backdate_mtime "$state28" 0
+assert_exit "runId change: new run clean, old run contaminated -> no finding" 0 "$(( first28 == 2 ? $(run_hook "$fixture28") : 9 ))"
+
+# case 29: old run clean, new run contaminated -> 0 then 2
+fixture29="$(new_fixture)"
+state29="$(write_state "$fixture29" "run.json" '{"status":"in-progress","runId":"wf_old29"}')"
+backdate_mtime "$state29" 0
+write_transcript "$fixture29" "sess29" "wf_old29" 1 1 0 >/dev/null
+write_transcript "$fixture29" "sess29" "wf_new29" 1 1 1 >/dev/null
+first29="$(run_hook "$fixture29")"
+printf '%s' '{"status":"in-progress","runId":"wf_new29"}' > "$state29"
+backdate_mtime "$state29" 0
+assert_exit "runId change: old run clean, new run contaminated -> finding" 2 "$(( first29 == 0 ? $(run_hook "$fixture29") : 9 ))"
+
+# case 30: both contaminated; old run already reported, .contam-nudged kept -> new run still reported
+fixture30="$(new_fixture)"
+state30="$(write_state "$fixture30" "run.json" '{"status":"in-progress","runId":"wf_old30"}')"
+backdate_mtime "$state30" 0
+write_transcript "$fixture30" "sess30" "wf_old30" 1 1 1 >/dev/null
+write_transcript "$fixture30" "sess30" "wf_new30" 1 1 1 >/dev/null
+first30="$(run_hook "$fixture30")"
+printf '%s' '{"status":"in-progress","runId":"wf_new30"}' > "$state30"
+backdate_mtime "$state30" 0
+assert_exit "runId change: new run contaminated after old run reported -> finding" 2 "$(( first30 == 2 ? $(run_hook "$fixture30") : 9 ))"
+
 # --- summary -------------------------------------------------------------
 
 echo "${pass_count}/${total} PASS"
