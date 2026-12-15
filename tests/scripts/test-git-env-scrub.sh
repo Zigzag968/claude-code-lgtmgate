@@ -2,8 +2,8 @@
 # Self-test for #687: the suites that build a scratch repo must not act on the surrounding repo when git exports
 # GIT_DIR and GIT_INDEX_FILE (a hook, an alias). A throwaway HOST repo stands for the surrounding one; each suite
 # runs with the leak exported on its command only, and HOST's HEAD, refs and commit count must not move.
-# Modes ($1): named (the three suites of the issue, result judged too), all (every scratch-repo suite, host state
-# only), guard (the git-scrub check of scripts/guards.cjs on GUARDS_ROOT trees). No argument: guard then all.
+# Modes ($1): named (the three suites of the issue, listed by git-scrub.cjs, result judged too), all (every
+# scratch-repo suite, each for a GIT_SCRUB_SLICE time slice, host state only), guard (the git-scrub check of scripts/guards.cjs on GUARDS_ROOT trees). No argument: guard then all.
 # bash 3.2 compatible. Trailer: [test-git-env-scrub] status=<ok|fail> passed=<n> failed=<n>
 set -u
 # repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
@@ -41,15 +41,43 @@ host_case() { # <suite> <judge-result: 1|0>
 }
 
 mode_named() {
-  local suite
-  for suite in tests/scripts/test-agent-context.sh tests/scripts/test-context-audit.sh tests/scripts/test-context-print.sh; do host_case "$suite" 1; done
+  local suite list
+  list=$(node "$ROOT/scripts/lib/git-scrub.cjs" suites "$ROOT" 2>/dev/null)
+  for suite in tests/scripts/test-agent-context.sh tests/scripts/test-context-audit.sh tests/scripts/test-context-print.sh; do
+    if printf '%s\n' "$list" | command grep -qxF "$suite"; then ok "git-scrub lists $suite as a scratch-repo suite"
+    else bad "git-scrub does not list $suite as a scratch-repo suite"; fi
+    host_case "$suite" 1
+  done
 }
 
+# mode_all: a leak shows at a suite's first scratch-repo commit, so each suite runs under a time slice
+# (GIT_SCRUB_SLICE seconds, default 40; 0 = run to the end, about 13 minutes) and only its own throwaway
+# host is judged. Suites run JOBS at a time (bash 3.2: no wait -n); no timeout binary = uncapped.
+JOBS=11
 mode_all() {
-  local suite list
+  local suite list key n=0 bound=""
+  if [ "${GIT_SCRUB_SLICE:-40}" != 0 ]; then
+    if command -v timeout > /dev/null 2>&1; then bound="timeout ${GIT_SCRUB_SLICE:-40}"
+    elif command -v gtimeout > /dev/null 2>&1; then bound="gtimeout ${GIT_SCRUB_SLICE:-40}"; fi
+  fi
   list=$(node "$ROOT/scripts/lib/git-scrub.cjs" suites "$ROOT")
   [ -n "$list" ] && ok "git-scrub lists the scratch-repo suites ($(echo "$list" | wc -l | tr -d ' '))" || bad "git-scrub lists no suite"
-  for suite in $list; do host_case "$suite" 0; done
+  mkdir -p "$TMP/h"
+  for suite in $list; do
+    key=$(echo "$suite" | tr '/' '_')
+    git init -q "$TMP/h/$key"
+    git -C "$TMP/h/$key" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m host
+    HOST="$TMP/h/$key"; snapshot > "$TMP/h/$key.before"
+    ( GIT_DIR="$HOST/.git" GIT_INDEX_FILE="$HOST/.git/index" $bound bash "$ROOT/$suite" > "$TMP/h/$key.out" 2>&1 ) &
+    n=$((n+1)); [ $((n % JOBS)) -eq 0 ] && wait
+  done
+  wait
+  for suite in $list; do
+    key=$(echo "$suite" | tr '/' '_')
+    HOST="$TMP/h/$key"
+    if [ "$(cat "$TMP/h/$key.before")" = "$(snapshot)" ]; then ok "$suite leaves the surrounding repo untouched under GIT_DIR and GIT_INDEX_FILE"
+    else bad "$suite moved the surrounding repo (before=$(cat "$TMP/h/$key.before") after=$(snapshot))"; fi
+  done
 }
 
 # guard_case <label> <expected exit> <expected text> <file content>: one tests/x/test-a.sh in a GUARDS_ROOT tree.
