@@ -46,9 +46,23 @@ function countAll(root) {
   return { counts, total }
 }
 
+// recountReadme(readme, counts) -> the README text with the claim sentence and each suite's count rewritten. The same two patterns
+// readme-contract.cjs:countProblems reads, so the rewrite and the check cannot drift. A README without the claim sentence is returned as is.
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+function recountReadme(readme, counts) {
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
+  let text = readme.replace(/(\d+) offline test cases across (\d+) suites/, `${total} offline test cases across ${SUITES.length} suites`)
+  for (const suite of SUITES) {
+    text = text.replace(new RegExp('(`' + escapeRegex(suite.label) + '` \\()(\\d+)'), (_, head) => `${head}${counts[suite.label]}`)
+  }
+  return text
+}
+
 // The Shields endpoint payload: the three required fields plus the optional color.
 function endpointJson(total) {
   return { schemaVersion: 1, label: 'tests', message: `${total} offline`, color: 'brightgreen' }
 }
 
-module.exports = { SUITES, parse, countAll, endpointJson, suiteEnvironment }
+module.exports = { SUITES, parse, countAll, endpointJson, suiteEnvironment, recountReadme }

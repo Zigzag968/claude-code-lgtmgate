@@ -88,7 +88,7 @@
 //   GUARDS_BASE_YML        guards.yml used as the base for guard-steps (default: git show origin/main:.github/workflows/guards.yml)
 //   GUARDS_BASE_FILE       workflow file used as the base for R1 (default: git show origin/main:<file>)
 //   GUARDS_BRANCH_FILE     workflow file used as the branch for R1 (default: workflows/deliver-pipeline.js)
-//   GUARDS_BASE_MANIFEST   base plugin.json path for the version floor (default: git show origin/main:...)
+//   GUARDS_BASE_MANIFEST   base plugin.json path for the version floor (default: plugin.json at the merge-base of HEAD and origin/main, else origin/main)
 //   GUARDS_BRANCH_MANIFEST branch plugin.json path (default: .claude-plugin/plugin.json)
 //   GUARDS_SAM_FILE        Sam persona for sam-parity (default: agents/sam.md)
 //   GUARDS_SAM_JS_FILE     workflow file for sam-parity (default: workflows/deliver-pipeline.js)
@@ -149,6 +149,18 @@ const bad = (s) => { failed++; out(s) }
 function gitShow(relativePath) {
   try {
     return execFileSync('git', ['show', `origin/main:${relativePath}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  } catch (_) {
+    return null
+  }
+}
+// The file as the branch was cut: at the merge-base of HEAD and origin/main, so a base that moved
+// (another PR merged and bumped main) is not read as a version this branch lowered. Null when the
+// merge-base is unresolvable (shallow clone): the caller falls back to the origin/main tip.
+function gitShowAtMergeBase(relativePath) {
+  try {
+    const sha = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (!sha) return null
+    return execFileSync('git', ['show', `${sha}:${relativePath}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
   } catch (_) {
     return null
   }
@@ -232,7 +244,7 @@ function checkGuardSteps() {
 
 // ---- Invariant 1 (relaxed) --------------------------------------------------------------------
 function checkVersion() {
-  const baseTxt = process.env.GUARDS_BASE_MANIFEST ? readOr(process.env.GUARDS_BASE_MANIFEST) : gitShow(MANIFEST)
+  const baseTxt = process.env.GUARDS_BASE_MANIFEST ? readOr(process.env.GUARDS_BASE_MANIFEST) : (gitShowAtMergeBase(MANIFEST) ?? gitShow(MANIFEST))
   const branchTxt = readOr(process.env.GUARDS_BRANCH_MANIFEST || path.join(ROOT, MANIFEST))
   if (baseTxt === null) { bad(`FAIL: version-floor: cannot read base ${MANIFEST} (origin/main not resolvable) — run 'git fetch origin main' first`); return }
   if (branchTxt === null) { bad(`FAIL: version-floor: cannot read ${MANIFEST}`); return }
