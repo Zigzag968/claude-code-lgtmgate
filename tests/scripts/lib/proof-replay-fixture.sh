@@ -2,6 +2,8 @@
 # Helpers of tests/scripts/test-proof-replay.sh (sourced, never executed): a linked pull request of issue 9 on a real bare origin,
 # its frozen list, its body, and the real scripts/lead-merge.sh against the fake gh of lead-merge-fixture.sh.
 
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 rsetup() { # <name> [branch]: a linked branch carrying t.sh (absent from main), the issue folder; sets D
   export LM_BRANCH="${2:-features/issue-9}"
   D="$(setup "$1")"; mkdir -p "$D/issues"

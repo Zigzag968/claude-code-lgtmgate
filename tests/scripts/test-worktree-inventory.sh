@@ -4,6 +4,8 @@
 # answers the REST pulls lookup from $PULLS_DIR/<branch with / as _> through the real jq. Asserts the CLASS, PR, TREE, AHEAD,
 # RUN columns of each line, that nothing is removed, and that -C lists the worktrees of another repository.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)"
 SCRIPT="$SCRIPT_DIR/worktree-inventory.sh"

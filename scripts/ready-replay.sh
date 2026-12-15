@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]] [--record-only]
-#     [--after-no-change]
+#     [--after-no-change] [--engine-version <v>]
+# --engine-version (#889): the plugin version of the engine that calls; a script of another version refuses (exit 3) before any read
+# or write, and the final line prints the version of the script that ran.
 # bin/lgtmgate-ready-replay is the bare command the workflow runs it by (#823).
 # Replays the frozen list of a linked pull request before it is ready for review. Run from a checkout of the repository; that checkout
 # is not written, nothing is pushed or merged. Inside a harness sandbox it stays in it and redacts the injected values from its output
@@ -98,7 +100,7 @@ rr_exit() {
 }
 trap rr_exit EXIT
 
-RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only] [--after-no-change]"
+RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only] [--after-no-change] [--engine-version <version>]"
 rr_slice() { # <seconds>
   case "$1" in ''|*[!0-9]*|????*) die "$RR_USAGE" ;; esac
   RR_SLICE=$((10#$1))
@@ -106,13 +108,14 @@ rr_slice() { # <seconds>
 }
 
 rr_arguments() {
-  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""; RR_AFTER_NO_CHANGE=no
+  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""; RR_AFTER_NO_CHANGE=no; RR_ENGINE_VERSION=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
       --slice) [ $# -ge 2 ] || die "$1 needs a value"; rr_slice "$2"; shift 2 ;;
       --dir) [ $# -ge 2 ] || die "$1 needs a value"; RR_DIR="$2"; shift 2 ;;
       --token) [ $# -ge 2 ] || die "$1 needs a value"; case "$2" in ''|*[!A-Za-z0-9.:-]*) die "$RR_USAGE" ;; esac; RR_TOKEN="$2"; shift 2 ;;
+      --engine-version) [ $# -ge 2 ] || die "$1 needs a value"; case "$2" in ''|*[!A-Za-z0-9.+-]*) die "$RR_USAGE" ;; esac; RR_ENGINE_VERSION="$2"; shift 2 ;;
       --record-only) RR_RECORD_ONLY=1; shift ;;
       --after-no-change) RR_AFTER_NO_CHANGE=yes; shift ;;
       -*) die "unknown option: $1" ;;
@@ -130,6 +133,20 @@ rr_session() {
   RR_DIR="$(pwd)"
   [ -n "$RR_TOKEN" ] || return 0
   LM_REPLAY_NAMES="$(mktemp "${TMPDIR:-/tmp}/ready-replay-state.XXXXXX")" || env_die "no temporary file"
+}
+
+# The plugin version of this script's own root (#889): `unknown` when the manifest cannot be read.
+rr_script_version() {
+  RR_SCRIPT_VERSION="$(node -e 'process.stdout.write(String(require(process.argv[1]).version || ""))' "$SCRIPT_DIR/../.claude-plugin/plugin.json" 2>/dev/null || true)"
+  [ -n "$RR_SCRIPT_VERSION" ] || RR_SCRIPT_VERSION=unknown
+}
+
+# First step of the run: an older bin/ earlier on the PATH runs an older script than the engine that asked (#889).
+rr_check_version() {
+  rr_script_version
+  [ -n "$RR_ENGINE_VERSION" ] || return 0
+  [ "$RR_ENGINE_VERSION" = "$RR_SCRIPT_VERSION" ] && return 0
+  lm_replay_refuse replay-version-mismatch "the script is lgtmgate $RR_SCRIPT_VERSION but the engine that called it is lgtmgate $RR_ENGINE_VERSION (an older bin/ comes first on the PATH)" 3
 }
 
 # Repo resolution, as the merge script: -R flag, else .claude/pipeline.config.json "repo", else gh repo view.
@@ -369,7 +386,7 @@ rr_finish() { # <csv of ids to tick> <what stands for the proofs>
   else
     outcome="pull request #$PR stays in draft: human gates ac:$(printf '%s' "$LM_GATES_OPEN" | sed 's/,/ ac:/g') not ticked"
   fi
-  echo "ready-replay: $2, $count boxes ticked, status lgtmgate/proof-replay set, $outcome"
+  echo "ready-replay: $2, $count boxes ticked, status lgtmgate/proof-replay set, $outcome (script $RR_SCRIPT_VERSION)"
   [ -z "$LM_REPLAY_NAMES" ] || echo "green=" >> "$LM_REPLAY_NAMES"
 }
 
@@ -384,6 +401,7 @@ rr_green() {
 }
 
 rr_main() {
+  rr_check_version
   rr_repository
   [ -z "$RR_SLICE" ] || RR_WORK="${TMPDIR:-/tmp}/ready-replay-slice.$(printf '%s' "$REPO" | tr '/' '.').$PR"
   rr_read_pull_request

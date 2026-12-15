@@ -2,6 +2,8 @@
 # Self-test of scripts/template-drift.cjs (#38). Everything runs in $TMPDIR; nothing is written in the repository.
 # bash 3.2 compatible. Trailer: [test-template-drift] status=<ok|fail> passed=<n> failed=<n>
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
 TD="$ROOT/scripts/template-drift.cjs"

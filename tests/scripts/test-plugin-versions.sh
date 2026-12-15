@@ -11,6 +11,8 @@
 # a CLI-disabled install that the project's own settings enable (#480, exit 2), one marketplace declared with different
 # sources across user, project and local settings (MARKETPLACE-CONFLICT, #501), the CONFLICT runbook (#516: the deliver step 0 stops, the printed disable command of each channel), and read-only (the fake only ever sees `plugin list --json`).
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/plugin-versions.sh"

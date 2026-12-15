@@ -120,7 +120,7 @@
         "promptIncludes": {
           "label": "probe-123-lines-ready-replay-r1",
           "includes": [
-            "--slice 540 --token '2026-10-04T12:00:00Z.1'\n1. cd "
+            "--slice 540 --token '2026-10-04T12:00:00Z.1' --engine-version '@@ENGINE_VERSION@@'\n1. cd "
           ]
         }
       }
@@ -245,7 +245,7 @@
         "promptIncludes": {
           "label": "probe-123-lines-ready-record-r0",
           "includes": [
-            "\n0. lgtmgate-ready-replay 42 --dir '/wt/root/issue-123' --slice 540 --token '2026-10-04T12:00:00Z.0' --record-only\n1. cd "
+            "\n0. lgtmgate-ready-replay 42 --dir '/wt/root/issue-123' --slice 540 --token '2026-10-04T12:00:00Z.0' --engine-version '@@ENGINE_VERSION@@' --record-only\n1. cd "
           ]
         }
       }

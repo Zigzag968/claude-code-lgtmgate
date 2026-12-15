@@ -171,3 +171,43 @@ case_ready_network_remedy() {
   check_that "network-remedy: the message names the sandbox cause" has 'the harness sandbox hides the SSH keys'
   check_that "network-remedy: the message names the command" has 'then run lgtmgate-ready-replay 7 again'
 }
+
+# ---- the version of the script (#889) --------------------------------------------------------
+script_version() { node -e 'process.stdout.write(require(process.argv[1]).version)' "$ROOT/.claude-plugin/plugin.json"; }
+
+case_ready_version_mismatch() {
+  local current
+  current="$(script_version)"
+  qsetup version-mismatch
+  RUN_FLAGS="--engine-version 0.0.1" qrun
+  expect_refused_before "version-mismatch: a script of another version than the engine" 'ready-replay: REFUSED replay-version-mismatch' 3
+  check_that "version-mismatch: the output names the script version" has "the script is lgtmgate $current"
+  check_that "version-mismatch: the output names the engine version" has 'the engine that called it is lgtmgate 0.0.1'
+  check_that "version-mismatch: the output names the remedy" has 'first on the PATH'
+}
+
+case_ready_version_printed() {
+  local current
+  current="$(script_version)"
+  qsetup version-printed
+  RUN_FLAGS="--engine-version $current" qrun
+  expect_ready "version-printed: the replay ends ready"
+  check_that "version-printed: the final line prints the version of the script" has "(script $current)"
+}
+
+case_ready_version_match() {
+  local current
+  current="$(script_version)"
+  qsetup version-match
+  RUN_FLAGS="--engine-version $current" qrun
+  expect_ready "version-match: a matching version ends ready"
+  check_that "version-match: no refusal in the output" test -z "$(grep 'REFUSED' "$D/out" || true)"
+  check_that "version-match: the box ran" test -e "$D/ran"
+  qsetup version-none
+  qrun
+  expect_ready "version-match: control, no version flag, no comparison"
+  check_that "version-match: control: the script version is still printed" has "(script $current)"
+  qsetup version-bad
+  RUN_FLAGS="--engine-version a/b" qrun
+  expect_refused_before "version-match: a value outside the version characters is a usage error" 'usage: scripts/ready-replay.sh' 1
+}
