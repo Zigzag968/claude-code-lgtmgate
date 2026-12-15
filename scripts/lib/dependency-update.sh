@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # Dependency-update pull requests for scripts/lead-merge.sh (#787): sourced, functions only. Bash 3.2 safe.
 # A pull request whose author is the Dependabot app account (user type `Bot`, login `dependabot[bot]`, read from the pull request) and
-# whose commits are all authored by that account (the script's own bump, recount and base-merge commits aside) has no acceptance block,
-# no review marker and no frozen list: lead-merge.sh skips those gates for it, and CI on the pushed head is its proof. Identification
-# reads GitHub's author fields only: never the branch name, the title or the body; the committer is read as the login `web-flow`
-# (GitHub's own account), never as a name. Needs $PR, $REPO, $LM_BASE and the `die` of lead-merge.sh.
+# whose commits are ALL by that account, verified and committed by web-flow has no acceptance block, no review marker and no frozen list:
+# lead-merge.sh skips those gates for it, and CI on the pushed head is its proof. Identification reads GitHub's author fields only: never the
+# branch name, the title or the body. The commit checks run first, before any base merge, audit, recount or bump; a commit of the script's own
+# already on the branch (a resume after a partial stop) is refused: comment @dependabot recreate, then run again. Needs $PR, $REPO, $LM_BASE
+# and the `die` of lead-merge.sh.
 #   lm_dep_detect              sets LM_DEP=1 for a Dependabot pull request, 0 for any other; a read failure dies
-#   lm_dep_commits <pr_head>   every commit up to the last by the account is by it, verified (verification.verified) and committed by web-flow, and the last listed commit is the head; sets LM_DEP_LAST; else refuses
-#   lm_dep_content             ONE check of local HEAD against git merge-tree of LM_DEP_LAST and origin/base: only the lines the script writes may differ
+#   lm_dep_commits <pr_head>   local HEAD is the PR head, the tree is clean, every commit is by the account, verified and committed by web-flow, the last listed is the head; sets LM_DEP_HEAD; else refuses
+#   lm_dep_before_push         only this run's own commits (base merge, recount, bump) sit between LM_DEP_HEAD and HEAD
 #   lm_dep_rows_green <rows>   rc 0 iff the `gh pr checks` rows (replay status apart) are at least one and all pass or skipping
 #   lm_dep_refuse <reason>     prints `FAIL: dependency-update: <reason>` and dies; nothing bumped, nothing merged
 # Rule and remedy: docs/consumer-reference.md, entry `dependency-update`.
 
 LM_DEP_LOGIN="dependabot[bot]"
 LM_DEP_COMMITTER="web-flow"
-LM_DEP_LAST=""
+LM_DEP_HEAD=""
+LM_DEP_RECREATE="comment @dependabot recreate on the PR, then run this script again (the script never posts it)"
 export LM_DEP=0
 
 lm_dep_refuse() {
@@ -32,60 +34,54 @@ lm_dep_detect() {
 }
 
 lm_dep_commits() {
-  local pr_head="$1" rows verdict
+  local pr_head="$1" rows verdict head_now dirty
+  head_now="$(git rev-parse HEAD)" || lm_dep_refuse "cannot read local HEAD"
+  [ "$head_now" = "$pr_head" ] \
+    || lm_dep_refuse "local HEAD $(printf '%s' "$head_now" | cut -c1-7) is not the head of PR #$PR ($(printf '%s' "$pr_head" | cut -c1-7))"
+  dirty="$(git status --porcelain)" || lm_dep_refuse "cannot read the state of the worktree"
+  [ -z "$dirty" ] || lm_dep_refuse "the worktree is not clean (${dirty%%$'\n'*})"
   rows="$(gh api "repos/$REPO/pulls/$PR/commits" --paginate --jq '.[]|[.sha,(.author.login // ""),(.parents|length),(.commit.verification.verified // false),(.committer.login // "")]|@tsv')" \
     || lm_dep_refuse "cannot read the commits of PR #$PR"
   [ -n "$rows" ] || lm_dep_refuse "PR #$PR lists no commit"
-  # verdict: `ok <last dependabot sha>`, `none`, `head <sha>` (the last listed commit is not the head), `foreign <sha>` (a commit up to the last
-  # one not by the account), `unverified <sha>` or `committer <sha>` (a commit up to the last one whose committer is not web-flow)
+  # verdict over ALL rows: `ok`, `foreign <sha>`, `unverified <sha>`, `committer <sha>` (first row at fault), or `head <sha>` (the last
+  # listed commit is not the head)
   verdict="$(printf '%s\n' "$rows" | awk -F '\t' -v who="$LM_DEP_LOGIN" -v com="$LM_DEP_COMMITTER" -v head="$pr_head" '
     NF == 0 { next }
-    { n++; sha[n] = $1; login[n] = $2; ver[n] = $4; cm[n] = $5; if ($2 == who) last = n }
-    END {
-      if (!last) { print "none"; exit }
-      if (sha[n] != head) { print "head " sha[n]; exit }
-      for (i = 1; i <= last; i++) {
-        if (login[i] != who) { print "foreign " sha[i]; exit }
-        if (ver[i] != "true") { print "unverified " sha[i]; exit }
-        if (cm[i] != com) { print "committer " sha[i]; exit }
-      }
-      print "ok " sha[last]
-    }')"
+    { last = $1 }
+    $2 != who { print "foreign " $1; found = 1; exit }
+    $4 != "true" { print "unverified " $1; found = 1; exit }
+    $5 != com { print "committer " $1; found = 1; exit }
+    END { if (found) exit; if (last != head) print "head " last; else print "ok" }')"
   case "$verdict" in
-    none) lm_dep_refuse "no commit by $LM_DEP_LOGIN" ;;
     head*) lm_dep_refuse "the last commit listed for PR #$PR ($(printf '%s' "${verdict#head }" | cut -c1-7)) is not its head" ;;
-    foreign*) lm_dep_refuse "commit ${verdict#foreign } is not by $LM_DEP_LOGIN" ;;
-    unverified*) lm_dep_refuse "commit ${verdict#unverified } by $LM_DEP_LOGIN is not verified (verification.verified is not true)" ;;
-    committer*) lm_dep_refuse "commit ${verdict#committer } by $LM_DEP_LOGIN has committer other than $LM_DEP_COMMITTER" ;;
+    foreign*) lm_dep_refuse "commit $(printf '%s' "${verdict#foreign }" | cut -c1-7) is not by $LM_DEP_LOGIN; $LM_DEP_RECREATE" ;;
+    unverified*) lm_dep_refuse "commit $(printf '%s' "${verdict#unverified }" | cut -c1-7) by $LM_DEP_LOGIN is not verified (verification.verified is not true)" ;;
+    committer*) lm_dep_refuse "commit $(printf '%s' "${verdict#committer }" | cut -c1-7) by $LM_DEP_LOGIN has committer other than $LM_DEP_COMMITTER" ;;
+    ok) ;;
+    *) lm_dep_refuse "the commits of PR #$PR could not be judged" ;;
   esac
-  LM_DEP_LAST="${verdict#ok }"; export LM_DEP_LAST
+  LM_DEP_HEAD="$pr_head"; export LM_DEP_HEAD
 }
 
-# lm_dep_content: ONE content check of local HEAD, before any push. HEAD may differ from the merge of the last Dependabot commit and the
-# base already merged in only by the lines this script writes (bump version, BUILD line, README recount). Covers unpushed local commits,
-# fake bump commits and a base merge carrying an extra file.
-lm_dep_content() {
-  local tree files bad="" f
-  tree="$(git merge-tree --write-tree "origin/$LM_BASE" "$LM_DEP_LAST" 2>/dev/null)" \
-    || lm_dep_refuse "cannot recompute the merge of $(printf '%s' "$LM_DEP_LAST" | cut -c1-7) and origin/$LM_BASE (conflict, or git older than 2.38)"
-  tree="${tree%%$'\n'*}"
-  files="$(git diff --no-renames --name-only "$tree" HEAD)" || die "git diff of the recomputed merge failed"
-  [ -n "$files" ] || return 0
-  for f in $files; do
-    case "$f" in
-      .claude-plugin/plugin.json|workflows/deliver-pipeline.js|README.md) ;;
-      *) bad="$bad $f" ;;
-    esac
-  done
-  bad="$bad $(git diff --no-renames -U0 --no-color "$tree" HEAD | awk '
-    /^diff --git / { file = $4; sub(/^b\//, "", file); next }
-    /^(---|\+\+\+) / { next }
-    /^[-+]/ {
-      ok = (file == ".claude-plugin/plugin.json" && index($0, "\"version\"")) || (file == "workflows/deliver-pipeline.js" && index($0, "const BUILD = ")) || (file == "README.md" && index($0, "offline test cases across"))
-      if (!ok && !(file in seen)) { seen[file] = 1; printf "%s ", file }
-    }')"
-  bad="$(printf '%s\n' $bad | sort -u | tr '\n' ' ')"
-  [ -z "${bad// /}" ] || lm_dep_refuse "HEAD differs from the merge of the last $LM_DEP_LOGIN commit and origin/$LM_BASE beyond the lines this script writes: $bad"
+# lm_dep_before_push: before the push, every commit between the verified head and HEAD is one this run made (base merge, recount, bump).
+lm_dep_before_push() {
+  local line sha parents second subj
+  [ -n "${LM_DEP_HEAD:-}" ] && [ -n "${LM_BASE_SHA:-}" ] || lm_dep_refuse "the verified head or the base is not known"
+  git merge-base --is-ancestor "$LM_DEP_HEAD" HEAD || lm_dep_refuse "HEAD does not contain the verified head $(printf '%s' "$LM_DEP_HEAD" | cut -c1-7)"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    set -- $line; sha="$1"; shift; parents="$#"; second="${2:-}"
+    subj="$(git log -1 --format=%s "$sha")"
+    if [ "$parents" -eq 2 ] && [ "$second" = "$LM_BASE_SHA" ]; then continue; fi
+    if [ "$parents" -eq 1 ]; then
+      case "$subj" in
+        'chore: recount README tests (lead-merge)'|'chore: bump '*' (lead-merge)') continue ;;
+      esac
+    fi
+    lm_dep_refuse "commit $(printf '%s' "$sha" | cut -c1-7) above the verified head is not one this run made"
+  done <<EOF2
+$(git rev-list --first-parent --parents "$LM_DEP_HEAD..HEAD")
+EOF2
 }
 
 lm_dep_rows_green() {

@@ -144,7 +144,7 @@ fi
 [ -n "$REPO" ] || die "cannot resolve the repo (pass -R owner/repo)"
 
 # --- 0. dependency update (#787) ---------------------------------------------------
-# Rule: scripts/lib/dependency-update.sh. LM_DEP=1 only for the Dependabot account; the commits are judged once the base is fetched.
+# Rule: scripts/lib/dependency-update.sh. LM_DEP=1 only for the Dependabot account; its commits (every one by the account) and the clean tree are judged at 1a, before the base merge, audit or recount.
 lm_dep_detect
 
 # --- 1. acceptance checklist -------------------------------------------------
@@ -358,8 +358,8 @@ PY
 fi
 fi
 
-# --- 4b. dependency update (#787): ONE content check of local HEAD before any push (scripts/lib/dependency-update.sh) ---
-[ "$LM_DEP" -ne 1 ] || lm_dep_content
+# --- 4b. dependency update (#787): only this run's own commits above the verified head, before any push (scripts/lib/dependency-update.sh) ---
+[ "$LM_DEP" -ne 1 ] || lm_dep_before_push
 
 # --- 5. push once --------------------------------------------------------------
 pushed_sha="$(git rev-parse HEAD)"

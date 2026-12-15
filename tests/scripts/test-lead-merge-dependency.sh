@@ -2,13 +2,14 @@
 # Regression test for the dependency-update path of scripts/lead-merge.sh (#787, scripts/lib/dependency-update.sh): the real lead-merge.sh
 # against a throwaway repo and the fake `gh` of lib/lead-merge-fixture.sh, which serves the author of the pull request (FAKE_AUTHOR,
 # FAKE_AUTHOR_TYPE) and its commits ($d/issues/commits.tsv). Offline.
-# Usage: test-lead-merge-dependency.sh [<case>]   (merges, red, pending, missing, not-dependabot, foreign-commit, unverified, committer, local-commit, fake-bump, merge-extra, last-commit, no-close, rerun; exit 2 on another name)
+# Usage: test-lead-merge-dependency.sh [<case>]   (merges, red, pending, missing, not-dependabot, foreign-commit, unverified, committer, local-commit, resume, after-last, early, dirty, last-commit, no-close; exit 2 on another name)
 # Cases: a Dependabot pull request with no acceptance block and no review merges with green checks and is refused with a red, pending or
 # missing required check; a pull request that is not the Dependabot account (any other author, another bot, another type) is refused by the
-# acceptance gate whatever its branch name, after the script read the author account from GitHub; a Dependabot branch carrying another author's commit is refused, as is a Dependabot commit whose signature GitHub does not verify; a re-run after the script's own
-# bump commit still merges. Four holes are closed by one case each: a Dependabot commit whose committer is not web-flow (committer), HEAD content beyond
-# the lines the script writes (local-commit, fake-bump, merge-extra: one content check before any push), a last listed commit that is not the head
-# (last-commit), and a closing keyword in the Dependabot body that closes nothing (no-close).
+# acceptance gate whatever its branch name, after the script read the author account from GitHub; a Dependabot branch carrying another author's commit is refused, as is a Dependabot commit whose signature GitHub does not verify.
+# Every commit of the pull request must be Dependabot's, judged first (before any base merge, audit, recount or push): a commit of the script's
+# own already on the branch (resume), a commit by another author after the last Dependabot one (after-last), an unpushed local commit
+# (local-commit), an untracked file (dirty) and a foreign commit with the base moved (early: nothing merged in) are refused; a committer other than
+# web-flow (committer), a last listed commit that is not the head (last-commit), and a closing keyword in the body that closes nothing (no-close).
 set -uo pipefail
 # repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
 for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
@@ -16,8 +17,8 @@ for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ONLY="${1:-}"
 case "$ONLY" in
-  ''|merges|red|pending|missing|not-dependabot|foreign-commit|unverified|committer|local-commit|fake-bump|merge-extra|last-commit|no-close|rerun) ;;
-  *) echo "unknown case: $ONLY (merges, red, pending, missing, not-dependabot, foreign-commit, unverified, committer, local-commit, fake-bump, merge-extra, last-commit, no-close, rerun)" >&2; exit 2 ;;
+  ''|merges|red|pending|missing|not-dependabot|foreign-commit|unverified|committer|local-commit|resume|after-last|early|dirty|last-commit|no-close) ;;
+  *) echo "unknown case: $ONLY (merges, red, pending, missing, not-dependabot, foreign-commit, unverified, committer, local-commit, resume, after-last, early, dirty, last-commit, no-close)" >&2; exit 2 ;;
 esac
 # shellcheck source=lib/harness.sh
 . "$ROOT/tests/scripts/lib/harness.sh"
@@ -118,31 +119,50 @@ fi
 if want local-commit; then
   repo local-commit; commits 'dependabot[bot]'
   ( cd "$D/work" && echo more > g.txt && git add -A && git commit -qm 'feat: local only' ) >/dev/null 2>&1
+  lh="$(git -C "$D/work" rev-parse HEAD | cut -c1-7)"
   RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep.md"; rc=$?
-  refused_dep "$rc" && grep -qF 'g.txt' "$D/out" && ! pushed \
-    && ok "local-commit: an unpushed local commit refused by the content check before any push, naming the file" || bad "local-commit (rc=$rc): $(tail -6 "$D/out")"
+  refused_dep "$rc" && grep -qF "$lh" "$D/out" && ! pushed \
+    && ok "local-commit: an unpushed local commit refused at the start, naming local HEAD; nothing pushed" || bad "local-commit (rc=$rc): $(tail -6 "$D/out")"
 fi
 
-if want fake-bump; then
-  repo fake-bump
+if want resume; then
+  repo resume
   ( cd "$D/work" && sed -i.bak 's/"version": "0.8.80"/"version": "0.8.81"/' .claude-plugin/plugin.json && rm -f .claude-plugin/*.bak \
-      && echo "// sneaked" >> workflows/deliver-pipeline.js \
       && git add -A && git commit -qm 'chore: bump 0.8.81 (lead-merge)' && git push -q origin feat/x ) >/dev/null 2>&1
   commits 'dependabot[bot]' 'dev'
   RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep.md"; rc=$?
-  refused_dep "$rc" && grep -qF 'workflows/deliver-pipeline.js' "$D/out" && ! pushed \
-    && ok "fake-bump: a bump commit changing more than the version lines refused, naming the file" || bad "fake-bump (rc=$rc): $(tail -6 "$D/out")"
+  second="$(sed -n 2p "$D/issues/commits.tsv" | cut -c1-7)"
+  refused_dep "$rc" && grep -qF "$second" "$D/out" && grep -qF '@dependabot recreate' "$D/out" && ! pushed && ! grep -qF 'issues/7/comments' "$D/log" \
+    && ok "resume: the script's own bump commit already on the branch refused, naming it, with the recreate remedy; nothing pushed or posted" || bad "resume (rc=$rc): $(tail -6 "$D/out")"
 fi
 
-if want merge-extra; then
-  repo merge-extra
-  main_commit "$D" 0 base.txt x
-  ( cd "$D/work" && git fetch -q origin && git merge -q --no-ff --no-commit origin/main && echo extra > x.txt && git add -A \
-      && git commit -qm "Merge remote-tracking branch 'origin/main' into feat/x" && git push -q origin feat/x ) >/dev/null 2>&1
-  commits 'dependabot[bot]' 'dev'
+if want after-last; then
+  repo after-last
+  ( cd "$D/work" && echo more > g.txt && git add -A && git commit -qm 'feat: sneaked' && git push -q origin feat/x ) >/dev/null 2>&1
+  commits 'dependabot[bot]' 'someone-else'
   RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep.md"; rc=$?
-  refused_dep "$rc" && grep -qF 'x.txt' "$D/out" && ! pushed \
-    && ok "merge-extra: a base merge commit carrying an extra file refused, naming the file" || bad "merge-extra (rc=$rc): $(tail -6 "$D/out")"
+  second="$(sed -n 2p "$D/issues/commits.tsv" | cut -c1-7)"
+  refused_dep "$rc" && grep -qF "$second" "$D/out" && ! pushed \
+    && ok "after-last: a commit by another author after the last Dependabot one refused, naming it; nothing pushed" || bad "after-last (rc=$rc): $(tail -6 "$D/out")"
+fi
+
+if want early; then
+  repo early
+  main_commit "$D" 0 base.txt x
+  ( cd "$D/work" && echo more > g.txt && git add -A && git commit -qm 'feat: human edit' && git push -q origin feat/x ) >/dev/null 2>&1
+  commits 'dependabot[bot]' 'someone-else'
+  before="$(git -C "$D/work" rev-parse HEAD)"
+  RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep.md"; rc=$?
+  refused_dep "$rc" && [ "$(git -C "$D/work" rev-parse HEAD)" = "$before" ] && ! grep -qF 'lead-merge: bumped ' "$D/out" && ! pushed \
+    && ok "early: a foreign commit refused before any tree code: HEAD unchanged, nothing merged in, bumped or pushed" || bad "early (rc=$rc): $(tail -6 "$D/out")"
+fi
+
+if want dirty; then
+  repo dirty; commits 'dependabot[bot]'
+  echo x > "$D/work/stray.txt"
+  RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep.md"; rc=$?
+  refused_dep "$rc" && grep -qF 'stray.txt' "$D/out" && ! pushed \
+    && ok "dirty: an untracked file refused at the start, naming it; nothing pushed" || bad "dirty (rc=$rc): $(tail -6 "$D/out")"
 fi
 
 if want last-commit; then
@@ -161,17 +181,6 @@ if want no-close; then
   RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep-close.md"; rc=$?
   [ "$rc" -eq 0 ] && merged && ! grep -qF 'issues/5' "$D/log" \
     && ok "no-close: a Dependabot body with a closing keyword merges and closes no issue" || bad "no-close (rc=$rc): $(tail -6 "$D/out")"
-fi
-
-if want rerun; then
-  repo rerun
-  ( cd "$D/work" && sed -i.bak 's/"version": "0.8.80"/"version": "0.8.81"/' .claude-plugin/plugin.json \
-      && sed -i.bak "s/version: '0.8.80'/version: '0.8.81'/" workflows/deliver-pipeline.js && rm -f .claude-plugin/*.bak workflows/*.bak \
-      && git add -A && git commit -qm 'chore: bump 0.8.81 (lead-merge)' && git push -q origin feat/x ) >/dev/null 2>&1
-  commits 'dependabot[bot]' 'dev'
-  RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep.md"; rc=$?
-  [ "$rc" -eq 0 ] && merged && ! pushed \
-    && ok "rerun: the script's own bump commit after the Dependabot commit still merges" || bad "rerun (rc=$rc): $(tail -6 "$D/out")"
 fi
 
 echo "[lead-merge-dependency test] passed=$PASS failed=$FAIL"
