@@ -1032,6 +1032,7 @@ function reviewProgress(previous, current) {
   for (const key of afterBody) if (!before.has(key)) return 'regressed'
   return 'flat'
 }
+// --- ciGate:start --- (pure & self-contained, no regex — keep extractable by the flow suite)
 // ciScope(overall, checks, names): the CI state the ready gate judges. `overall` is the pr-state probe's state over EVERY check
 // on the head, `checks` its per-check map ({ '<name>': 'green'|'failing'|'pending' }), `names` the repo's config.ciChecks (the
 // checks Morgan waits for). With a non-empty `names` and a map, only the named checks count, by precedence: any failing ->
@@ -1061,16 +1062,18 @@ function ciAbsent(checks, names) {
 // line (a fixed sentence per source, so a persistent red CI reads identically across rounds). `ciState` is the live pr-state
 // read of the round ('green'|'failing'|'pending'|'absent'|'none'|null, ciScope's result) and wins over Morgan's report.
 // 'absent' (ciAbsent's names are `absentNames`) is its own line naming the configured checks GitHub does not report. 'none' means
-// the probe answered: the head has no check, Morgan's word decides (a blocker only when she reported ciGreen false). null or
+// the probe answered: the head has no check, nothing can be red, the gate does not block and ciGreen is ignored. null or
 // absent means the probe gave no evidence (it failed, or is an older script): CI is unproven, a blocker unless Morgan reported
 // ciGreen true. The unproven line also names action_required (bot-pushed head, workflow run never approved) and its approve gesture.
 function ciBlocker(ciState, morganCiGreen, absentNames) {
   if (ciState === 'green') return null
   if (ciState === 'failing' || ciState === 'pending') return `CI is not green on the PR head (live pr-state read: ${ciState})`
   if (ciState === 'absent') return `config.ciChecks names check(s) not reported on the PR head: ${(Array.isArray(absentNames) ? absentNames : []).join(', ')}`
-  const unproven = ciState === 'none' ? morganCiGreen === false : morganCiGreen !== true
+  if (ciState === 'none') return null
+  const unproven = morganCiGreen !== true
   return unproven ? 'CI is not green on the PR head (reported by the review). If no check ran, a bot-pushed commit may have left its workflow run at action_required: approve it with gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/approve' : null
 }
+// --- ciGate:end ---
 // redChecks(items, names): the red configured checks behind a `nick-no-op` (#459). [] unless `items` and `names` are non-empty arrays
 // AND EVERY item contains at least one non-empty configured check name (first match in config order, a plain substring test, no
 // parser, no model); then one { check, reason } per distinct matched name, `reason` = the first non-blank line of the first item
