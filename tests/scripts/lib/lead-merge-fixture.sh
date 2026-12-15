@@ -70,6 +70,14 @@ case "$1 $2" in
       echo $((noreq - 1)) > "$FAKE_LOG.noreq"
       echo "no required checks reported on the 'feat/x' branch"; exit 1
     fi
+    case "$*" in # a read of the required checks lists `ci`; FAKE_LATE_NAME is listed only after FAKE_LATE_AFTER reads (a check behind needs:)
+      *--watch*) ;;
+      *--required*)
+        printf 'ci\tpass\t1s\tu\n'
+        late="$(cat "$FAKE_LOG.late" 2>/dev/null || echo "${FAKE_LATE_AFTER:-0}")"
+        if [ "$late" -gt 0 ]; then echo $((late - 1)) > "$FAKE_LOG.late"
+        elif [ -n "${FAKE_LATE_NAME:-}" ]; then printf '%s\tpass\t1s\tu\n' "$FAKE_LATE_NAME"; fi ;;
+    esac
     [ "${FAKE_CHECKS_RC:-0}" -eq 0 ] || exit "$FAKE_CHECKS_RC" ;;
   "pr merge") [ -z "${FAKE_DIRTY_FILE:-}" ] || : > "$FAKE_DIRTY_FILE"; [ "${FAKE_MERGE_RC:-0}" -eq 0 ] || exit "$FAKE_MERGE_RC" ;; # FAKE_DIRTY_FILE: a file left untracked by the merge (#168)
   "api user") # the account of the replay record (#821): `gh api user --jq .login`; FAKE_LOGIN=unreadable errors
@@ -78,6 +86,7 @@ case "$1 $2" in
   "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit | replayonly | rulesetreplay
     case "${FAKE_PROTECTION:-classic}" in
       classic) echo '{"strict":true,"contexts":["ci"],"checks":[{"context":"ci","app_id":null}]}' ;;
+      classic2) echo '{"strict":true,"contexts":["ci","guards"],"checks":[{"context":"ci","app_id":null},{"context":"guards","app_id":null}]}' ;;
       replayonly) echo '{"strict":true,"contexts":["lgtmgate/proof-replay"],"checks":[{"context":"lgtmgate/proof-replay","app_id":null}]}' ;;
       none403) echo '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}'
                echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
@@ -199,7 +208,7 @@ head_of() { git --git-dir="$1/origin.git" rev-parse "${LM_BRANCH:-feat/x}"; }
 run() { # <dir> <body-file> [checks-rc]; serves a review on the CURRENT head unless $d/comments.keep pins the fixture (#157)
   local d="$1"
   [ -e "$d/comments.keep" ] || review_at "$d" "$(head_of "$d")"
-  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.comment" "$d/log.noreq" "$d/log.pending" "$d/log.ready" "$d/log.undone"; mkdir -p "$d/issues"
+  : > "$d/log"; : > "$d/pushes"; rm -f "$d/log.stale" "$d/log.patch" "$d/log.comment" "$d/log.noreq" "$d/log.late" "$d/log.pending" "$d/log.ready" "$d/log.undone"; mkdir -p "$d/issues"
   cp "$2" "$d/body.md" # the served body is a copy: a PATCH rewrites it, never the case's own file
   [ -n "${FAKE_STALE:-}" ] && echo "$FAKE_STALE" > "$d/log.stale"
   printf '#!/bin/sh\necho "$1" >> "%s/pushes"\n' "$d" > "$d/origin.git/hooks/update"; chmod +x "$d/origin.git/hooks/update"
