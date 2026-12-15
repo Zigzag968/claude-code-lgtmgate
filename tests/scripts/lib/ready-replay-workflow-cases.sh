@@ -137,3 +137,24 @@ case_ready_empty_prepare() {
   qsetup ep-prepared; rcfg '{"replayPrepare": "true"}'; rlist 'non-regression|0|false'; rbody; qrun
   expect_ready_refusal "empty-prepare: control, a replayPrepare keeps replay-red" 'ready-replay: REFUSED replay-red: box ac:1' 1
 }
+
+# ---- engine-version (#889): the engine tells the script its own version ------------------------
+engine_command_versioned() { # <worktree> <token> <engine version>
+  node -e '
+    const source = require("fs").readFileSync(process.argv[1], "utf8")
+    const block = source.slice(source.indexOf("// --- readyReplay:start"), source.indexOf("// --- readyReplay:end"))
+    const build = new Function(block.slice(block.indexOf("\n")) + "\nreturn readyReplayCommand")()
+    process.stdout.write(build({ pr: 7, repo: "o/r", worktreePath: process.argv[2], token: process.argv[3], engineVersion: process.argv[4] }))
+  ' "$ROOT/workflows/deliver-pipeline.js" "$1" "$2" "$3"
+}
+
+case_ready_engine_version() {
+  local command none
+  command="$(engine_command_versioned /w tok.1 1.2.3-test)"
+  check_that "engine-version: the command holds the flag after the token" \
+    test "$(printf '%s' "$command" | command grep -cF -- "--token 'tok.1' --engine-version '1.2.3-test'" || true)" = 1
+  check_that "engine-version: the command stays one bare call" bare_call "$command"
+  none="$(engine_command /w tok.1)"
+  check_that "engine-version: no version, no flag" test "$(printf '%s' "$none" | command grep -cF -- '--engine-version' || true)" = 0
+  check_that "engine-version: the call site passes the build version" command grep -qF 'engineVersion: BUILD.version' "$ROOT/workflows/deliver-pipeline.js"
+}

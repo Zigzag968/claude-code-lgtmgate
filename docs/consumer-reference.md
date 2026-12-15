@@ -367,6 +367,7 @@ Printed by `lgtmgate-ready-replay <N>` as `ready-replay: REFUSED <name>: <cause>
 | `replay-slice` | `endSlice` of `scripts/lib/proof-replay.cjs` | Exit 3, `--slice` only: a step started at the beginning of a slice and did not finish before its end | Make the step shorter than the slice, or run `lgtmgate-ready-replay <N>` without `--slice` from a call with no 10 minute cap. |
 | `replay-resume` | `rr_run` of `scripts/ready-replay.sh` | Exit 4, `--slice` only: `PAUSED replay-resume: <n> steps done`; not a refusal, nothing is posted, ticked or set | Run the command the line names again. |
 | `replay-lock` | `resumeClone` of `scripts/lib/proof-replay.cjs` | Exit 3, `--slice` only: another process is replaying in the folder of this pull request | Wait for it to end, or remove the folder the line names when no replay runs, then run `lgtmgate-ready-replay <N>` again. |
+| `replay-version-mismatch` | `rr_check_version` of `scripts/ready-replay.sh` | Exit 3, only when the call carries `--engine-version`: the script's plugin version differs from the engine that called it; no read, no write | Put the `bin/` of the engine's plugin version first on the PATH, or call that version's `scripts/ready-replay.sh` by its absolute path, or restart the session that holds the old PATH, then run `lgtmgate-ready-replay <N>` again. |
 
 ## Replay record
 
