@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.22', cutFrom: '30fe93e' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.24', cutFrom: '22f8331' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -4406,8 +4406,12 @@ if (after('plan', entryStage)) {
     if (routing.action === 'escalate') {
       log(`Plan audit: ${routing.reason} after ${auditRound} round(s) — escalating`)
       await updateStatus('Blocked')
+      // #749: the escalate carries the planRef of the plan artifact, so the Lead relaunches without retyping the plan.
+      planTargetsInHand = sam.targetFiles
+      const planReference = await planReferenceFor(sam.plan)
       return finish(STATUS['escalate'], {
         reason: routing.reason, issue,
+        ...(planReference ? { planRef: planReference } : {}),
         auditVerdict: auditResult?.verdict ?? null,
         auditFindings: auditResult?.findings ?? [],
         auditRounds: auditRound, trace,

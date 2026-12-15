@@ -3,7 +3,7 @@
 # GIT_DIR and GIT_INDEX_FILE (a hook, an alias). A throwaway HOST repo stands for the surrounding one; each suite
 # runs with the leak exported on its command only, and HOST's HEAD, refs and commit count must not move.
 # Modes ($1): named (the three suites of the issue, listed by git-scrub.cjs, result judged too), all (every
-# scratch-repo suite, each for a GIT_SCRUB_SLICE time slice, host state only), guard (the git-scrub check of scripts/guards.cjs on GUARDS_ROOT trees). No argument: guard then all.
+# scratch-repo suite, each for a GIT_SCRUB_SLICE time slice, host state only), guard (the git-scrub check of scripts/guards.cjs on GUARDS_ROOT trees), slice (a suite that ignores SIGTERM is KILLed after the grace). No argument: guard, slice, then all.
 # bash 3.2 compatible. Trailer: [test-git-env-scrub] status=<ok|fail> passed=<n> failed=<n>
 set -u
 # repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
@@ -54,12 +54,18 @@ mode_named() {
 # (GIT_SCRUB_SLICE seconds, default 40; 0 = run to the end, about 13 minutes) and only its own throwaway
 # host is judged. Suites run JOBS at a time (bash 3.2: no wait -n); no timeout binary = uncapped.
 JOBS=11
+# slice_bound <seconds>: sets bound to the timeout command line ("" = uncapped). TERM first, then KILL after a
+# 5 s grace: a suite that ignores SIGTERM must not hold the slice (#921).
+slice_bound() {
+  bound=""
+  if [ "$1" != 0 ]; then
+    if command -v timeout > /dev/null 2>&1; then bound="timeout -k 5 $1"
+    elif command -v gtimeout > /dev/null 2>&1; then bound="gtimeout -k 5 $1"; fi
+  fi
+}
 mode_all() {
   local suite list key n=0 bound=""
-  if [ "${GIT_SCRUB_SLICE:-40}" != 0 ]; then
-    if command -v timeout > /dev/null 2>&1; then bound="timeout ${GIT_SCRUB_SLICE:-40}"
-    elif command -v gtimeout > /dev/null 2>&1; then bound="gtimeout ${GIT_SCRUB_SLICE:-40}"; fi
-  fi
+  slice_bound "${GIT_SCRUB_SLICE:-40}"
   list=$(node "$ROOT/scripts/lib/git-scrub.cjs" suites "$ROOT")
   [ -n "$list" ] && ok "git-scrub lists the scratch-repo suites ($(echo "$list" | wc -l | tr -d ' '))" || bad "git-scrub lists no suite"
   mkdir -p "$TMP/h"
@@ -100,13 +106,27 @@ mode_guard() {
   guard_case "git init only in a comment passes" 0 "PASS: git-scrub: 0 test files" '# git init is not run here'
 }
 
+# mode_slice: a suite that ignores SIGTERM is still cut by the slice (KILL after the grace), not waited for (#921).
+mode_slice() {
+  local bound="" stub="$TMP/ign.sh" code start elapsed
+  slice_bound 1
+  if [ -z "$bound" ]; then ok "slice: skipped, no timeout binary (the slice is uncapped)"; return; fi
+  printf '%s\n' 'trap "" TERM' 'exec sleep 30' > "$stub"
+  start=$SECONDS
+  $bound bash "$stub" > /dev/null 2>&1; code=$?
+  elapsed=$((SECONDS - start))
+  if [ "$elapsed" -lt 15 ] && { [ "$code" = 137 ] || [ "$code" = 124 ]; }; then ok "slice: a suite that ignores SIGTERM is cut after ${elapsed}s (exit $code)"
+  else bad "slice: a suite that ignores SIGTERM ran ${elapsed}s, exit $code (wanted under 15s, exit 137 or 124)"; fi
+}
+
 MODE=${1:-}
 case "$MODE" in
   named) mode_named ;;
   all) mode_all ;;
   guard) mode_guard ;;
-  "") mode_guard; mode_all ;;
-  *) echo "usage: $0 [named|all|guard]" >&2; exit 2 ;;
+  slice) mode_slice ;;
+  "") mode_guard; mode_slice; mode_all ;;
+  *) echo "usage: $0 [named|all|guard|slice]" >&2; exit 2 ;;
 esac
 
 STATUS=ok; [ "$FAIL" -eq 0 ] || STATUS=fail
