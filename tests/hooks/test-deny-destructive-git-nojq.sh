@@ -73,7 +73,7 @@ if [ "$group" = "deny" ] || [ "$group" = "all" ]; then
   assert_exit "deny: git hidden behind a JSON newline" 2 "$(run_payload "$MARKER_DIR" "$(cmd_payload 'ls\ngit clean -fd')")" "jq is required"
   assert_exit "deny: git push --force" 2 "$(run_payload "$MARKER_DIR" "$(cmd_payload 'git push --force')")" "jq is required"
   assert_exit "deny: gh api ref delete" 2 "$(run_payload "$MARKER_DIR" "$(cmd_payload 'gh api -X DELETE repos/o/r/git/refs/heads/x')")" "jq is required"
-  assert_exit "deny: rm -rf of a worktree path" 2 "$(run_payload "$MARKER_DIR" "$(cmd_payload 'rm -rf /Volumes/SSD/Dev/Worktrees/repo/issue-1')")" "jq is required"
+  assert_exit "deny: rm -rf of a worktree path" 2 "$(run_payload "$MARKER_DIR" "$(cmd_payload 'rm -rf /home/user/worktrees/repo/issue-1')")" "jq is required"
   assert_exit "deny: sandbox bypass flag true" 2 "$(run_payload "$MARKER_DIR" '{"tool_input":{"command":"ps aux","dangerouslyDisableSandbox":true}}')" "jq is required"
 fi
 
