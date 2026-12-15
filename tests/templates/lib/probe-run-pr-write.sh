@@ -173,209 +173,11 @@ text")"
   ok=0; [ "$(res "$OUT")" = "failed/stale-read" ] && [ "$(no_call 'pr edit')" = 1 ] && grep -q 'edited by someone else' "$PWD_/body.md" && ok=1
   check "[151] pr-write.sh body-splice: body changed between the first read and the edit fails stale-read, no edit" "$ok"
 
-  # body-splice --mode tick (#183): the block re-spliced from the rendered checklist, boxes set by id
+  # shared fixtures for the body-splice cases below: a rendered checklist and a PR body that holds it
   TK_TXT='- [ ] <!-- ac:1 --> first
 - [ ] <!-- ac:2 --> [human-gate] second
 - [ ] <!-- ac:3 --> third'
   tk_body() { printf 'Closes #1\n\n## What this ships\n- a summary line long enough that rewording two boxes stays far under the ten percent guard\n- another summary line of the same kind, so the body is not only the checklist\n\n## Acceptance checklist\n<!-- acceptance:start -->\n%s\n<!-- acceptance:end -->\n<!-- decision-log:start -->\n<!-- decision-log:end -->\n' "$1" > "$PWD_/body.md"; }
-  tk_body '- [ ] <!-- ac:1 --> first, stale wording
-- [ ] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third, stale wording'
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && [ "$(read_first 'pr view' 'pr edit')" = 1 ] \
-    && grep -qxF -- '- [x] <!-- ac:1 --> first' "$PWD_/body.md" && grep -qxF -- '- [ ] <!-- ac:2 --> [human-gate] second' "$PWD_/body.md" \
-    && grep -qxF -- '- [x] <!-- ac:3 --> third' "$PWD_/body.md" && ! grep -q 'stale wording' "$PWD_/body.md" && ok=1
-  check "pr-write.sh body-splice: tick ticks the ids 1,3, leaves 2 open, restores the canonical text" "$ok"
-  tk_body '- [ ] <!-- ac:1 --> first
-- [x] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third'
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2,3)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] \
-    && grep -qxF -- '- [x] <!-- ac:1 --> first' "$PWD_/body.md" && grep -qxF -- '- [x] <!-- ac:2 --> [human-gate] second' "$PWD_/body.md" \
-    && grep -qxF -- '- [ ] <!-- ac:3 --> third' "$PWD_/body.md" && ok=1
-  check "pr-write.sh body-splice: tick keeps the state of a --keep id from the body ([x] stays, [ ] stays even when listed in --ids)" "$ok"
-  tk_body '- [x] <!-- ac:1 --> first
-- [ ] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third'
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 3 --keep '')"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] \
-    && grep -qxF -- '- [ ] <!-- ac:1 --> first' "$PWD_/body.md" && grep -qxF -- '- [x] <!-- ac:3 --> third' "$PWD_/body.md" && ok=1
-  check "pr-write.sh body-splice: tick reopens a stale [x] of an id in neither list" "$ok"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 3 --keep '')"
-  ok=0; [ "$(res "$OUT")" = "skipped/unchanged" ] && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "[183] pr-write.sh tick that changes nothing: skipped/unchanged, no edit" "$ok"
-  printf 'no markers here, long enough body text to matter\n' > "$PWD_/body.md"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "failed/no-markers" ] && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "pr-write.sh body-splice: tick with the markers absent -> failed/no-markers, never appends, no edit" "$ok"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,x --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "failed/bad-args" ] && [ "$(no_call 'pr view')" = 1 ] && ok=1
-  check "[183] pr-write.sh tick with a non-digit id: failed/bad-args, nothing read" "$ok"
-  # [183] review round: a line Nick added to the block survives, a fenced example is never the block, CRLF is kept
-  R2L='- [ ] fixture `fixtures/incidents/9-*.json` present, replayed red on the base and green on the branch'
-  tk_body "- [ ] <!-- ac:1 --> first
-- [ ] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third
-$R2L"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && grep -qxF -- '- [x] <!-- ac:3 --> third' "$PWD_/body.md" && grep -qxF -- "$R2L" "$PWD_/body.md" \
-    && [ "$(awk -v l="$R2L" '$0 == l { n++ } END { print n + 0 }' "$PWD_/body.md")" = 1 ] \
-    && [ "$(grep -n -F -- "$R2L" "$PWD_/body.md" | cut -d: -f1)" -gt "$(grep -n -F -- '- [x] <!-- ac:3 --> third' "$PWD_/body.md" | cut -d: -f1)" ] && ok=1
-  check "[183] pr-write.sh tick keeps a box line without an id: once, open, after the rendered lines" "$ok"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "skipped/unchanged" ] && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "[183] pr-write.sh tick again over the kept line: skipped/unchanged, no edit" "$ok"
-  # [tick-ids] (#257): --mode tick-ids ticks the listed ids of a 14-box body, no text on the command line
-  ti_box() { # <id> <mark> : the line of box <id>, [human-gate] on box 5
-    local g=""; [ "$1" = 5 ] && g="[human-gate] "
-    printf -- '- [%s] <!-- ac:%s --> %sbox number %s `cmd %s` prints `%s`' "$2" "$1" "$g" "$1" "$1" "$1"
-  }
-  ti_block() { # <space-separated ids ticked> : the 14 box lines
-    local i m out=""
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
-      m=" "; case " $1 " in *" $i "*) m="x" ;; esac
-      out="$out$(ti_box "$i" "$m")"$'\n'
-    done
-    printf '%s' "${out%$'\n'}"
-  }
-  tk_body "$(ti_block '1 3 14')"; cp "$PWD_/body.md" "$PWD_/ti-expected.md"
-  tk_body "$(ti_block '')"
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 1,3,14)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && [ "$(grep -c -- '^- \[x\]' "$PWD_/body.md")" = 3 ] && [ "$(grep -c -- '^- \[ \]' "$PWD_/body.md")" = 11 ] \
-    && grep -qF -- '- [x] <!-- ac:1 --> ' "$PWD_/body.md" && grep -qF -- '- [x] <!-- ac:3 --> ' "$PWD_/body.md" && grep -qF -- '- [x] <!-- ac:14 --> ' "$PWD_/body.md" && ok=1
-  check "[tick-ids] ids 1,3,14 of a 14-box body become [x], the other 11 stay open" "$ok"
-  ok=0; cmp -s "$PWD_/body.md" "$PWD_/ti-expected.md" && ok=1
-  check "[tick-ids] every other byte of the body is unchanged (the body equals the hand-built expected one)" "$ok"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && [ "$(one_line "$OUT")" = 1 ] && ok=1
-  check "[tick-ids] the output is the single line written/- as in text mode" "$ok"
-  tk_body "$(ti_block '')"; cp "$PWD_/body.md" "$PWD_/ti-before.md"
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 2,15)"
-  ok=0; [ "$(res "$OUT")" = "failed/unknown-id" ] && cmp -s "$PWD_/body.md" "$PWD_/ti-before.md" && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "[tick-ids] an unknown id (15) is refused: failed/unknown-id, body untouched, no edit (the valid id 2 is not ticked either)" "$ok"
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 4,5)"
-  ok=0; [ "$(res "$OUT")" = "failed/human-gate-id" ] && cmp -s "$PWD_/body.md" "$PWD_/ti-before.md" && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "[tick-ids] a human-gate id (5) is refused: failed/human-gate-id, body untouched, no edit" "$ok"
-  tk_body "$(ti_block '1 3 14')"
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 1,3,14)"
-  ok=0; [ "$(res "$OUT")" = "skipped/unchanged" ] && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "[tick-ids] a second tick of the same ids is skipped/unchanged, no edit" "$ok"
-  # [631] --expect-block: the digest of the body's id lines (boxes normalised to open, the visible id dropped) guards the tick
-  EB="$(printf '%s' "$(ti_block '')" | shasum -a 256 | cut -d' ' -f1)"
-  tk_body "$(ti_block '2')"; cp "$PWD_/body.md" "$PWD_/eb-before.md"
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 1,3 --expect-block "$(printf '%s' 'other' | shasum -a 256 | cut -d' ' -f1)")"
-  ok=0; [ "$(res "$OUT")" = "failed/block-mismatch" ] && cmp -s "$PWD_/body.md" "$PWD_/eb-before.md" && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "[631] pr-write.sh tick-ids --expect-block: a different digest is failed/block-mismatch, body untouched, no edit" "$ok"
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 1,3 --expect-block "$EB")"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && grep -qF -- '- [x] <!-- ac:1 --> ' "$PWD_/body.md" && grep -qF -- '- [x] <!-- ac:3 --> ' "$PWD_/body.md" && ok=1
-  check "[631] pr-write.sh tick-ids --expect-block: the matching digest ticks (a box already [x] does not change the digest)" "$ok"
-  tk_body "$(ti_block '' | sed 's/<!-- ac:\([0-9]*\) --> /<!-- ac:\1 --> **ac:\1** /')"
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 1 --expect-block "$EB")"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && ok=1
-  check "[631] pr-write.sh tick-ids --expect-block: the visible **ac:N** token does not change the digest" "$ok"
-  tk_body "$(ti_block '')"
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 1 --expect-block nothex)"
-  ok=0; [ "$(res "$OUT")" = "failed/bad-args" ] && ok=1
-  check "[631] pr-write.sh tick-ids --expect-block: a value that is not 64 lowercase hex is failed/bad-args" "$ok"
-  tk_body '- [ ] <!-- ac:1 --> `git grep -c foo -- a.txt` prints `1`
-- [ ] <!-- ac:2 --> [human-gate] the maintainer confirms the wording
-- [ ] <!-- ac:3 --> `bash t.sh` ends with `failed=0`'
-  OUT="$(run_pw body-splice --pr 9 --mode tick-ids --ids 1,3 --expect-block 44505406f0dcc318bf7890b005578f2849396cb7c469bce66e119e6b4aeb0377)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && ok=1
-  check "[631] pr-write.sh tick-ids --expect-block: the shared vector 44505406... is the digest of the three items on both sides" "$ok"
-  # [183] second review round (G1): the tick replaces only the id boxes; every other line of the block survives, once, in order
-  while IFS= read -r FOREIGN <&3; do
-    tk_body "- [ ] <!-- ac:1 --> first
-$FOREIGN
-- [ ] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third"
-    OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-    ok=0; [ "$(res "$OUT")" = "written/-" ] && grep -qxF -- '- [x] <!-- ac:3 --> third' "$PWD_/body.md" \
-      && [ "$(awk -v l="$FOREIGN" '$0 == l { n++ } END { print n + 0 }' "$PWD_/body.md")" = 1 ] \
-      && [ "$(grep -n -x -F -- "$FOREIGN" "$PWD_/body.md" | cut -d: -f1)" -gt "$(grep -n -F -- '- [x] <!-- ac:3 --> third' "$PWD_/body.md" | cut -d: -f1)" ] && ok=1
-    OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-    [ "$(res "$OUT")" = "skipped/unchanged" ] && [ "$(no_call 'pr edit')" = 1 ] || ok=0
-    check "[183] pr-write.sh tick keeps the foreign block line '$FOREIGN' once, after the rendered lines, and again changes nothing" "$ok"
-  done 3<<'EOF'
-exception: skip lint -- migration pending -- #9
-- exception: skip lint -- migration pending -- #9
-Note: the migration plan is in the issue
-* [ ] x
-1. [ ] x
--[ ] x
-- [ ] a box without an id
-EOF
-  tk_body "- [ ] <!-- ac:1 --> first
-
-- [ ] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && [ "$(sed -n '/ac:3 -->/{n;p;}' "$PWD_/body.md")" = "" ] && [ "$(sed -n '/ac:3 -->/{n;n;p;}' "$PWD_/body.md")" = "<!-- acceptance:end -->" ] && ok=1
-  check "[183] pr-write.sh tick keeps a blank line of the block after the rendered lines" "$ok"
-  FENCE='```
-<!-- acceptance:start -->
-- [ ] an example box
-<!-- acceptance:end -->
-```'
-  tk_body '- [ ] <!-- ac:1 --> first
-- [ ] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third'
-  { printf '%s\n' "$FENCE"; cat "$PWD_/body.md"; printf '\n%s\n' "$FENCE"; } > "$PWD_/body2.md" && cp "$PWD_/body2.md" "$PWD_/body.md"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && grep -qxF -- '- [x] <!-- ac:1 --> first' "$PWD_/body.md" && grep -qxF -- '- [ ] an example box' "$PWD_/body.md" \
-    && [ "$(grep -c -F -- '- [ ] an example box' "$PWD_/body.md")" = 2 ] && ok=1
-  check "[183] pr-write.sh tick ignores marker pairs inside fenced code blocks (before and after the block)" "$ok"
-  # [183] second review round (G4): the fence kinds the scanner knows, each holding an example pair AFTER the real block
-  # (read unfenced, that example would be "the last pair" and the tick would hit it instead of the real block)
-  EX='<!-- acceptance:start -->
-- [ ] an example box
-<!-- acceptance:end -->'
-  while IFS='|' read -r FNAME FOPEN FINNER FCLOSE <&3; do
-    tk_body '- [ ] <!-- ac:1 --> first
-- [ ] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third'
-    { cat "$PWD_/body.md"; printf '\n%s\n' "$FOPEN"; [ -z "$FINNER" ] || printf '%s\n' "$FINNER"; printf '%s\n%s\n' "$EX" "$FCLOSE"; } > "$PWD_/body2.md" && cp "$PWD_/body2.md" "$PWD_/body.md"
-    OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-    ok=0; [ "$(res "$OUT")" = "written/-" ] && grep -qxF -- '- [x] <!-- ac:1 --> first' "$PWD_/body.md" && grep -qxF -- '- [x] <!-- ac:3 --> third' "$PWD_/body.md" \
-      && [ "$(grep -c -F -- 'ac:1' "$PWD_/body.md")" = 1 ] && [ "$(tail -n 4 "$PWD_/body.md" | head -n 3)" = "$EX" ] && ok=1
-    check "[183] pr-write.sh tick: a $FNAME fence after the block keeps its example pair out of the tick" "$ok"
-  done 3<<'EOF'
-tilde|~~~||~~~
-5-tilde|~~~~~||~~~~~
-4-backtick holding a 3-backtick fence|````|```|````
-backtick holding a tilde line|```|~~~|```
-tilde holding a backtick line|~~~|```|~~~
-EOF
-  # a fence inside the block holds a marker pair and an id-looking line: neither cuts the block nor is a box
-  tk_body '- [ ] <!-- ac:1 --> first
-```
-<!-- acceptance:start -->
-- [ ] <!-- ac:2 --> fenced example
-<!-- acceptance:end -->
-```
-- [ ] <!-- ac:2 --> [human-gate] second
-- [ ] <!-- ac:3 --> third'
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && grep -qxF -- '- [x] <!-- ac:3 --> third' "$PWD_/body.md" && grep -qxF -- '- [ ] <!-- ac:2 --> fenced example' "$PWD_/body.md" \
-    && [ "$(grep -c -F -- 'ac:2' "$PWD_/body.md")" = 2 ] && ok=1
-  check "[183] pr-write.sh tick: a fence inside the block keeps its marker pair and its id-looking line as they are" "$ok"
-  # a fence never closed before the block swallows it: failed/no-markers, never appends, no edit
-  { printf 'Closes #1\n\n```\nan example, never closed\n\n'; printf '<!-- acceptance:start -->\n%s\n<!-- acceptance:end -->\n' "$TK_TXT"; } > "$PWD_/body.md"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "failed/no-markers" ] && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "[183] pr-write.sh tick: a fence never closed before the block -> failed/no-markers, no edit" "$ok"
-  tk_body '- [x] <!-- ac:1 --> first
-- [ ] <!-- ac:2 --> [human-gate] second
-- [x] <!-- ac:3 --> third'
-  sed 's/$/\r/' "$PWD_/body.md" > "$PWD_/body2.md" && cp "$PWD_/body2.md" "$PWD_/body.md"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "skipped/unchanged" ] && [ "$(no_call 'pr edit')" = 1 ] && ok=1
-  check "[183] pr-write.sh tick over a CRLF body that is already right: skipped/unchanged, no edit" "$ok"
-  sed 's/$/\r/' <<< "$(printf 'Closes #1\n\n## What this ships\n- a summary line long enough that rewording two boxes stays far under the ten percent guard\n- another summary line of the same kind, so the body is not only the checklist\n\n<!-- acceptance:start -->\n- [ ] <!-- ac:1 --> first\n- [ ] <!-- ac:2 --> [human-gate] second\n- [ ] <!-- ac:3 --> third\n<!-- acceptance:end -->')" > "$PWD_/body.md"
-  OUT="$(run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1,3 --keep 2)"
-  ok=0; [ "$(res "$OUT")" = "written/-" ] && grep -qxF -- "$(printf -- '- [x] <!-- ac:1 --> first\r')" "$PWD_/body.md" \
-    && [ "$(tr -d '\r' < "$PWD_/body.md" | wc -c | tr -d ' ')" -lt "$(wc -c < "$PWD_/body.md" | tr -d ' ')" ] \
-    && [ "$(grep -c "$(printf '\r$')" "$PWD_/body.md")" = "$(wc -l < "$PWD_/body.md" | tr -d ' ')" ] && ok=1
-  check "[183] pr-write.sh tick over a CRLF body writes CRLF line breaks only" "$ok"
 
   # [212] the tick command is gated by its digest BEFORE it runs (--expect-cmd), and the block travels as ONE token (--text-b64)
   td_sha() { node -e 'process.stdout.write(require("crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "$1"; }
@@ -439,15 +241,15 @@ EOF
 - [ ] <!-- ac:2 --> [human-gate] second
 - [ ] <!-- ac:3 --> third, stale wording'
   cp "$PWD_/body.md" "$PWD_/body.before"
-  TD_COMPOSED="bash '$PW' body-splice --pr 9 --mode tick --text '$TD_TXT' --ids 1,3 --keep 2 --worktree '$PWD_/wt' --repo o/r"
-  TD_TYPED="bash '$PW' body-splice --pr 9 --mode tick --text '$TD_FLOW' --ids 1,3 --keep 2 --worktree '$PWD_/wt' --repo o/r"
+  TD_COMPOSED="bash '$PW' body-splice --pr 9 --mode acceptance --text '$TD_TXT' --worktree '$PWD_/wt' --repo o/r"
+  TD_TYPED="bash '$PW' body-splice --pr 9 --mode acceptance --text '$TD_FLOW' --worktree '$PWD_/wt' --repo o/r"
   : > "$GHLOG"
   TD_LINE="$(td_pr --label tdf --round 0 --out "$TD_OUT" --parser pr-write --no-reuse --expect-cmd "$(td_sha "$TD_COMPOSED")" --cmd "$TD_TYPED")"
   ok=0
   [ "$TD_TYPED" != "$TD_COMPOSED" ] && cmp -s "$PWD_/body.md" "$PWD_/body.before" && [ "$(no_call 'pr edit')" = 1 ] && [ "$(no_call 'pr view')" = 1 ] \
     && [ "$(td_field "$TD_LINE" exit)" = "-1" ] && [ "$(td_field "$TD_LINE" cmd)" = "$(td_sha "refused:$TD_TYPED")" ] \
     && [ "$(td_field "$TD_LINE" cmd)" != "$(td_sha "$TD_COMPOSED")" ] && ok=1
-  check "[tick-digest] a re-flowed copy of the tick command leaves the body byte-identical, no gh call, and its cmd= differs from the composed one" "$ok"
+  check "[tick-digest] a re-flowed copy of the body-splice command leaves the body byte-identical, no gh call, and its cmd= differs from the composed one" "$ok"
   # --text-b64: a long multi-line block (backticks, both quote kinds, id comments, non-ASCII) lands exactly as --text does
   TD_BLK="$(cat <<'BLKEOF'
 - [ ] <!-- ac:1 --> run `node a.cjs | grep -c "x"` and expect '0'
@@ -462,13 +264,13 @@ BLKEOF
 - [ ] <!-- ac:3 --> stale three
 - [ ] <!-- ac:4 --> stale four'
   cp "$PWD_/body.md" "$PWD_/body.before"
-  OUT_T="$(run_pw body-splice --pr 9 --mode tick --text "$TD_BLK" --ids 1,3 --keep 2)"
+  OUT_T="$(run_pw body-splice --pr 9 --mode acceptance --text "$TD_BLK")"
   cp "$PWD_/body.md" "$PWD_/body.via-text"
   cp "$PWD_/body.before" "$PWD_/body.md"
-  OUT_B="$(run_pw body-splice --pr 9 --mode tick --text-b64 "$TD_B64" --ids 1,3 --keep 2)"
+  OUT_B="$(run_pw body-splice --pr 9 --mode acceptance --text-b64 "$TD_B64")"
   ok=0
   [ "$(res "$OUT_T")" = "written/-" ] && [ "$(res "$OUT_B")" = "written/-" ] && cmp -s "$PWD_/body.via-text" "$PWD_/body.md" \
-    && grep -qF -- 'café ok: $HOME and \n stay literal' "$PWD_/body.md" && grep -qxF -- "- [x] <!-- ac:3 --> third, with a \"double\" and a 'single' quote, then 100% done" "$PWD_/body.md" \
+    && grep -qF -- 'café ok: $HOME and \n stay literal' "$PWD_/body.md" && grep -qxF -- "- [ ] <!-- ac:3 --> third, with a \"double\" and a 'single' quote, then 100% done" "$PWD_/body.md" \
     && [ "$(printf '%s' "$TD_B64" | wc -l | tr -d ' ')" = 0 ] && ok=1
   check "[tick-digest] --text-b64 of a long multi-line block (backticks, quotes, id comments, non-ASCII) gives the same body as --text, in one token" "$ok"
   # end to end through probe-run with the RIGHT digest and --text-b64
@@ -476,7 +278,7 @@ BLKEOF
 - [ ] <!-- ac:2 --> [human-gate] stale two
 - [ ] <!-- ac:3 --> stale three
 - [ ] <!-- ac:4 --> stale four'
-  TD_REAL="bash '$PW' body-splice --pr 9 --mode tick --text-b64 '$TD_B64' --ids 1,3 --keep 2 --worktree '$PWD_/wt' --repo o/r"
+  TD_REAL="bash '$PW' body-splice --pr 9 --mode acceptance --text-b64 '$TD_B64' --worktree '$PWD_/wt' --repo o/r"
   TD_LINE="$(td_pr --label tdb --round 0 --out "$TD_OUT" --parser pr-write --no-reuse --expect-cmd "$(td_sha "$TD_REAL")" --cmd "$TD_REAL")"
   TD_PARSED="$(printf '%s\n' "$TD_LINE" | node -e '
     const { PARSERS } = require(process.argv[1])
@@ -486,36 +288,36 @@ BLKEOF
   ' "$PR")"
   ok=0
   [ "$TD_PARSED" = "body-splice:written" ] && [ "$(td_field "$TD_LINE" cmd)" = "$(td_sha "$TD_REAL")" ] \
-    && grep -qxF -- "- [x] <!-- ac:1 --> run \`node a.cjs | grep -c \"x\"\` and expect '0'" "$PWD_/body.md" && grep -qxF -- "- [x] <!-- ac:3 --> third, with a \"double\" and a 'single' quote, then 100% done" "$PWD_/body.md" && ok=1
-  check "[tick-digest] the right digest with --text-b64 through probe-run: written, ids ticked, the PROBE line parses as written" "$ok"
+    && grep -qxF -- "- [ ] <!-- ac:1 --> run \`node a.cjs | grep -c \"x\"\` and expect '0'" "$PWD_/body.md" && grep -qxF -- "- [ ] <!-- ac:3 --> third, with a \"double\" and a 'single' quote, then 100% done" "$PWD_/body.md" && ok=1
+  check "[tick-digest] the right digest with --text-b64 through probe-run: written, block spliced, the PROBE line parses as written" "$ok"
 
   # [239] a failed READ names its cause: reason stays read-failed, `detail` is one of tls|auth|rate-limit|not-found|other,
   # never the stderr text; a silent failure and every non-failure keep today's exact line
   detail_of() { printf '%s' "$1" | jq -r '.detail // "-"'; }
   E_TLS='Post "https://api.github.com/graphql": tls: failed to verify certificate: x509: certificate signed by unknown authority'
   printf '%s\n' "$PRE_BODY" > "$PWD_/body.md"
-  OUT="$(GH_READ_ERR="$E_TLS" run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1 --keep 2)"
+  OUT="$(GH_READ_ERR="$E_TLS" run_pw body-splice --pr 9 --mode acceptance --text "$TK_TXT")"
   ok=0; [ "$(res "$OUT")" = "failed/read-failed" ] && [ "$(detail_of "$OUT")" = "tls" ] && [ "$(no_call 'pr edit')" = 1 ] && [ "$(one_line "$OUT")" = 1 ] && ok=1
-  check "[239] pr-write.sh body-splice (tick): a TLS certificate failure on the body read -> failed/read-failed, detail tls, no edit" "$ok"
+  check "[239] pr-write.sh body-splice (acceptance): a TLS certificate failure on the body read -> failed/read-failed, detail tls, no edit" "$ok"
   OUT="$(GH_READ_ERR='HTTP 401: Bad credentials (https://api.github.com/graphql)
-Try authenticating with:  gh auth login -h github.com' run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1 --keep 2)"
+Try authenticating with:  gh auth login -h github.com' run_pw body-splice --pr 9 --mode acceptance --text "$TK_TXT")"
   ok=0; [ "$(res "$OUT")" = "failed/read-failed" ] && [ "$(detail_of "$OUT")" = "auth" ] && [ "$(no_call 'pr edit')" = 1 ] && ok=1
   check "[239] pr-write.sh body-splice: a 401 on the body read -> detail auth" "$ok"
-  OUT="$(GH_READ_ERR='GraphQL: API rate limit already exceeded for user ID 1234' run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1 --keep 2)"
+  OUT="$(GH_READ_ERR='GraphQL: API rate limit already exceeded for user ID 1234' run_pw body-splice --pr 9 --mode acceptance --text "$TK_TXT")"
   ok=0; [ "$(res "$OUT")" = "failed/read-failed" ] && [ "$(detail_of "$OUT")" = "rate-limit" ] && ok=1
   check "[239] pr-write.sh body-splice: a rate limit on the body read -> detail rate-limit" "$ok"
-  OUT="$(GH_READ_ERR='GraphQL: Could not resolve to a PullRequest with the number of 99999. (repository.pullRequest)' run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1 --keep 2)"
+  OUT="$(GH_READ_ERR='GraphQL: Could not resolve to a PullRequest with the number of 99999. (repository.pullRequest)' run_pw body-splice --pr 9 --mode acceptance --text "$TK_TXT")"
   ok=0; [ "$(res "$OUT")" = "failed/read-failed" ] && [ "$(detail_of "$OUT")" = "not-found" ] && ok=1
   check "[239] pr-write.sh body-splice: an unknown PR on the body read -> detail not-found" "$ok"
-  OUT="$(GH_READ_ERR='dial tcp: lookup api.github.com: no such host' run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1 --keep 2)"
+  OUT="$(GH_READ_ERR='dial tcp: lookup api.github.com: no such host' run_pw body-splice --pr 9 --mode acceptance --text "$TK_TXT")"
   ok=0; [ "$(res "$OUT")" = "failed/read-failed" ] && [ "$(detail_of "$OUT")" = "other" ] && ok=1
   check "[239] pr-write.sh body-splice: an unrecognised read error -> detail other" "$ok"
-  OUT="$(GH_READ_FAIL=1 run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1 --keep 2)"
+  OUT="$(GH_READ_FAIL=1 run_pw body-splice --pr 9 --mode acceptance --text "$TK_TXT")"
   OUT_OK="$(run_pw body-splice --pr 9 --mode decision-log --text "$DL")"
   ok=0
   [ "$OUT" = '{"op":"body-splice","result":"failed","reason":"read-failed","bytes":null}' ] && [ "$(printf '%s' "$OUT_OK" | jq -r 'has("detail")')" = "false" ] && ok=1
   check "[239] pr-write.sh: a failure with no stderr and a successful op print today's exact line (no detail key)" "$ok"
-  OUT="$(GH_READ_ERR='tls: failed to verify certificate, token ghp_abcdefghijklmnopqrstuvwxyzabcdefghij sent to https://api.github.com/graphql' run_pw body-splice --pr 9 --mode tick --text "$TK_TXT" --ids 1 --keep 2)"
+  OUT="$(GH_READ_ERR='tls: failed to verify certificate, token ghp_abcdefghijklmnopqrstuvwxyzabcdefghij sent to https://api.github.com/graphql' run_pw body-splice --pr 9 --mode acceptance --text "$TK_TXT")"
   ok=0; [ "$(detail_of "$OUT")" = "tls" ] && [ "$(printf '%s' "$OUT" | grep -c 'ghp_\|https://')" = 0 ] && ok=1
   check "[239] pr-write.sh: a token-shaped string and a URL in stderr never reach the output line (only the class does)" "$ok"
   OUT="$(GH_READ_ERR="$E_TLS" run_pw pr-comment --pr 501 --marker "$MK" --body "$MK
