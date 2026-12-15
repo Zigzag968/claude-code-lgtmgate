@@ -115,7 +115,7 @@ case "$1 $2" in
       *clone_url*) echo "${FAKE_CLONE_URL:-}" ;;
       *) echo "${FAKE_DEFAULT:-main}" ;;
     esac ;;
-  "api repos/o/r/pulls/7/commits") # the commits of a dependency update (#787): $FAKE_ISSUES/commits.tsv, already projected like the real --jq
+  "api repos/o/r/pulls/7/commits") # the commits of a dependency update (#787): $FAKE_ISSUES/commits.tsv, already projected like the real --jq (sha, author login, parents, verified, committer login)
     cat "$FAKE_ISSUES/commits.tsv" 2>/dev/null || exit 1 ;;
   "api repos/o/r/pulls/7")
     case "$*" in

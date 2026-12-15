@@ -358,6 +358,9 @@ PY
 fi
 fi
 
+# --- 4b. dependency update (#787): ONE content check of local HEAD before any push (scripts/lib/dependency-update.sh) ---
+[ "$LM_DEP" -ne 1 ] || lm_dep_content
+
 # --- 5. push once --------------------------------------------------------------
 pushed_sha="$(git rev-parse HEAD)"
 if [ "$pushed_sha" != "$(git rev-parse "refs/remotes/origin/$head_branch")" ]; then
@@ -559,7 +562,10 @@ merged_at="$(gh api "repos/$REPO/pulls/$PR" --jq .merged_at)" || die "cannot rea
 { [ "$merged" = "true" ] && [ -n "$merged_at" ] && [ "$merged_at" != "null" ]; } \
   || die "PR #$PR is not merged (merged=$merged merged_at=$merged_at); no issue closed"
 # Closing keywords in the header block ONLY (#119, see header_issue_refs); `Refs #N` never matches.
-closing_issues="$(header_issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?')" || die "cannot parse closing references; PR #$PR is merged, close issues by hand"
+closing_issues=""   # a Dependabot body quotes upstream `Fixes #N`: it never closes a local issue (#787)
+if [ "$LM_DEP" -ne 1 ]; then
+  closing_issues="$(header_issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?')" || die "cannot parse closing references; PR #$PR is merged, close issues by hand"
+fi
 close_failed=0
 for issue in $closing_issues; do
   state="$(gh api "repos/$REPO/issues/$issue" --jq .state)" || { echo "lead-merge: cannot read issue #$issue state" >&2; close_failed=1; continue; }
