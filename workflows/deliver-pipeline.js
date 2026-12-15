@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.7', cutFrom: '182e5ae' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.10', cutFrom: '1e935b4' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3322,10 +3322,12 @@ function gitDirectoryNotWritableDetail({ gitDir: gitDirectory, sessionRoot: star
 // #823: the proofs of the frozen list are replayed after the LGTM, by ONE bare plugin command (bin/lgtmgate-ready-replay):
 // a permission rule and the sandbox exception match the text of a Bash call, so it takes no `cd`, no `&&`, no redirect and is
 // not run through probe-run.cjs. The script leaves one result line in the worktree; an attested probe reads it back.
-function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false }) {
+function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false, engineVersion = '' }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const repositoryFlag = repositoryName ? ` -R ${q(repositoryName)}` : ''
-  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
+  // #889: the script refuses a plugin version other than the engine's (a stale bin/ earlier on the PATH)
+  const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
 }
 // `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or -> [<box codes>]` -> null for anything else, another call's token
 // included.
@@ -3648,6 +3650,32 @@ async function runState(state) {
   const savedFailure = prWriteFailure
   try {
     await prWrite('run-state', 'run-state-' + sanitizeProbeToken(state), 0, ['--issue', issue, '--status', state])
+  } finally {
+    prWriteFailure = savedFailure
+  }
+}
+
+// issueBodyListArguments (#900): the pr-write `issue-body` arguments, or null when nothing is to be written: the opt-in key
+// `config.issueBodyList` must be exactly true and the rendered list a non-empty string.
+function issueBodyListArguments(listText) {
+  if (config.issueBodyList !== true || typeof listText !== 'string' || listText.trim() === '') return null
+  return ['--number', issue, '--text', listText]
+}
+
+// writeIssueBodyList (#900): at plan-ready only, put Sam's list in the acceptance block of the issue body (opt-in). Best effort:
+// one attempt, the result is traced and logged, and a failed or skipped write changes nothing of the run.
+async function writeIssueBodyList() {
+  if (simulate || dryRun || probeOnly) return
+  const argv = issueBodyListArguments(samAcceptanceItems ? renderChecklist(samAcceptanceItems) : '')
+  if (argv === null) return
+  const savedFailure = prWriteFailure
+  try {
+    const written = await prWrite('issue-body', 'issue-body-list', 0, argv)
+    if (written) trace.push(`issue-body-list:${written.result}`)
+    else {
+      trace.push('issue-body-list-failed')
+      log(`issue body list not written (${prWriteFailure})`)
+    }
   } finally {
     prWriteFailure = savedFailure
   }
@@ -4431,6 +4459,7 @@ if (after('plan', entryStage)) {
 
   if (gate('plan')) {
     planTargetsInHand = sam.targetFiles
+    await writeIssueBodyList()
     const planReference = await planReferenceFor(sam.plan)
     return finish(STATUS['plan-ready'], {
     plan: appendDoorFacts(sam.plan, { targets: sam.targetFiles, designStep: designStepOpen }), planPath, issue, trace,
@@ -5724,7 +5753,7 @@ if (after('review', entryStage)) {
     return replayClock
   }
   const replayCall = async ({ token, readName, call, recordOnly = false }) => {
-    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly })
+    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly, engineVersion: BUILD.version })
     const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label: readName, round: call, noReuse: true, b64: true, lead, onFail: () => null })
     return readyReplayResult(read?.json?.lines, token)
   }

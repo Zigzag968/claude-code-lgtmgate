@@ -85,6 +85,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 | `repo` | optional `owner/repo` of the code repository for cross-repo runs; absent, it is resolved from the working directory |
 | `classifierOutage` | optional `{retries, backoffMs}`: bounded retry of a turn cut off by an auto-mode classifier outage; defaults 1 retry and 15000 ms times the attempt |
 | `commitHygiene` | optional, off by default: `{squashBeforeHandoff, maxCommits}`, `maxCommits` defaults to 3 |
+| `issueBodyList` | optional, off by default: `true` writes Sam's acceptance lines between the acceptance markers of the issue body when a run ends in `plan-ready` (replaced or appended, rest of the body untouched, never on a closed issue, best effort); no label and no status is set, promotion stays a person's decision |
 | `commentHygiene` | optional, off by default: `true` collapses superseded review comments; the decision log keeps the history |
 | `conventionsRule` | retired: ignored, with the trace `conventionsRule-ignored:<path>`; list the file under `agentContext["*"]` instead |
 | `probeRunPath` | optional path of `scripts/runtime/probe-run.cjs`; it wins over the `pluginRoot` arg, and with neither set the probes fail with `probe-run-not-found` |
