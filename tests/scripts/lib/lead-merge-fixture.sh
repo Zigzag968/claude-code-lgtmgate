@@ -115,8 +115,11 @@ case "$1 $2" in
       *clone_url*) echo "${FAKE_CLONE_URL:-}" ;;
       *) echo "${FAKE_DEFAULT:-main}" ;;
     esac ;;
+  "api repos/o/r/pulls/7/commits") # the commits of a dependency update (#787): $FAKE_ISSUES/commits.tsv, already projected like the real --jq (sha, author login, parents, verified, committer login)
+    cat "$FAKE_ISSUES/commits.tsv" 2>/dev/null || exit 1 ;;
   "api repos/o/r/pulls/7")
     case "$*" in
+      *user.login*) printf '%s\t%s\n' "${FAKE_AUTHOR:-dev}" "${FAKE_AUTHOR_TYPE:-User}" ;; # the author of the pull request (#787)
       *base.ref*) echo "${FAKE_BASE:-main}" ;; # the base branch of the pull request (#756)
       *head.ref*) echo "${FAKE_BRANCH:-feat/x}" ;; # the head branch (#755 list gate)
       *head.sha*) echo "${FAKE_HEAD_SHA:-$(git --git-dir="$FAKE_REMOTE" rev-parse "$FAKE_BRANCH")}" ;; # the real remote head; FAKE_HEAD_SHA = a lagging REST read (#157)

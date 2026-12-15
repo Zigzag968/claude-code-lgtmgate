@@ -778,7 +778,7 @@ const t182Block = () => {
   if (!source) return null
   const block = extractBetween(source, '// --- acceptanceItems:start ---', '// --- acceptanceItems:end ---')
   if (!block) throw new Error('acceptanceItems:start/:end markers not found in the pipeline source')
-  return new Function(block + '\nreturn { numberItems, renderLine, renderChecklist, parseChecklist, itemsFromPlan, validateAcceptanceItems, planLacksItems, mapBoxes, reviewLine, proofLinesText, proofLinesOf, commandsFromPlan, withCommands, commandsDigest, bindCommands, contractAbsent, proofCommandIssues, attestDemotions, unboundTraces, windowStartTraces, recordEmptyTraces, reviewAttestNote, nickBlockNote, morganBoxesNote, boxLineId, lineKey, humanGateLine, onlyHumanGateLines, onlyWordingBlockers, morganItemsRule, reviewProgress, ciScope, ciAbsent, ciBlocker, redChecks, verdictProblem }')()
+  return new Function(block + '\nreturn { numberItems, renderLine, renderChecklist, parseChecklist, itemsFromPlan, validateAcceptanceItems, planLacksItems, planLineForId, mapBoxes, reviewLine, proofLinesText, proofLinesOf, commandsFromPlan, withCommands, commandsDigest, bindCommands, contractAbsent, proofCommandIssues, attestDemotions, unboundTraces, windowStartTraces, recordEmptyTraces, reviewAttestNote, nickBlockNote, morganBoxesNote, boxLineId, lineKey, humanGateLine, onlyHumanGateLines, onlyWordingBlockers, morganItemsRule, reviewProgress, ciScope, ciAbsent, ciBlocker, redChecks, verdictProblem }')()
 }
 const T182_ITEMS = [
   { text: '`node scripts/guards.cjs; echo $?` prints `0` as its last line', humanGate: false },
@@ -6442,6 +6442,36 @@ await testCase('T479a a read-only confirmation item without the inline citation 
   const error5 = eq('summary plan: status', r3.status, 'escalate')
   const error6 = includes('summary plan: the remedy names the plan field', String((r3.planCheckIssues || [])[0]), '`plan` field')
   return error1 || error2 || error3 || error4 || error5 || error6 || { ok: true }
+})
+
+// T777a (#777) — the plan's line for a box differs from the rendered text of its item (an audit split left the plan on the
+// short form, the items on the long one): the refusal names the plan's own line, the rendered one and the single remedy.
+// The gate stays strict (the run still escalates plan-not-conforming); only its message changes.
+await testCase('T777a a plan line that differs from the rendered text is refused naming both strings and the remedy', async () => {
+  const shortForm = '`node scripts/run-flow-suite.cjs` ends with `failed=0`'
+  const split = T182_ITEMS.map((it, index) => (index === 2 ? { ...it, text: shortForm + ' and the guards stay green' } : it))
+  const sam = t182Sam(split)
+  const own = t182Lines(split, true, false)[2].replace(' and the guards stay green', '')
+  const planOnShort = { ...sam, plan: sam.plan.replace(t182Lines(split, true, false)[2], own) }
+  const r = await run({ mode: 'semi', simulate: { sam: { 1: planOnShort, 2: planOnShort }, planCheck: T182_CONFORMING } })
+  const issues = (r.planCheckIssues || []).map(String)
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'plan-not-conforming')
+  const different = issues.find((issue) => issue.startsWith('The plan holds a different line for ac:3')) || ''
+  const error3 = includes('names the plan line', different, own)
+  const error4 = includes('names the rendered line', different, t182Lines(split, true, false)[2])
+  const error5 = includes('names the remedy', different, 'make the plan line and acceptanceItems[2].text the same string')
+  const fns = t182Block()
+  const error6 = fns ? eq('planLineForId finds the line', fns.planLineForId(planOnShort.plan, 3), own) : null
+  const error7 = fns ? eq('planLineForId finds nothing for an absent id', fns.planLineForId(planOnShort.plan, 9), null) : null
+  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || { ok: true }
+})
+
+// T777b (#777) — control: a split box whose plan line equals the rendered text (the short form in both) passes the plan check.
+await testCase('T777b a plan line equal to the rendered text of a split box passes the plan check', async () => {
+  const split = T182_ITEMS.map((it, index) => (index === 2 ? { ...it, text: '`node scripts/run-flow-suite.cjs` ends with `failed=0`' } : it))
+  const r = await run({ mode: 'semi', simulate: { sam: { 1: t182Sam(split) }, planCheck: T182_CONFORMING } })
+  return eq('status', r.status, 'plan-ready') || { ok: true }
 })
 
 // T182d (#182) — a genuine human gate (a judgement, no command) passes the plan gate untouched, and the block the
