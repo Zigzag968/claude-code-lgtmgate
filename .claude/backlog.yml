@@ -35,9 +35,9 @@ roles:
 executor_flags: [nightly]
 exclusions: [cross-repo]
 protected: [nightly, cross-repo, "auto:*"]
-# priority ranks WORKSTREAMS, not a sequence and not a WIP queue (maintainer, 2026-09-30): the
-# robustness milestone is the only "0" workstream, everything in it is priority:0; less urgent work
-# is 1 or 2 and is not picked while a 0 workstream exists. Caps are a sanity ceiling only.
+# priority is the order in which ready issues are picked, set per issue: 0 when a pipeline run
+# breaks or is blocked, 1 otherwise. A lower rank never blocks another one; a real dependency is
+# written as `depends-on:` in the issue body. Caps are a sanity ceiling only.
 caps:
   "priority:0": 40
   "priority:1": 40
