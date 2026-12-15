@@ -8466,6 +8466,31 @@ await testCase('T533a plan-ready returns a planRef with the digest of the plan i
     || { ok: true }
 })
 
+// T749 (#749) — the plan-not-sound escalate carries the planRef of the plan artifact (placed here, not next to T54:
+// it reuses t533Sha and T77_CK, both defined later in the file).
+await testCase('T749 plan-not-sound escalate carries the planRef of the plan artifact (#749)', async () => {
+  const sha = t533Sha()
+  if (!sha) return t533Skip('T749')
+  const r = await run({
+    mode: 'auto',
+    planAudit: true,
+    simulate: {
+      sam: 'GO',
+      samPlan: 'plan' + T77_CK,
+      morgan: [{ verdict: 'LGTM' }],
+      planCheck: [{ verdict: 'CONFORMING' }, { verdict: 'CONFORMING' }],
+      audit: {
+        1: { verdict: 'NOT_SOUND', findings: [{ severity: 'blocking', title: 'bad', finding: 'f', fix: 'x' }] },
+        2: { verdict: 'NOT_SOUND', findings: [{ severity: 'blocking', title: 'still bad', finding: 'f2', fix: 'x2' }] },
+      },
+    },
+  })
+  return eq('status', r.status, 'escalate')
+    || eq('reason', r.reason, 'plan-not-sound')
+    || eq('planRef', r.planRef, { issue: 1, digest: sha('plan' + T77_CK) })
+    || { ok: true }
+})
+
 await testCase('T533b the relaunch through planRef reads the same plan as the full form: same status, same Nick prompt', async () => {
   const sha = t533Sha()
   if (!sha) return t533Skip('T533b')

@@ -4393,8 +4393,12 @@ if (after('plan', entryStage)) {
     if (routing.action === 'escalate') {
       log(`Plan audit: ${routing.reason} after ${auditRound} round(s) — escalating`)
       await updateStatus('Blocked')
+      // #749: the escalate carries the planRef of the plan artifact, so the Lead relaunches without retyping the plan.
+      planTargetsInHand = sam.targetFiles
+      const planReference = await planReferenceFor(sam.plan)
       return finish(STATUS['escalate'], {
         reason: routing.reason, issue,
+        ...(planReference ? { planRef: planReference } : {}),
         auditVerdict: auditResult?.verdict ?? null,
         auditFindings: auditResult?.findings ?? [],
         auditRounds: auditRound, trace,
