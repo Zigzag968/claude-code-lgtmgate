@@ -31,6 +31,7 @@ jobs:
   guards-core:
     # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +79,7 @@ jobs:
   guards-hooks:
     # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,6 +141,7 @@ jobs:
   guards-lead-merge:
     # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -200,6 +203,7 @@ jobs:
   guards-replay:
     # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -278,6 +282,7 @@ jobs:
     needs: [guards-core, guards-hooks, guards-lead-merge, guards-replay]
     if: ${{ always() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -306,6 +311,7 @@ jobs:
     # commands all resolve) — it does NOT re-exercise the GitHub-hosted fetch/sha-pin path itself,
     # which needs a merged commit to test for real.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
