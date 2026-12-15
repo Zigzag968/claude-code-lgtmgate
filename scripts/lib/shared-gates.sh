@@ -41,7 +41,7 @@ lm_version_pattern() {
 }
 
 # Resolves one conflicting version file: the version line of the base (stage 3) wins, the rest is a 3-way merge with that line
-# masked in the three copies, so an engine edit of either side is kept. rc 1: any conflict left, a missing stage or no version line.
+# masked in the three copies (the first match only: a nested "version" key is code), so an engine edit of either side is kept. rc 1: any conflict left, a missing stage or no version line.
 lm_resolve_version_file() {
   local f="$1" pat line tdir rc=0
   pat="$(lm_version_pattern "$f")" || return 1
@@ -49,9 +49,9 @@ lm_resolve_version_file() {
   {
     git show ":2:$f" > "$tdir/ours" && git show ":1:$f" > "$tdir/base" && git show ":3:$f" > "$tdir/theirs" \
       && line="$(grep -E -m1 -e "$pat" "$tdir/theirs")" && [ -n "$line" ] \
-      && sed -E "s/$pat.*/@@VERSION-LINE@@/" "$tdir/ours" > "$tdir/ours.m" \
-      && sed -E "s/$pat.*/@@VERSION-LINE@@/" "$tdir/base" > "$tdir/base.m" \
-      && sed -E "s/$pat.*/@@VERSION-LINE@@/" "$tdir/theirs" > "$tdir/theirs.m" \
+      && LM_VPAT="$pat" awk 'BEGIN { p = ENVIRON["LM_VPAT"] } !d && $0 ~ p { print "@@VERSION-LINE@@"; d = 1; next } { print }' "$tdir/ours" > "$tdir/ours.m" \
+      && LM_VPAT="$pat" awk 'BEGIN { p = ENVIRON["LM_VPAT"] } !d && $0 ~ p { print "@@VERSION-LINE@@"; d = 1; next } { print }' "$tdir/base" > "$tdir/base.m" \
+      && LM_VPAT="$pat" awk 'BEGIN { p = ENVIRON["LM_VPAT"] } !d && $0 ~ p { print "@@VERSION-LINE@@"; d = 1; next } { print }' "$tdir/theirs" > "$tdir/theirs.m" \
       && git merge-file -p "$tdir/ours.m" "$tdir/base.m" "$tdir/theirs.m" > "$tdir/merged" \
       && LM_VLINE="$line" awk '$0 == "@@VERSION-LINE@@" { print ENVIRON["LM_VLINE"]; next } { print }' "$tdir/merged" > "$f" \
       && git add -- "$f"

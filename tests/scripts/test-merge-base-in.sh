@@ -31,7 +31,13 @@ printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n- [x] b\n<!-- acceptance:
 write_engine() { # <line 2> <line 9> <version>: the multi-line engine file, the BUILD line last
   printf 'L1\n%s\nL3\nL4\nL5\nL6\nL7\nL8\n%s\nL10\nconst BUILD = { plugin: '"'"'lgtmgate'"'"', version: '"'"'%s'"'"', cutFrom: '"'"'abc1234'"'"' }\n' "$1" "$2" "$3" > "$ENGINE"
 }
-write_manifest() { printf '{\n  "name": "lgtmgate",\n  "version": "%s",\n  "x": 1\n}\n' "$1" > .claude-plugin/plugin.json; } # <version>
+write_manifest() { # <version>; NESTED_VERSION=1 adds a nested "version" key after the top-level one
+  if [ -n "${NESTED_VERSION:-}" ]; then
+    printf '{\n  "name": "lgtmgate",\n  "version": "%s",\n  "deps": {\n    "version": "1.0"\n  }\n}\n' "$1" > .claude-plugin/plugin.json
+  else
+    printf '{\n  "name": "lgtmgate",\n  "version": "%s",\n  "x": 1\n}\n' "$1" > .claude-plugin/plugin.json
+  fi
+}
 
 # eng_scenario <engine-conflict|version-only>: $D holds the multi-line engine on main and on the branch; then the pull request edits
 # line 2 and bumps to 0.8.81, the base bumps to 0.8.82 and edits line 2 (engine-conflict) or line 9 (version-only)
@@ -79,6 +85,15 @@ case_merge_lead_merge_version_only() {
   check_that "lead-merge version-only: the merge call was made" grep -q 'pr merge' "$D/log"
 }
 
+case_merge_lead_merge_nested_version() {
+  export LM_BRANCH=feat/x
+  D="$(setup lm-nested)"; NESTED_VERSION=1 eng_scenario version-only
+  SCRIPT="$ROOT/scripts/lead-merge.sh" run "$D" "$BASE/good.md"; rc=$?
+  check_that "lead-merge nested version: merged (rc=$rc)" test "$rc" -eq 0
+  check_that "lead-merge nested version: the nested key is untouched" sh -c "git --git-dir='$D/origin.git' show '$(head_of "$D"):.claude-plugin/plugin.json' | grep -qF '\"version\": \"1.0\"'"
+  check_that "lead-merge nested version: the manifest is valid JSON" sh -c "git --git-dir='$D/origin.git' show '$(head_of "$D"):.claude-plugin/plugin.json' | node -e 'JSON.parse(require(\"fs\").readFileSync(0,\"utf8\"))'"
+}
+
 case_merge_ready_replay() {
   qsetup bi-engine; eng_scenario engine-conflict; qrun
   expect_refused_before "ready-replay engine conflict: refused" 'ready-replay: REFUSED mergeable-conflicting:' 1
@@ -89,7 +104,7 @@ case_merge_ready_replay() {
   expect_ready "ready-replay version-only: ready, so the replayed tree holds both engine lines"
 }
 
-ALL="lead-merge-engine-conflict lead-merge-version-only ready-replay"
+ALL="lead-merge-engine-conflict lead-merge-version-only lead-merge-nested-version ready-replay"
 SELECTED="${1:-$ALL}"
 for name in $SELECTED; do
   case " $ALL " in
