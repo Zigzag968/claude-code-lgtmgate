@@ -117,7 +117,7 @@
     "promptIncludes": {
       "label": "probe-123-lines-ready-replay-r1",
       "includes": [
-        "--token '2026-10-04T12:00:07Z.1'\n1. cd ",
+        "--token '2026-10-04T12:00:07Z.1' --engine-version '@@ENGINE_VERSION@@'\n1. cd ",
         "Command 0 is typed exactly as written, with no `cd`; commands 1 and 2 run from the worktree \"/wt/root/issue-123\".",
         "Bash timeout set to 600000"
       ]
