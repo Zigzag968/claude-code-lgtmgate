@@ -115,13 +115,10 @@ EOF
 printf '{"version":"1.0.0-beta.1"}\n' > "$T/vf-base.json"; printf '{"version":"1.0.0-beta.2"}\n' > "$T/vf-branch.json"
 OUT="$(GUARDS_ONLY=version GUARDS_BASE_MANIFEST="$T/vf-base.json" GUARDS_BRANCH_MANIFEST="$T/vf-branch.json" node scripts/guards.cjs 2>&1)"
 if [ "$OUT" = "PASS: version-floor: branch 1.0.0-beta.2 >= origin/main 1.0.0-beta.1" ]; then ok "version floor message names the full prerelease versions"; else ko "version floor message: $OUT"; fi
-
 # version floor vs a moving base: the floor reads the manifest at the merge-base (real temp git repo)
-VR="$T/vf-repo"; mkdir -p "$VR/.claude-plugin"
+VR="$T/vf-repo"; mkdir -p "$VR/.claude-plugin"; git -C "$VR" init -q
 vf_commit() { printf '{"version":"%s"}\n' "$1" > "$VR/.claude-plugin/plugin.json"; git -C "$VR" add -A; git -C "$VR" -c user.name=t -c user.email=t@t commit -q -m "v$1"; }
-git -C "$VR" init -q
-vf_commit 1.0.0-beta.29
-git -C "$VR" update-ref refs/remotes/origin/main HEAD
+vf_commit 1.0.0-beta.29; git -C "$VR" update-ref refs/remotes/origin/main HEAD
 vf_commit 1.0.0-beta.30   # the branch, cut from beta.29
 BR="$(git -C "$VR" rev-parse HEAD)"
 git -C "$VR" checkout -q --detach "$(git -C "$VR" rev-parse origin/main)"
