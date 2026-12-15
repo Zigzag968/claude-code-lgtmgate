@@ -2,10 +2,10 @@
 # Regression test for the dependency-update path of scripts/lead-merge.sh (#787, scripts/lib/dependency-update.sh): the real lead-merge.sh
 # against a throwaway repo and the fake `gh` of lib/lead-merge-fixture.sh, which serves the author of the pull request (FAKE_AUTHOR,
 # FAKE_AUTHOR_TYPE) and its commits ($d/issues/commits.tsv). Offline.
-# Usage: test-lead-merge-dependency.sh [<case>]   (merges, red, pending, missing, not-dependabot, foreign-commit, rerun; exit 2 on another name)
+# Usage: test-lead-merge-dependency.sh [<case>]   (merges, red, pending, missing, not-dependabot, foreign-commit, unverified, rerun; exit 2 on another name)
 # Cases: a Dependabot pull request with no acceptance block and no review merges with green checks and is refused with a red, pending or
 # missing required check; a pull request that is not the Dependabot account (any other author, another bot, another type) is refused by the
-# acceptance gate whatever its branch name, after the script read the author account from GitHub; a Dependabot branch carrying another author's commit is refused; a re-run after the script's own
+# acceptance gate whatever its branch name, after the script read the author account from GitHub; a Dependabot branch carrying another author's commit is refused, as is a Dependabot commit whose signature GitHub does not verify; a re-run after the script's own
 # bump commit still merges.
 set -uo pipefail
 # repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
@@ -14,8 +14,8 @@ for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ONLY="${1:-}"
 case "$ONLY" in
-  ''|merges|red|pending|missing|not-dependabot|foreign-commit|rerun) ;;
-  *) echo "unknown case: $ONLY (merges, red, pending, missing, not-dependabot, foreign-commit, rerun)" >&2; exit 2 ;;
+  ''|merges|red|pending|missing|not-dependabot|foreign-commit|unverified|rerun) ;;
+  *) echo "unknown case: $ONLY (merges, red, pending, missing, not-dependabot, foreign-commit, unverified, rerun)" >&2; exit 2 ;;
 esac
 # shellcheck source=lib/harness.sh
 . "$ROOT/tests/scripts/lib/harness.sh"
@@ -35,7 +35,7 @@ commits() {
   local d="$D" sha login out="" i=0
   for sha in $(git --git-dir="$d/origin.git" rev-list --reverse "main..${LM_BRANCH:-feat/x}"); do
     i=$((i + 1)); login="$(printf '%s\n' "$@" | sed -n "${i}p")"; login="${login:-dev}"
-    out="$out$sha	$login	1
+    out="$out$sha	$login	1	true
 "
   done
   printf '%s' "$out" > "$d/issues/commits.tsv"
@@ -93,6 +93,15 @@ if want foreign-commit; then
   second="$(sed -n 2p "$D/issues/commits.tsv" | cut -c1-7)"
   refused_dep "$rc" && grep -qF "$second" "$D/out" && ! pushed \
     && ok "foreign-commit: a commit by another author refused, naming it; nothing pushed or merged" || bad "foreign-commit (rc=$rc): $(tail -6 "$D/out")"
+fi
+
+if want unverified; then
+  repo unverified; commits 'dependabot[bot]'
+  sed -i.bak '1s/true$/false/' "$D/issues/commits.tsv"; rm -f "$D/issues/commits.tsv.bak"
+  RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep.md"; rc=$?
+  first="$(sed -n 1p "$D/issues/commits.tsv" | cut -c1-7)"
+  refused_dep "$rc" && grep -qF "$first" "$D/out" && grep -qF 'not verified' "$D/out" && ! pushed \
+    && ok "unverified: a Dependabot commit with verification.verified false refused, naming it; nothing pushed or merged" || bad "unverified (rc=$rc): $(tail -6 "$D/out")"
 fi
 
 if want rerun; then

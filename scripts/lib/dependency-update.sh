@@ -6,7 +6,7 @@
 # reads GitHub's author fields only: never the branch name, the title, the body or the committer (Dependabot commits show the committer
 # `GitHub`). Needs $PR, $REPO, $LM_BASE and the `die` of lead-merge.sh.
 #   lm_dep_detect              sets LM_DEP=1 for a Dependabot pull request, 0 for any other; a read failure dies
-#   lm_dep_commits <pr_head>   every commit of the pull request is by the account, or lead-merge's own after the last one; else refuses
+#   lm_dep_commits <pr_head>   every commit of the pull request up to the last by the account is by it and verified (verification.verified), or lead-merge's own after the last one; else refuses
 #   lm_dep_rows_green <rows>   rc 0 iff the `gh pr checks` rows (replay status apart) are at least one and all pass or skipping
 #   lm_dep_refuse <reason>     prints `FAIL: dependency-update: <reason>` and dies; nothing bumped, nothing merged
 # Rule and remedy: docs/consumer-reference.md, entry `dependency-update`.
@@ -30,21 +30,25 @@ lm_dep_detect() {
 
 lm_dep_commits() {
   local pr_head="$1" rows verdict hb last first_after
-  rows="$(gh api "repos/$REPO/pulls/$PR/commits" --paginate --jq '.[]|[.sha,(.author.login // ""),(.parents|length)]|@tsv')" \
+  rows="$(gh api "repos/$REPO/pulls/$PR/commits" --paginate --jq '.[]|[.sha,(.author.login // ""),(.parents|length),(.commit.verification.verified // false)]|@tsv')" \
     || lm_dep_refuse "cannot read the commits of PR #$PR"
   [ -n "$rows" ] || lm_dep_refuse "PR #$PR lists no commit"
-  # verdict: `ok <last dependabot sha> <first sha after it or ->`, `none`, or `foreign <sha>` (a commit up to the last one not by the account)
+  # verdict: `ok <last dependabot sha> <first sha after it or ->`, `none`, `foreign <sha>` (a commit up to the last one not by the account) or `unverified <sha>`
   verdict="$(printf '%s\n' "$rows" | awk -F '\t' -v who="$LM_DEP_LOGIN" '
     NF == 0 { next }
-    { n++; sha[n] = $1; login[n] = $2; if ($2 == who) last = n }
+    { n++; sha[n] = $1; login[n] = $2; ver[n] = $4; if ($2 == who) last = n }
     END {
       if (!last) { print "none"; exit }
-      for (i = 1; i <= last; i++) if (login[i] != who) { print "foreign " sha[i]; exit }
+      for (i = 1; i <= last; i++) {
+        if (login[i] != who) { print "foreign " sha[i]; exit }
+        if (ver[i] != "true") { print "unverified " sha[i]; exit }
+      }
       print "ok " sha[last] " " (last < n ? sha[last + 1] : "-")
     }')"
   case "$verdict" in
     none) lm_dep_refuse "no commit by $LM_DEP_LOGIN" ;;
     foreign*) lm_dep_refuse "commit ${verdict#foreign } is not by $LM_DEP_LOGIN" ;;
+    unverified*) lm_dep_refuse "commit ${verdict#unverified } by $LM_DEP_LOGIN is not verified (verification.verified is not true)" ;;
   esac
   last="$(printf '%s' "$verdict" | awk '{print $2}')"; first_after="$(printf '%s' "$verdict" | awk '{print $3}')"
   [ "$first_after" != "-" ] || return 0
