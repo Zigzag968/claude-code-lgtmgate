@@ -99,7 +99,11 @@ case "$1 $2" in
          [ ! -e "$FAKE_LOG.undone" ] || draft=true; [ ! -e "$FAKE_LOG.ready" ] || draft=false
          printf '[{"number":7,"draft":%s}]' "$draft" | jq -r "${!#}" ;;
     esac ;;
-  "api repos/o/r") echo "${FAKE_DEFAULT:-main}" ;; # the default branch of the repository (#756)
+  "api repos/o/r") # the default branch of the repository (#756), or its HTTPS URL (#885)
+    case "$*" in
+      *clone_url*) echo "${FAKE_CLONE_URL:-}" ;;
+      *) echo "${FAKE_DEFAULT:-main}" ;;
+    esac ;;
   "api repos/o/r/pulls/7")
     case "$*" in
       *base.ref*) echo "${FAKE_BASE:-main}" ;; # the base branch of the pull request (#756)

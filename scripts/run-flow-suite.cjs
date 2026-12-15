@@ -47,17 +47,13 @@
 // what the acceptance items `tail -n 1`. It is a CAPTURE MARKER, never a threshold —
 // callers diff FAIL-line NAME SETS against a baseline, they never gate on this number.
 //
-// Exit code: 0 whenever the suite RAN TO COMPLETION (regardless of how many cases
-// failed — a capture-only baseline run must never read as a failed proof by exit code
-// alone). Non-zero is reserved for a harness/load error (bad args, unreadable file,
-// wrong-copy-resolved abort) — those are real tool failures, distinct from "the suite
-// ran and some cases failed". This default is UNCHANGED and stays the default: a
-// capture-only baseline run (agent/dev manual invocation, CONTRIBUTING.md) always
-// exits 0 on completion.
+// Exit code: 1 when a case failed or on a harness/load error (bad args, unreadable file,
+// wrong-copy-resolved abort); 0 when every case passed. A proof box that runs this
+// suite is decided by this code.
 //
-// FLOW_SUITE_STRICT=1 (opt-in, set by .github/workflows/guards.yml only) turns the
-// capture marker into a real CI gate: exit 1 if any case failed, exit 0 otherwise.
-// This does not touch the harness-error path (already exit 1, unconditional).
+// --report-only (explicit opt-in, for a baseline capture that diffs FAIL-name sets):
+// exit 0 after a completed run even when cases failed. The harness-error path stays
+// exit 1. Never use it in a proof box.
 //
 // FLOW_SUITE_DUMP_KEYS=<path> (opt-in, #180): after the suite completes, write one line per
 // object the pipeline returned, in run order:
@@ -72,10 +68,11 @@ const fs = require('fs')
 const path = require('path')
 
 function parseArguments(argv) {
-  const out = { suite: 'templates/test-deliver-pipeline.js', fp: 'workflows/deliver-pipeline.js' }
+  const out = { suite: 'templates/test-deliver-pipeline.js', fp: 'workflows/deliver-pipeline.js', reportOnly: false }
   for (let index = 0; index < argv.length; index++) {
     if (argv[index] === '--suite' && argv[index + 1]) { out.suite = argv[++index]; continue }
     if (argv[index] === '--fp' && argv[index + 1]) { out.fp = argv[++index]; continue }
+    if (argv[index] === '--report-only') { out.reportOnly = true; continue }
   }
   return out
 }
@@ -144,7 +141,7 @@ function buildExpandedLaunch(fpPath) {
 }
 
 async function main() {
-  const { suite, fp } = parseArguments(process.argv.slice(2))
+  const { suite, fp, reportOnly } = parseArguments(process.argv.slice(2))
   const suitePath = path.resolve(suite)
   const fpPath = path.resolve(fp)
 
@@ -209,12 +206,8 @@ async function main() {
   // this line, and a raw JSON tail would make that assertion fail on a correct
   // implementation for a reason unrelated to the fold under test.
   process.stdout.write(`[flow-suite] status=${status} passed=${passed} failed=${failed}\n`)
-  // Exit 0 whenever the suite ran to completion, regardless of `failed` — see the
-  // header note. A capture-only baseline run must never read as a failed proof.
-  // FLOW_SUITE_STRICT=1 (opt-in, guards.yml only) turns `failed > 0` into a real
-  // non-zero exit — see the header note above.
-  const strict = process.env.FLOW_SUITE_STRICT === '1'
-  process.exitCode = strict && failed > 0 ? 1 : 0
+  // Exit 1 on a failed case; `--report-only` exits 0 after a completed run (see the header note).
+  process.exitCode = failed > 0 && !reportOnly ? 1 : 0
 }
 
 main().catch((error) => {

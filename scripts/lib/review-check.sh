@@ -27,6 +27,8 @@
 #     rc 0 iff <reviewed> is an ancestor of <head> and every commit on the first-parent line <reviewed>..<head> is
 #     lead-merge's own: a `chore: bump X.Y.Z (lead-merge)` commit touching only the version files, or a merge whose extra
 #     parents are all already on <base-ref> (the base brought in). A re-run after a partial run sees such a head.
+#     The recount commit (#677) is tolerated too: `chore: recount README tests (lead-merge)` touching README.md only.
+#   review_is_recount_commit <commit>  rc 0 iff <commit> is lead-merge's own README recount commit (that subject, README.md only)
 #   review_is_bump_commit <commit>   rc 0 iff <commit> is lead-merge's own bump commit (that subject, only the version files)
 #   review_prebump_tree              the tree of HEAD without that bump: HEAD's, or HEAD^'s when HEAD is a bump commit (#821)
 
@@ -106,6 +108,11 @@ review_is_bump_commit() {
   [ -z "$(git diff --name-only "$1^" "$1" | grep -vxF -e .claude-plugin/plugin.json -e workflows/deliver-pipeline.js || true)" ]
 }
 
+review_is_recount_commit() {
+  [ "$(git log -1 --format=%s "$1")" = "chore: recount README tests (lead-merge)" ] || return 1
+  [ "$(git diff --name-only "$1^" "$1")" = "README.md" ]
+}
+
 review_prebump_tree() {
   if review_is_bump_commit HEAD; then git rev-parse --verify 'HEAD^^{tree}'; else git rev-parse --verify 'HEAD^{tree}'; fi
 }
@@ -121,7 +128,7 @@ review_own_commits_only() {
       shift
       for p in "$@"; do git merge-base --is-ancestor "$p" "$base" 2>/dev/null || return 1; done
     else
-      review_is_bump_commit "$c" || return 1
+      review_is_bump_commit "$c" || review_is_recount_commit "$c" || return 1
     fi
   done
   return 0

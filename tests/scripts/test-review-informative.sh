@@ -46,7 +46,7 @@ async function main() {
 main().catch((e) => { console.log(String(e && e.stack || e)); process.exit(1) })
 JS
 
-out="$(OFFLINE_STRICT=1 node "$TMP/replay.cjs" 2>&1 | tail -n 1)"
+out="$(node "$TMP/replay.cjs" 2>&1 | tail -n 1)"
 field() { printf '%s' "$out" | node -e 'const o=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(JSON.stringify(o[process.argv[1]]))' "$1" 2>/dev/null; }
 expect() { if [ "$(field "$2")" = "$3" ]; then ok "$1"; else bad "$1 (got $(field "$2"), run: $out)"; fi; }
 

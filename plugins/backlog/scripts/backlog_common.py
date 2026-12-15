@@ -49,6 +49,28 @@ def is_open(issue: dict) -> bool:
     return str(issue.get("state", "")).upper() == "OPEN"
 
 
+def open_blockers(issue: dict) -> List[int]:
+    """Numbers of the OPEN issues blocking this one (`blockedBy.nodes[]`); missing key = none."""
+    blocked_by = issue.get("blockedBy") or {}
+    nodes = blocked_by.get("nodes") or []
+    return [int(node["number"]) for node in nodes if isinstance(node, dict) and is_open(node)]
+
+
+def is_ready(issue: dict, cfg) -> bool:
+    """The ready status: the native one with `status_source: native`, else the ready label."""
+    if cfg.status_source == "native":
+        return issue.get("nativeStatus") == cfg.roles["ready"]
+    return cfg.role_label("ready") in label_names(issue)
+
+
+def is_intake(issue: dict, cfg) -> bool:
+    """The intake status. Native: the intake status or no status at all, unless the issue waits for information."""
+    names = label_names(issue)
+    if cfg.status_source == "native":
+        return issue.get("nativeStatus") in (cfg.roles["intake"], None) and cfg.role_label("waiting") not in names
+    return cfg.role_label("intake") in names
+
+
 def load_json_list(path: Union[str, Path]) -> list:
     """Read a JSON file that must hold a list (a `gh ... --json` payload)."""
     data = json.loads(Path(path).read_text())

@@ -21,7 +21,8 @@
 #       read the issue's comments; one starting with M -> skipped/marker-present; else gh issue comment.
 #   frozen-list --number N --version K --digest D --branch B [--fixture-dir F]
 #       (#798) publish one version of the frozen acceptance list. No list body on the command line: templates/frozen-list.cjs
-#       renders it to .pipeline/frozen-list-N-vK.md (else failed/render-failed); its digest must equal D (64 lowercase hex, the
+#       renders it to .pipeline/frozen-list-N-vK.md (else failed/render-failed), reading doubled `\uXXXX` escapes of the items
+#       file as their characters when only that gives D (#881); its digest must equal D (64 lowercase hex, the
 #       engine's) else failed/digest-mismatch, nothing written; posted as issue-comment does (version marker, same skip); the
 #       published comment is then read back by digest, after a skipped/marker-present too: failed/readback-mismatch or
 #       failed/read-failed, else the line of the post. --fixture-dir F (#809): the renderer appends the engine's fixture box of F.
@@ -172,7 +173,7 @@ frozen_list_op() {
   fl="$SD/../../templates/frozen-list.cjs"
   if ! is_num "$NUMBER" || ! is_num "$VERSION" || ! is_hex64 "$DIGEST" || [ -z "$BRANCH" ]; then emit failed bad-args; return; fi
   file=".pipeline/frozen-list-$NUMBER-v$VERSION.md"
-  node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" "$REPO" "$FIXTURE_DIR" >/dev/null 2>&1 || { emit failed render-failed; return; }
+  node "$fl" render "$NUMBER" "$VERSION" "$file" "$BRANCH" "$REPO" "$FIXTURE_DIR" "$DIGEST" >/dev/null 2>&1 || { emit failed render-failed; return; }
   [ "$(node "$fl" digest "$file" 2>/dev/null)" = "$DIGEST" ] || { emit failed digest-mismatch; return; }
   # #831: the proofs of the pull request were replayed against the list this one replaces
   # only an answer that says the pull request is a draft, or that there is none, lets the list out (#824)

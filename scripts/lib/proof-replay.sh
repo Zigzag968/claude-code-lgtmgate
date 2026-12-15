@@ -37,7 +37,12 @@ lm_replay_remedy() {
     replay-sandbox) echo "run it outside the harness sandbox: from a terminal, or from a Bash call the maintainer lets run outside the sandbox" ;;
     replay-config) echo "fix the key in .claude/pipeline.config.json on the default branch" ;;
     replay-disk) echo "free at least 2 GiB where TMPDIR points" ;;
-    replay-network) echo "check the network and the git credentials for origin" ;;
+    replay-network)
+      if [ -n "${SANDBOX_RUNTIME:-}" ]; then
+        echo "the harness sandbox hides the SSH keys, so an SSH origin is read over HTTPS with the GitHub CLI: check gh auth status and that the sandbox allows the GitHub host, or run it outside the sandbox"
+      else
+        echo "check the network and the git credentials for origin"
+      fi ;;
     replay-clone) echo "check that origin can be cloned and holds the pushed SHA" ;;
     replay-prepare) echo "make replayPrepare succeed in a fresh clone" ;;
     replay-write) echo "check the gh token permissions and .pii-patterns" ;;

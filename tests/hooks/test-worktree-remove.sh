@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Regression test for hooks/worktree-remove.sh. The input is the observed WorktreeRemove payload
-# (fixtures/hooks/worktree-remove--observed.raw) with only .worktree_path and .cwd overridden. The hook is copied
+# Regression test for hooks/worktree-remove.sh. The inputs are two captured WorktreeRemove payloads
+# (fixtures/hooks/worktree-remove--{observed,agent-view-delete}.raw) with only .worktree_path and .cwd overridden. The hook is copied
 # into a temp plugin dir next to a STUB scripts/cleanup-worktree.sh that records argv and cwd (handoff section), then
 # into a second plugin dir with the REAL cleanup-worktree.sh and a PATH-local gh stub (agent worktrees, #726).
 # No network. Needs jq.
@@ -9,6 +9,7 @@ set -uo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK_SRC="$ROOT_DIR/hooks/worktree-remove.sh"
 FIXTURE="$ROOT_DIR/fixtures/hooks/worktree-remove--observed.raw"
+DELETE_FIXTURE="$ROOT_DIR/fixtures/hooks/worktree-remove--agent-view-delete.raw"
 
 command -v jq >/dev/null 2>&1 || { echo "FAIL - jq is required"; echo "passed=0 failed=1"; exit 1; }
 
@@ -79,6 +80,14 @@ check "payload without worktree_path: exit 1, message names docs/consumer-refere
 jq -c --arg p "$WORK/trees/gone" '.worktree_path = $p' "$FIXTURE" | (cd "$WORK" && STUB_EXIT=1 bash "$PLUGIN/hooks/worktree-remove.sh" >/dev/null 2>&1)
 RC=$?
 check "path no longer a directory: exit 0, stub not called" "$([ "$RC" -eq 0 ] && [ ! -s "$LOG" ] && echo 1 || echo 0)"
+
+# delete from `claude agents` (captured, #649): unlike the observed payload, cwd = the main tree
+: >"$LOG"
+payload="$(jq -c --arg p "$WT" --arg c "$MAIN" '.worktree_path = $p | .cwd = $c' "$DELETE_FIXTURE")"
+(cd "$MAIN" && printf '%s' "$payload" | STUB_EXIT=0 bash "$PLUGIN/hooks/worktree-remove.sh" >"$WORK/out" 2>"$WORK/err")
+RC=$?
+check "agent view delete payload, cwd = the main tree: exit 0, stub called once with the worktree path, from the main tree" \
+  "$([ "$RC" -eq 0 ] && [ "$(wc -l <"$LOG" | tr -d ' ')" = "1" ] && grep -q "^argc=1 argv1=$WT cwd=$(cd "$MAIN" && pwd -P)\$" "$LOG" && echo 1 || echo 0)"
 
 # --- real cleanup-worktree.sh (no stub): sub-agent worktrees under <main>/.claude/worktrees (#726) ---------
 REAL_PLUGIN="$WORK/real-plugin"

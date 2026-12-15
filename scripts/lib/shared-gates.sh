@@ -5,6 +5,9 @@
 #   lm_merge_base_in <base>          merges origin/<base> into HEAD (needs MANIFEST, WORKFLOW, die()). Only the version files in conflict:
 #                                    the base's copy is taken. Any other conflict: the merge is aborted, rc 1, names in $LM_CONFLICTS
 #   lm_audit_applies                 rc 0 when the tree of the current folder holds the audit
+#   lm_recount_applies               rc 0 when the tree holds scripts/readme-recount.cjs and README.md (engine repo only)
+#   lm_recount_readme                rewrites the README test counts (node scripts/readme-recount.cjs); commits README.md alone as
+#                                    `chore: recount README tests (lead-merge)` when it changed, no commit otherwise. rc 1: recount failed
 #   LM_AUDIT_COMMAND                 the audit CI runs
 
 export LM_AUDIT_COMMAND='GUARDS_ONLY=audit node scripts/guards.cjs'
@@ -45,3 +48,13 @@ lm_merge_base_in() {
 }
 
 lm_audit_applies() { [ -f scripts/guards.cjs ] && [ -f scripts/audit-baseline.json ]; }
+
+lm_recount_applies() { [ -f scripts/readme-recount.cjs ] && [ -f README.md ]; }
+
+lm_recount_readme() {
+  node scripts/readme-recount.cjs || return 1
+  if ! git diff --quiet -- README.md; then
+    git add -- README.md && git commit -q -m "chore: recount README tests (lead-merge)" -- README.md || return 1
+  fi
+  return 0
+}
