@@ -41,4 +41,5 @@ caps:
 # exec_gating: promotion   # promotion (default): ready and an agent executor both gate on `promotion: checked` | triage: an agent executor is a plain triage label, only ready still gates
 # intake_required: [type]  # axes `/backlog:file` refuses to create an issue without (default: type only)
 # guard_issue_create: true # true (default): the hook denies a bare `gh issue create` in write-supervised/free | false: opt out
+# status_source: labels    # labels (default) | native: read intake / ready from the native issue status (roles: Backlog / Todo)
 # The `cadence` key is reserved for a future contract: leave it out.

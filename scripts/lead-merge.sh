@@ -53,6 +53,9 @@
 #      line when non-empty. Never blocks, no flag.
 #   3d. audit on the merged tree (#526): `GUARDS_ONLY=audit node scripts/guards.cjs` (the entry CI runs) on the tree just merged from
 #      origin/<base>; refuses before the bump and the push, naming the file and the count over. Engine repo only (needs scripts/guards.cjs).
+#   3e. recount (#677): the README test counts rewritten from the suites on the merged tree, committed alone as
+#      `chore: recount README tests (lead-merge)` before the bump (review_own_commits_only tolerates it). Engine repo only
+#      (needs scripts/readme-recount.cjs); a red suite or a README without the count sentence refuses before the push.
 #   4. bump from the merged tree: next version over max(branch, origin/<base>) (semver 2.0.0 precedence: X.Y.Z -> patch+1,
 #      X.Y.Z-beta.N -> X.Y.Z-beta.(N+1)) in .claude-plugin/plugin.json
 #      + BUILD line of workflows/deliver-pipeline.js (cutFrom = origin/<base> short sha), commit
@@ -253,6 +256,12 @@ fi
 # just built from main and before the bump and the push; engine repo only (a consumer has no scripts/guards.cjs). Never edits the baseline.
 if lm_audit_applies; then
   audit_out="$(eval "$LM_AUDIT_COMMAND" 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
+fi
+
+# --- 3e. README test recount (#677) ----------------------------------------------------------------------------------
+# Another PR may have added a test case on the base: the README counts must follow, in a commit of this script (not a hand edit, which a review would refuse).
+if lm_recount_applies; then
+  lm_recount_readme || die "the README test recount failed on the tree merged from origin/$LM_BASE (a suite is red or the README has no count sentence); fix in the worktree, commit, re-run. Nothing pushed."
 fi
 
 ver_of() { python3 -c "import json,sys; print(json.load(sys.stdin).get('version',''))"; }

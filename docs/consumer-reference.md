@@ -33,7 +33,12 @@ Every name a consumer can meet, with the remedy. A guard (`node scripts/guards.c
 
 ## Init answers file
 
-`/lgtmgate:init --answers <file>` (or `node scripts/runtime/init-specifics.cjs --root <repo> --answers <file>`) answers the six owner questions of the stubs without asking. The interactive run writes its answers through the same command.
+`/lgtmgate:init --answers <file>` runs init without a question. The script has two forms, and only the path given is read:
+
+- `node scripts/runtime/init-specifics.cjs --root <repo> --answers <file>` creates the missing stubs and writes the six owner answers into the pristine ones. The interactive run writes its answers through this command.
+- `node scripts/runtime/init-specifics.cjs --root <repo> --answers <file> --full` is what the skill runs for `--answers`: the same, plus the config and the writes the file asks for.
+
+`commands.*` are shell commands the agents run later: review the file like code.
 
 ```json
 {
@@ -41,24 +46,81 @@ Every name a consumer can meet, with the remedy. A guard (`node scripts/guards.c
   "test policy": "unit tests for every change",
   "forbidden actions": "no force push",
   "tools/CLI allowed": { "nick": "node, gh", "theo": "gh read-only" },
-  "rules to target": { "sam": "...", "nick": "...", "morgan": "...", "theo": "...", "mia": "..." },
-  "branch protection": "main protected, CI required"
+  "rules to target": { "sam": ".claude/rules/git.md", "nick": "...", "morgan": "...", "theo": "...", "mia": "..." },
+  "branch protection": "main protected, CI required",
+  "commands.build": "npm run build",
+  "commands.test": "npm test",
+  "commands.format": "npx prettier -w",
+  "baseBranch": "main",
+  "direction docs": true,
+  "CLAUDE.md imports": true,
+  "GitHub templates": true,
+  "lanes": { "ios": { "paths": ["ios/**"] }, "ios:sam": { "persona": "Ada" } }
 }
 ```
 
-- One key per question, all six required. `docs/issues language`, `test policy` and `forbidden actions` go to `shared.md`, `branch protection` to `morgan.md`; `tools/CLI allowed` (roles `nick`, `theo`) and `rules to target` (roles `sam`, `nick`, `morgan`, `theo`, `mia`) take an object keyed by role, a role left out is not written.
+### Owner questions
+
+- One key per question, all six required, in both forms. `docs/issues language`, `test policy` and `forbidden actions` go to `shared.md`, `branch protection` to `morgan.md`; `tools/CLI allowed` (roles `nick`, `theo`) and `rules to target` (roles `sam`, `nick`, `morgan`, `theo`, `mia`) take an object keyed by role, a role left out is not written.
 - A value is a non-empty one-line string, or `default`: that stub line stays as it is.
-- The script validates the whole file before it writes anything, then appends `<question>: <answer>` lines (in the order above) to each role file still byte-equal to its stub. Any other file (edited by the owner, a symlink) is kept untouched and listed under `kept` in the JSON line `{"written":[...],"kept":[...],"default":[...]}`.
-- Not covered by the file: the three-way pre-check of init, the config fields, the GitHub snippets, settings, the Pipeline Status field, the lanes, and `agentContext` (an Edit in the skill).
+- The script validates the whole file before it writes anything, then appends `<question>: <answer>` lines (in the order above) to each role file still byte-equal to its stub. Any other file (edited by the owner, a symlink) is kept untouched and listed under `kept`. Without `--full` the JSON line is `{"written":[...],"kept":[...],"default":[...]}` and the file takes no other key.
+
+### Data keys (`--full`)
+
+All optional. They are used when the repository has no `.claude/pipeline.config.json`; with a config they are listed under `ignored` and the config is changed only as said below. `default` means "detect or default", except for `commands.*`.
+
+| key | type | when absent and there is no config |
+|---|---|---|
+| `commands.build`, `commands.test`, `commands.format` | non-empty one-line string | refused, all missing names in one message (`default` counts as missing) |
+| `baseBranch` | string | `develop` if `origin/develop` exists, else the `origin/HEAD` branch, else refused |
+| `branchPrefix` | string | the most frequent prefix before the first `/` of the origin branches; none or a tie is refused |
+| `worktreeRoot` | string | `../worktrees/<name of the repository folder>` |
+| `preflight.envSymlink` | `required` or `ignore` | `required` if `.env` or `.env.example` exists at the root, else `ignore` |
+| `ciChecks` | array of strings | `[]` |
+| `regressionGuard` | object of strings `testGlob`, `testFnPattern`, `baselineCmd` | empty strings |
+| `ghProject` | object, written as given | key omitted |
+| `planAudit` | boolean | `false` |
+| `stack` | string | the detected stacks joined with `, ` |
+
+The config also gets `projectSpecifics`, `minPluginVersion` and the `agentContext` entries.
+
+### Gate keys (`--full`)
+
+Absent or `false` = no write.
+
+| key | when `true` or given, writes |
+|---|---|
+| `lanes` | an object keyed `lane` or `lane:role`, values `{paths, hint, persona}`, all optional; creates the missing lane files. A `lane:role` key adds to the bare `lane` key of that role; the same field in both is refused. A `persona` belongs on a `lane:role` key (on a bare key three files share it). A lane file adds nothing until the owner writes rules in its body |
+| `"direction docs"` | `VISION.md`, `ARCHITECTURE.md`, `docs/codemap.md` from the templates, absent files only |
+| `"CLAUDE.md imports"` | the import lines of `VISION.md` and `ARCHITECTURE.md` when they exist, in the root `CLAUDE.md`, else `.claude/CLAUDE.md`, else a new root `CLAUDE.md`; a line already there is not repeated |
+| `"GitHub templates"` | `.github/ISSUE_TEMPLATE/feature.yml` and `.github/pull_request_template.md`, each only when the repository has no such template; an existing one is never merged into |
+
+### Result and limits
+
+- `--full` prints `{"written":[...],"kept":[...],"default":[...],"ignored":[...],"notListed":[...]}`: `written` = paths created or appended to, `kept` = present paths left alone (or a path that a link leads outside the repository), `default` = owner answers left at `default`, `ignored` = data keys given while a config exists, `notListed` = `rules to target` files not added to `agentContext`, each with its reason. A file is added when it is a `.md` file of the repository without frontmatter that passes the content screen, up to 8 per role; the values are split on commas.
+- On an existing config, `--full` only adds `agentContext` entries and sets `projectSpecifics` and `minPluginVersion` when absent or empty.
+- Stays manual: overwriting a file, re-init of a config, merging into an existing template, `.claude/settings.json` and hooks, the Pipeline Status field and other remote writes, commit and push.
+- Not reproduced from the interactive run: the model's judgment (detection of the commands, the CI base filter warning).
+- The script alone does not copy `.claude/scripts/blocked-by-check.sh` nor ignore `.pipeline/`: the skill does (sections 1 and 3bis).
+- A headless `claude -p` init is untested.
 
 | refusal (exit 2, prefixed `init-specifics:`) | remedy |
 |---|---|
-| `answers: missing question(s): "<q>", ...` | Add each named question to the file; use `default` to leave a stub line as it is. |
-| `answers: unknown question "<name>"` | Fix the spelling to one of the six names listed in the message. |
+| `answers: missing question(s): "<q>", ...` | Add each named key to the file. For a question, `default` leaves the stub line as it is; `commands.*` need the real command when there is no config. |
+| `answers: unknown question "<name>"` or `unknown key(s) "<name>", ...` (`--full`) | Fix the spelling to one of the keys above (without `--full`, the six questions only). |
 | `answers: "<q>" has no role "<role>"` or `must be an object keyed by role` | Give `tools/CLI allowed` and `rules to target` as an object whose keys are roles from the list in the message. |
 | `answers: <q> must be a non-empty one-line string, or "default"` | Replace the empty, multi-line or non-string value. |
+| `answers: "<key>" must be <type>` | Give the value the type of the tables above. |
 | `answers: the file is not valid JSON`, `must hold a JSON object`, `cannot read the file` | Fix the file or its path. |
-| a file listed under `kept` (not a refusal) | The file was edited by the owner or is not a regular file: add the answer to it by hand. |
+| `answers: cannot detect "baseBranch"` or `"branchPrefix"` | Give the key in the file. |
+| `answers: the existing .claude/pipeline.config.json is not a JSON object` | Fix or remove the config by hand. |
+| `answers: refused by the content screen, ...` | Fix each `<path>: <rule> at line N` named, as for the assembler refusals below. |
+| `answers: lane "<key>": ...` or `must be an object with paths ...` | Use lane names of `a-z`, `0-9` and `-` (24 at most), the roles `sam`, `nick`, `morgan`, and only `paths`, `hint`, `persona`. |
+| `answers: lane <lane>, role <role>: "<field>" is given twice` | Set the field on the bare `lane` key or on the `lane:role` key, not both. |
+| `answers: lane file refused: <path>: <rule> at line N` | Fix the value the rule names (see the assembler refusals below). |
+| `answers: the root "<path>" is not a directory` | Pass the repository folder to `--root`. |
+| `--full needs --answers` | Give the answers file. |
+| a file listed under `kept` (not a refusal) | The file is present, or is reached through a link: add the content by hand. |
 
 ## Assembler refusals
 
@@ -160,7 +222,7 @@ The assembler prints these on stderr as `agent-context: warning: <path>: <rule>.
 | `frozen-list-unpublished` | the plan-approval publication of `workflows/deliver-pipeline.js` (op `frozen-list` of `scripts/runtime/pr-write.sh`) | The run ends `plan-died` before Nick starts: the version of the acceptance list could not be published and read back, after two attempts. The reason names the cause of the last one: `digest-mismatch` (the list rendered from `.pipeline/plans/issue-<N>-items.json` and the plan artifact is not the one the engine holds), `readback-mismatch` (the published comment differs from the rendered list), `render-failed` (a file Sam writes is missing or unreadable, or the published list below could not be read), `read-failed`, `write-failed`, `redraft-failed` (the pull request of the branch could not be put back in draft, so the list was not posted), `pii-refused:<name>`, or a probe failure (`command-not-run`, `cmd-mismatch`, `agent-death`, `no-attestation`) | Fix the cause named (the `gh` login or rate limit, the `.pii-patterns` match, a `pluginRoot` of the current plugin), then start a fresh plan, never a resume (no `resumeFromRunId`: it replays the recorded answers). Never write the list comment by hand; after a `readback-mismatch`, delete the differing comment of that version first. |
 | `frozen-list-absent` | the read of the published acceptance list in `workflows/deliver-pipeline.js`, at an `entryStage` `dev` or `review` launch | The launch throws before Nick or Morgan: the issue has no published list and the expected branch is `<branchPrefix>issue-<N>`, which links the pull request to the issue, so `scripts/lead-merge.sh` would refuse it (`list absent`). A closed issue or a merged pull request still answers `already-done`. A `branchOverride` of another shape is not refused here | Start a fresh run with `entryStage:"plan"` and `proceedThrough:"plan"`, never a resume: the approved plan publishes the list. Then relaunch at `dev`, or at `review` with `prNumber`. |
 | `frozen-list-unread` | the read of the published acceptance list in `workflows/deliver-pipeline.js`, at a new plan and at a resume without the plan stage | Nothing ran after the read: the published list of the issue could not be read after two attempts (a failed `gh` read, or list lines that hold no valid list). A new plan ends `plan-died` before Sam; a resume at `entryStage` `dev` or `review` throws the same reason. Limit: this read still returns the list through the probe agent, so a very large list may keep failing (follow-up #804) | Fix the cause (the `gh` login or rate limit; a list comment with no valid fenced `json` block), then start a fresh plan, never a resume. |
-| `replay-sandbox-red` | `readyReplayVerdict` of `workflows/deliver-pipeline.js` | The run escalates after the LGTM, with no fix round: the ready replay was red inside a sandbox, or a step did not finish within a slice, which says nothing certain about the code. `refusal` names what the script refused | From the run's worktree, run `lgtmgate-ready-replay <pr>` outside the sandbox and without `--slice`, with the usual permission. Green: the pull request is ready. Red: fix it, then relaunch the review. To avoid it on later runs, add the sandbox exception of Prerequisites (`lgtmgate-ready-replay`). |
+| `replay-sandbox-red` | `readyReplayVerdict` of `workflows/deliver-pipeline.js` | The run escalates after the LGTM, with no fix round: the ready replay was red inside a sandbox, or a step did not finish within a slice, which says nothing certain about the code. `refusal` names what the script refused; with `refusal: replay-network` no proof ran | From the run's worktree, run `lgtmgate-ready-replay <pr>` outside the sandbox and without `--slice`, with the usual permission. Green: the pull request is ready. Red: fix it, then relaunch the review. To avoid it on later runs, add the sandbox exception of Prerequisites (`lgtmgate-ready-replay`). |
 | `replay-precheck` | `readyReplayVerdict` of `workflows/deliver-pipeline.js` | The run escalates after the LGTM: a pre-check of the ready replay refused without a replay refusal name (review freshness, verdict, open box, exception line and the like) | Run `lgtmgate-ready-replay <pr>` from the run's worktree to read the refusal line, fix it, then relaunch with `entryStage:"review"`, not `resumeFromRunId`, which replays the cached answer. |
 | `replay-not-run` | `readyReplayVerdict` of `workflows/deliver-pipeline.js` | The run escalates instead of `ready` or `ready-pending-human`: no result line of this call was read, so the command did not run (permission refused, plugin installed without `bin/`) or was killed before it wrote; or the call had no token, the read of the merge state and then the read of the clock having both failed | Allow the command (Prerequisites, `lgtmgate-ready-replay`), then relaunch with `entryStage:"review"`, not `resumeFromRunId`, which replays the cached answer. |
 | `redraft-failed` | `redraftBeforeNick` of `workflows/deliver-pipeline.js` (op `redraft` of `scripts/runtime/pr-write.sh`) | The run escalates before Nick is called: the open pull request of the branch could not be put back in draft or have its command boxes unticked, after two attempts. Where GitHub does not offer draft pull requests (some plans, private repository) the redraft cannot succeed and the dev phase fails too: drafts are required (public repository or a plan that has them) | Put the pull request in draft by hand or fix the `gh` login, then relaunch, not with `resumeFromRunId`. Without draft pull requests no relaunch can pass: drafts are a prerequisite, so move to a repository or plan that has them, or finish this pull request by hand. |
@@ -228,7 +290,7 @@ Reasons the pattern does not reach. Probe failures reach the result as `probeRea
 
 | `pii-guard.sh: BLOCKED by pii-guard gate` | `hooks/pii-guard.sh` | A `gh pr|issue` write, a `gh api` write or a `git commit` is refused: its text (the command plus the files it names) matches a pattern of the repository's `.pii-patterns`; the message names the pattern, never the matched text | Rewrite the text without the data; if the pattern is `line-N-invalid-pattern`, fix that line of `.pii-patterns`. Limits: the hook sees the command text and the files it names, not a message built inside another script; a pattern matches one line at a time; pushed files and diffs are out of scope. |
 | `worktree-create.sh: BLOCKED by worktree gate` | `hooks/worktree-create.sh` (WorktreeCreate event, `claude -w` and subagent isolation) | The creation of a worktree is refused with one line naming the cause: in a repository with a lgtmgate config, a name that is neither `issue-<N>` nor `agent-<id>`; in one without, a name that is not a plain name (letters, digits, `.`, `_`, `-`, no `..`); `jq` missing, an event with no name or cwd, a cwd outside a git repository, `baseBranch` unset, a worktree root that cannot be resolved (for `issue-<N>`), or a `git worktree add` failure | Outside a pipeline repository (no `.claude/pipeline.config.json` or `.local.json`) the hook creates the `default layout` instead of refusing: `.claude/worktrees/<name>` in the main tree, branch `worktree-<name>`, from `origin/HEAD` (else `HEAD`), no fetch; `baseBranch` is required only when a config exists. In a pipeline repository use `claude -w issue-<N>`; set `baseBranch` (read from `.claude/pipeline.config.json`), `worktreeRoot` (absolute, or `LGTMGATE_WORKTREE_ROOT`) and optionally `branchPrefix` (unset: `features/`) in the config; for a `git worktree add` failure, fetch the base branch (`git fetch origin <baseBranch>`) and read the git error printed above the line. A fetch failure alone never refuses. |
-| `worktree-remove.sh: BLOCKED by worktree gate` | `hooks/worktree-remove.sh` (WorktreeRemove event) | The removal is refused with one line: `jq` missing, an event with no `worktree_path`, or the main tree of the path cannot be found. Sub-agent worktrees `agent-<id>` under `.claude/worktrees/` of the main tree are removed by cleanup like `issue-<N>` ones (the class guards still apply). Subagent worktree isolation never fires the WorktreeRemove hook (observed twice: the worktree of a subagent that ends with no change stays on disk), so no hook removes those worktrees: the user removes them, on their own order, with the cleanup command of this row. A refusal of `scripts/cleanup-worktree.sh` itself (dirty, ahead, open PR, in flight, outside the worktree root) prints its own `cleanup-worktree: REFUSED` line and leaves the worktree on disk | Fix the cause named; for a cleanup refusal, see the classes in `scripts/cleanup-worktree.sh` (commit or discard the changes, wait for the PR, or remove the worktree by hand through `bash <plugin>/scripts/cleanup-worktree.sh <path>` once it is clean). |
+| `worktree-remove.sh: BLOCKED by worktree gate` | `hooks/worktree-remove.sh` (WorktreeRemove event) | The removal is refused with one line: `jq` missing, an event with no `worktree_path`, or the main tree of the path cannot be found. Sub-agent worktrees `agent-<id>` under `.claude/worktrees/` of the main tree are removed by cleanup like `issue-<N>` ones (the class guards still apply). Subagent worktree isolation never fires the WorktreeRemove hook (observed twice: the worktree of a subagent that ends with no change stays on disk), so no hook removes those worktrees: the user removes them, on their own order, with the cleanup command of this row. `claude rm` does not fire the WorktreeRemove hook either (observed on Claude Code 2.1.345): while the directory of a hook-created worktree exists, it keeps the session and the directory and exits 1 (`The worktree has files that weren't checked against a repository`), so the user removes it: delete the session from `claude agents` (Ctrl+X twice), which does fire the hook, or run the cleanup command of this row, then `claude rm` again. A refusal of `scripts/cleanup-worktree.sh` itself (dirty, ahead, open PR, in flight, outside the worktree root) prints its own `cleanup-worktree: REFUSED` line and leaves the worktree on disk | Fix the cause named; for a cleanup refusal, see the classes in `scripts/cleanup-worktree.sh` (commit or discard the changes, wait for the PR, or remove the worktree by hand through `bash <plugin>/scripts/cleanup-worktree.sh <path>` once it is clean). |
 | `Stop-supervise-runs.sh: Pipeline run(s) in flight with no activity` | `hooks/Stop-supervise-runs.sh` | The stop is blocked and the report lists run state files idle past the threshold | Resume, block or escalate the run. For an idle run left on purpose, including one inherited from an earlier session, any session of this repository may run the `bash <plugin>/scripts/abandon-run.sh <state-file>` command printed in the message: it writes `<state-file>.abandoned`, never deletes or moves the record; `rm` that sidecar to report the run again. |
 
 `hooks/deny-destructive-git.sh` (PreToolUse Bash) refuses destructive git commands and bare recursive `rm` of a worktree, with its own deny reason (not a `BLOCKED` line, so no row above). It applies only in a pipeline session = a tree whose `.claude/pipeline.config.json` or `.claude/pipeline.config.local.json` exists (the current tree or the main tree of its worktree list); it is a no-op elsewhere. Limit: repo-scoped, not agent-scoped, so the Lead session inside a configured repo is guarded too.
@@ -276,10 +338,10 @@ Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <rem
 | `replay-sandbox` | `lm_replay_preflight` of `scripts/lib/proof-replay.sh` | Exit 3, `scripts/lead-merge.sh` only (the ready replay runs inside a sandbox): `SANDBOX_RUNTIME` is set, the run is inside the harness sandbox; nothing is pushed | Run `scripts/lead-merge.sh <N>` from a terminal, or from a Bash call the maintainer lets run outside the sandbox. |
 | `replay-config` | `lm_replay_preflight` of `scripts/lib/proof-replay.sh` | Exit 3: a replay key of the default branch has a wrong type, or `r2Scope` is invalid | Fix the key in `.claude/pipeline.config.json` on the default branch, then run `scripts/lead-merge.sh <N>` again. |
 | `replay-disk` | `checkDisk` of `scripts/lib/proof-replay.cjs` | Exit 3: less than 2 GiB free where `TMPDIR` points, or `df` cannot be read | Free the space, then run `scripts/lead-merge.sh <N>` again. |
-| `replay-network` | `makeClone` of `scripts/lib/proof-replay.cjs` and `lm_replay_base_moved` | Exit 3: `origin` cannot be reached | Check the network and the git credentials, then run `scripts/lead-merge.sh <N>` again. |
+| `replay-network` | `rr_clone` of `scripts/ready-replay.sh`, `makeClone` of `scripts/lib/proof-replay.cjs` and `lm_replay_base_moved` | Exit 3: `origin` cannot be reached. In a sandbox, which hides the SSH keys, the ready replay retries an SSH `origin` over HTTPS with the GitHub CLI, so there the refusal means both failed | Check `gh auth status`, the network and the git credentials, then run `lgtmgate-ready-replay <N>` again (ready replay) or `scripts/lead-merge.sh <N>` (merge). |
 | `replay-clone` | `makeClone` of `scripts/lib/proof-replay.cjs` | Exit 3: `origin` cannot be cloned, the base cannot be fetched or the pushed SHA cannot be checked out | Check that `origin` can be cloned and holds the pushed SHA, then run `scripts/lead-merge.sh <N>` again. |
-| `replay-prepare` | `prepare` of `scripts/lib/proof-replay.cjs` | Exit 3: `replayPrepare` failed or ran over the timeout in the fresh clone (it runs again after a cut step of a sliced replay), or, in the ready replay only, it is empty and every command box is red | Set it, or make it succeed in a fresh clone (twice in a row for a sliced replay), then run `scripts/lead-merge.sh <N>` again; for a refusal of the ready replay (the empty cause is one), run `scripts/ready-replay.sh <N>` instead. |
-| `replay-write` | `lm_replay_body` and `lm_replay_post` of `scripts/lib/proof-replay.sh` | Exit 3: the PR body or the replay comment cannot be read or written (token permissions, `.pii-patterns`, missing markers). For `scripts/ready-replay.sh` also: the commit status cannot be set, or the pull request cannot be taken out of draft or still reads as draft | Fix the permission, the markers or the text, then run `scripts/lead-merge.sh <N>` (or `scripts/ready-replay.sh <N>`) again. |
+| `replay-prepare` | `prepare` of `scripts/lib/proof-replay.cjs` | Exit 3: `replayPrepare` failed or ran over the timeout in the fresh clone (it runs again after a cut step of a sliced replay), or, in the ready replay only, it is empty and every command box is red | Set it, or make it succeed in a fresh clone (twice in a row for a sliced replay), then run `scripts/lead-merge.sh <N>` again; for a refusal of the ready replay (the empty cause is one), run `lgtmgate-ready-replay <N>` instead. |
+| `replay-write` | `lm_replay_body` and `lm_replay_post` of `scripts/lib/proof-replay.sh` | Exit 3: the PR body or the replay comment cannot be read or written (token permissions, `.pii-patterns`, missing markers). For the ready replay also: the commit status cannot be set, or the pull request cannot be taken out of draft or still reads as draft | Fix the permission, the markers or the text, then run `scripts/lead-merge.sh <N>` (or `lgtmgate-ready-replay <N>`) again. |
 | `replay-red` | `proveFinal` of `scripts/lib/proof-replay.cjs` | Exit 1: a box does not give its expected exit code twice on the final tree; both codes are shown | Fix the code, or the command through a new plan, then run `scripts/lead-merge.sh <N>` again. |
 | `replay-hollow` | `proveNotHollow` of `scripts/lib/proof-replay.cjs` | Exit 1: a `change` box already gives its expected code on the old version, so it proves nothing | Give the box a command that fails without the change, through a new plan, then run `scripts/lead-merge.sh <N>` again. |
 | `replay-timeout` | `runBox` of `scripts/lib/proof-replay.cjs` | Exit 1: a command ran over `replayTimeout`; its process group is killed, no retry | Make it faster, or raise `replayTimeout` on the default branch, then run `scripts/lead-merge.sh <N>` again. |
@@ -291,20 +353,20 @@ Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <rem
 
 ## Ready replay
 
-Printed by `scripts/ready-replay.sh <N>` as `ready-replay: REFUSED <name>: <cause>; <remedy>` (`docs/proof-replay.md`, Ready replay). It also prints the refusals of the proof replay above and of the merge list (`ready-replay: FAIL: list-check:`). Exit 1 is a refusal, exit 3 the environment or a failed write, exit 4 a pause of a sliced run (`ready-replay: PAUSED`); in all three the pull request is not taken out of draft.
+Printed by `lgtmgate-ready-replay <N>` as `ready-replay: REFUSED <name>: <cause>; <remedy>` (`docs/proof-replay.md`, Ready replay). It also prints the refusals of the proof replay above and of the merge list (`ready-replay: FAIL: list-check:`). Exit 1 is a refusal, exit 3 the environment or a failed write, exit 4 a pause of a sliced run (`ready-replay: PAUSED`); in all three the pull request is not taken out of draft.
 
 | name | raised at | what the user sees | remedy |
 |---|---|---|---|
-| `mergeable-conflicting` | `rr_merge_and_fixture` of `scripts/ready-replay.sh` | Exit 1: the base cannot be merged into the PR head (a conflict outside the version files); nothing is written | Merge the base into the branch, resolve, push, get the new head reviewed, then run `scripts/ready-replay.sh <N>` again. |
-| `ready-closed` | `rr_read_pull_request` of `scripts/ready-replay.sh` | Exit 1: the pull request is not open | Reopen it, then run `scripts/ready-replay.sh <N>` again. |
+| `mergeable-conflicting` | `rr_merge_and_fixture` of `scripts/ready-replay.sh` | Exit 1: the base cannot be merged into the PR head (a conflict outside the version files); nothing is written | Merge the base into the branch, resolve, push, get the new head reviewed, then run `lgtmgate-ready-replay <N>` again. |
+| `ready-closed` | `rr_read_pull_request` of `scripts/ready-replay.sh` | Exit 1: the pull request is not open | Reopen it, then run `lgtmgate-ready-replay <N>` again. |
 | `ready-unlinked` | `rr_review_and_list` of `scripts/ready-replay.sh` | Exit 1: the pull request is not linked to an issue, so there is no frozen list to replay | Name the branch `<branchPrefix>issue-<N>` or publish the list of its issue; an unlinked pull request is taken out of draft by hand. A workflow run that gets it ends `ready` with `replay: none`. |
-| `ready-audit` | `runBefore` of `scripts/lib/proof-replay.cjs` | Exit 1: the audit (`GUARDS_ONLY=audit node scripts/guards.cjs`, in a repository that holds it) fails on the merged tree, before the first box; the command boxes stay unticked and no record is posted | Fix the findings in the branch, never raise the baseline, then run `scripts/ready-replay.sh <N>` again. |
-| `ready-head-moved` | `rr_head_unmoved` of `scripts/ready-replay.sh` | Exit 1: the PR head moved while the boxes ran; no record, tick or status is written | Get the new head reviewed, then run `scripts/ready-replay.sh <N>` again. |
+| `ready-audit` | `runBefore` of `scripts/lib/proof-replay.cjs` | Exit 1: the audit (`GUARDS_ONLY=audit node scripts/guards.cjs`, in a repository that holds it) fails on the merged tree, before the first box; the command boxes stay unticked and no record is posted | Fix the findings in the branch, never raise the baseline, then run `lgtmgate-ready-replay <N>` again. |
+| `ready-head-moved` | `rr_head_unmoved` of `scripts/ready-replay.sh` | Exit 1: the PR head moved while the boxes ran; no record, tick or status is written | Get the new head reviewed, then run `lgtmgate-ready-replay <N>` again. |
 | `replay-proof-wrong` | `rr_red` of `scripts/ready-replay.sh` | Exit 1: a red outside a sandbox that is the proof's fault: a `change` box already passes on the old version, a box is red on two heads of one list version, or (`--after-no-change`) it is still red on the same head. One record with `verdict=proof-wrong` is posted | Publish a new list through a new plan. |
 | `replay-proof-wrong-twice` | `rr_judge` of `scripts/ready-replay.sh` | Exit 1: a wrong proof on a pull request that already has a `proof-wrong` record | A person decides: fix the branch and relaunch the review, or close the pull request and plan again. |
-| `replay-slice` | `endSlice` of `scripts/lib/proof-replay.cjs` | Exit 3, `--slice` only: a step started at the beginning of a slice and did not finish before its end | Make the step shorter than the slice, or run `scripts/ready-replay.sh <N>` without `--slice` from a call with no 10 minute cap. |
+| `replay-slice` | `endSlice` of `scripts/lib/proof-replay.cjs` | Exit 3, `--slice` only: a step started at the beginning of a slice and did not finish before its end | Make the step shorter than the slice, or run `lgtmgate-ready-replay <N>` without `--slice` from a call with no 10 minute cap. |
 | `replay-resume` | `rr_run` of `scripts/ready-replay.sh` | Exit 4, `--slice` only: `PAUSED replay-resume: <n> steps done`; not a refusal, nothing is posted, ticked or set | Run the command the line names again. |
-| `replay-lock` | `resumeClone` of `scripts/lib/proof-replay.cjs` | Exit 3, `--slice` only: another process is replaying in the folder of this pull request | Wait for it to end, or remove the folder the line names when no replay runs, then run `scripts/ready-replay.sh <N>` again. |
+| `replay-lock` | `resumeClone` of `scripts/lib/proof-replay.cjs` | Exit 3, `--slice` only: another process is replaying in the folder of this pull request | Wait for it to end, or remove the folder the line names when no replay runs, then run `lgtmgate-ready-replay <N>` again. |
 
 ## Replay record
 

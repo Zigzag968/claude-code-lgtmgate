@@ -60,7 +60,7 @@ const LINKS = {
   4: ['sam', 'nick', 'advance', [[gx(1) + R, CY], [ax(2), CY]], ['plan', 'conforms'], { by: [gx(1) + 43, CY + 24, 'middle'] }, [gx(1) + 31, CY]],
   5: ['nick', 'morgan', 'advance', [[gx(2) + R, CY], [ax(3), CY]], ['PR open', 'checks', 'green'], { by: [gx(2) + 43, CY + 24, 'middle'] }, [gx(2) + 31, CY]],
   6: ['morgan', 'replay', 'advance', [[gx(3) + R, CY], [676, CY], [676, RY]], ['LGTM'], { on: [676, 552] }, [676, 522]],
-  7: ['replay', 'lead', 'advance', [[710, RY], [710, top(0)]], ['green:', 'boxes ticked', 'PR ready'], { on: [710, A] }, [710, A - 22]],
+  7: ['replay', 'lead', 'advance', [[710, RY], [710, top(0)]], ['green: ticked,', 'status set,', 'out of draft'], { on: [710, A] }, [710, A - 22]],
   8: ['lead', 'you', 'advance', [[560, LEAD_Y], [560, YOU_Y + YOU_H]], ['PR ready', 'to merge'], { on: [560, 164] }, [560, 141]],
   9: ['lead', 'script', 'advance', [[756, top(0)], [756, ROW]], ['merge on', 'your order'], { on: [756, B] }, [756, B - 22]],
   10: ['script', 'script', 'advance', [[836, BOT], [836, BOT + 16], [772, BOT + 16], [772, BOT]], ['nothing changed: reuse', 'else replay', 'CI green · tick · merge'], { by: [804, BOT + 36, 'middle'] }, [804, BOT + 16]],
@@ -344,7 +344,7 @@ function tokens() {
 // ------------------------------------------------------------------------------------------------------------------ text
 const SPOKEN = [
   'issue to deliver, human gates, merge order', 'run launched', 'issue confirmed', 'plan conforms', 'PR open, checks green',
-  'LGTM', 'green: boxes ticked, PR ready', 'PR ready to merge', 'merge on your order',
+  'LGTM', 'green: ticked, status set, out of draft', 'PR ready to merge', 'merge on your order',
   'nothing changed: reuse the green replay, else replay; CI green, tick, merge',
   'plan to redo (once, then not conforming escalates)', 'mechanical check failed (once, then preflight stuck escalates)',
   'changes requested (up to three rounds, then review unresolved escalates)',

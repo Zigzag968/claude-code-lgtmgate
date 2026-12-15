@@ -25,7 +25,7 @@ pw_hollow() {
   qsetup pw-hollow 'change|0|true'; mkdir -p "$D/work/.pipeline"
   RUN_FLAGS="--dir $D/work --token t.1" qrun
   expect_ready_refusal "proof-wrong: a hollow box" \
-    'ready-replay: REFUSED replay-proof-wrong: change box ac:2 already passes on the old version; publish a new list through a new plan, then run scripts/ready-replay.sh 7 again' 1
+    'ready-replay: REFUSED replay-proof-wrong: change box ac:2 already passes on the old version; publish a new list through a new plan, then run lgtmgate-ready-replay 7 again' 1
   check_that "proof-wrong: hollow: the record verdict" field_is "$D/log.comment" verdict=proof-wrong
   check_that "proof-wrong: hollow: the record holds the codes" field_is "$D/log.comment" codes=2:0:0:0:0
   check_that "proof-wrong: hollow: the result line" test "$(cat "$D/work/.pipeline/ready-replay-7")" = 'REPLAY t.1 1 no 0 replay-hollow,replay-proof-wrong 2:0:0:0:0'
