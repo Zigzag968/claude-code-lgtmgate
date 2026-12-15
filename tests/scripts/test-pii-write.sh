@@ -74,7 +74,7 @@ reset_state
 out="$(bash "$PW" issue-comment --number 4 --marker "<!-- m -->" --body "$LEAK" --worktree "$WT")"
 [ "$(printf '%s' "$out" | res)" = "failed/pii-refused:ssn" ] && ok=1 || ok=0; check "worktree resolves .pii-patterns through the main checkout ($out)" "$ok"
 
-# body-splice: decision-log, acceptance, tick
+# body-splice: decision-log, acceptance
 reset_state; before="$(cat "$GHSTATE/body.md")"
 out="$(bash "$PW" body-splice --pr 3 --mode decision-log --text "$LEAK" --worktree "$WITH")"
 [ "$(printf '%s' "$out" | res)" = "failed/pii-refused:ssn" ] && ok=1 || ok=0; check "body-splice decision-log match refused ($out)" "$ok"
@@ -90,8 +90,6 @@ reset_state
 out="$(bash "$PW" body-splice --pr 3 --mode decision-log --text "$LEAK" --worktree "$NONE")"
 [ "$(printf '%s' "$out" | res)" = "written/" ] && ok=1 || ok=0; check "body-splice without .pii-patterns: matching text written as before ($out)" "$ok"
 reset_state
-out="$(bash "$PW" body-splice --pr 3 --mode tick-ids --ids 1 --worktree "$WITH")"
-[ "$(printf '%s' "$out" | res)" = "written/" ] && ok=1 || ok=0; check "body-splice tick-ids carries no text: not checked ($out)" "$ok"
 
 # the lib: labels, invalid regex, absent file
 out="$(printf '%s\n' "$LEAK" | bash "$GUARD" check --dir "$WITH")"; rc=$?

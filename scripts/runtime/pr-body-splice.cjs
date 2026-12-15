@@ -15,11 +15,6 @@
 //       the acceptance block of preFile replaced by the rendered checklist in textFile with each box set by its
 //       `<!-- ac:N -->` id (#183): ids of tickCsv `[x]`, ids of keepCsv keep the state preFile has, the others open.
 //       Same exits as `splice acceptance` (3 = markers absent / empty checklist).
-//   node pr-body-splice.cjs tick-ids <preFile> <outFile> <idsCsv>
-//       (#257) only the boxes of idsCsv set `[x]` in the acceptance block of preFile, every other byte kept (no rendered text
-//       needed). Exits: 3 = markers absent, 5 = an id has no box, 6 = an id is a `[human-gate]` box, 2 = bad ids.
-//       Optional fifth argument (#631): a sha256 hex of idBoxLines(preFile) (the id box lines as `- [ ] <!-- ac:N --> text`, ticks and
-//       the visible `**ac:N**` token dropped); unequal = exit 7, nothing written.
 //   node pr-body-splice.cjs untick <preFile> <outFile>
 //       (#831) every id box of the acceptance block that is not a `[human-gate]` set `[ ]`, every other byte kept. Exit 3 =
 //       markers absent.
@@ -36,7 +31,6 @@
 // No network, no regex outside the block.
 
 const fs = require('fs')
-const crypto = require('crypto')
 
 // --- prBodySplice:start --- (pure & self-contained: scripts/runtime/pr-body-splice.cjs carries a byte-identical copy, parity-tested)
 const DECISION_LOG_START = '<!-- decision-log:start -->'
@@ -405,24 +399,6 @@ function idBoxPositions(source, span) {
   return boxes
 }
 
-// Ticks the boxes of `ids` in the acceptance block of `body` and nothing else (#257). Pure, outside the parity block. The
-// block is the one of the LAST unfenced marker pair. Returns { out } with only the character inside the brackets changed
-// (indentation, the "\r" of a CRLF body and every other byte kept; an already ticked box stays), or { code }: 3 = markers
-// absent, 5 = an id has no box in the block, 6 = an id is a `[human-gate]` box. Every id is validated before anything
-// is changed. String operations only.
-function tickIdsInBody(body, ids) {
-  const source = String(body ?? '')
-  const span = acceptanceSpan(source)
-  if (span === null) return { code: 3 }
-  const want = Array.isArray(ids) ? ids : []
-  const boxes = idBoxPositions(source, span)
-  for (const id of want) if (!boxes.has(id)) return { code: 5 }
-  for (const id of want) if (boxes.get(id).some((b) => b.gate)) return { code: 6 }
-  const chars = source.split('')
-  for (const id of want) for (const b of boxes.get(id)) chars[b.at] = 'x'
-  return { out: chars.join('') }
-}
-
 // Opens every id box of the acceptance block of `body` that is not a `[human-gate]` (#831: earlier proofs do not stand for a
 // pull request about to change); a gate keeps what a person wrote, every other byte is kept. { out }, or { code: 3 } when the
 // markers are absent. String operations only.
@@ -468,16 +444,6 @@ function idBoxLines(body) {
 
 function cli(argv) {
   const mode = argv[0]
-  if (mode === 'tick-ids') {
-    const pre = fs.readFileSync(argv[1], 'utf8')
-    const parts = String(argv[3] ?? '').split(',')
-    if (parts.length === 0 || parts.some((p) => p === '' || ![...p].every((d) => d >= '0' && d <= '9'))) return 2
-    if (argv[4] !== undefined && crypto.createHash('sha256').update(idBoxLines(pre) ?? '').digest('hex') !== argv[4]) return 7
-    const result = tickIdsInBody(pre, parts.map(Number))
-    if (result.code !== undefined) return result.code
-    fs.writeFileSync(argv[2], result.out)
-    return 0
-  }
   if (mode === 'untick') {
     const result = untickBody(fs.readFileSync(argv[1], 'utf8'))
     if (result.code !== undefined) return result.code
@@ -547,4 +513,4 @@ if (require.main === module) {
   process.exit(rc)
 }
 
-module.exports = { spliceIssueBlock, tickIdsInBody,untickBody,idBoxLines, decisionLogEntries, spliceDecisionLogBlock, spliceAcceptanceBlock, tickAcceptanceBlock, checkedAcceptanceIds, openAcceptanceBoxCount, bodyWriteGuardOk, composeDecisionLogBlock, upsertDecisionLog }
+module.exports = { spliceIssueBlock, untickBody,idBoxLines, decisionLogEntries, spliceDecisionLogBlock, spliceAcceptanceBlock, tickAcceptanceBlock, checkedAcceptanceIds, openAcceptanceBoxCount, bodyWriteGuardOk, composeDecisionLogBlock, upsertDecisionLog }
