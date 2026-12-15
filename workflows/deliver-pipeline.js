@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.8', cutFrom: '9257204' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.9', cutFrom: '8bc4316' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3322,10 +3322,12 @@ function gitDirectoryNotWritableDetail({ gitDir: gitDirectory, sessionRoot: star
 // #823: the proofs of the frozen list are replayed after the LGTM, by ONE bare plugin command (bin/lgtmgate-ready-replay):
 // a permission rule and the sandbox exception match the text of a Bash call, so it takes no `cd`, no `&&`, no redirect and is
 // not run through probe-run.cjs. The script leaves one result line in the worktree; an attested probe reads it back.
-function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false }) {
+function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false, engineVersion = '' }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const repositoryFlag = repositoryName ? ` -R ${q(repositoryName)}` : ''
-  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
+  // #889: the script refuses a plugin version other than the engine's (a stale bin/ earlier on the PATH)
+  const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
 }
 // `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or -> [<box codes>]` -> null for anything else, another call's token
 // included.
@@ -5724,7 +5726,7 @@ if (after('review', entryStage)) {
     return replayClock
   }
   const replayCall = async ({ token, readName, call, recordOnly = false }) => {
-    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly })
+    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly, engineVersion: BUILD.version })
     const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label: readName, round: call, noReuse: true, b64: true, lead, onFail: () => null })
     return readyReplayResult(read?.json?.lines, token)
   }

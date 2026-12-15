@@ -43,6 +43,7 @@ lm_replay_remedy() {
       else
         echo "check the network and the git credentials for origin"
       fi ;;
+    replay-version-mismatch) echo "put the bin/ of the engine's plugin version first on the PATH, or call that version's scripts/ready-replay.sh by its absolute path, or restart the session that holds the old PATH" ;;
     replay-clone) echo "check that origin can be cloned and holds the pushed SHA" ;;
     replay-prepare) echo "make replayPrepare succeed in a fresh clone" ;;
     replay-write) echo "check the gh token permissions and .pii-patterns" ;;
