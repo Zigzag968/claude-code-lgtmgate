@@ -41,21 +41,11 @@
 #       read the issue's project item and its current single-select option; not on the project ->
 #       skipped/not-on-project (never an edit with an empty id); option already set -> skipped/already-set;
 #       else gh project item-edit.
-#   body-splice --pr N --mode decision-log|acceptance|tick --text T|--text-b64 B [--ids CSV --keep CSV] [--expect-digest D]
-#   body-splice --pr N --mode tick-ids --ids CSV [--expect-digest D] [--expect-block B]
-#       (#257) the short tick: no text. The script reads the body itself and sets `[x]` on the boxes of --ids (a
-#       non-empty digits/commas list), every other byte kept; an id with no box -> failed/unknown-id, a `[human-gate]`
-#       box -> failed/human-gate-id (nothing written). Same read, recheck, guard and result line as the other modes.
-#       --expect-block B (#631, 64 lowercase hex, else failed/bad-args): the sha256 of the id box lines the engine rendered from its items
-#       (`- [ ] <!-- ac:N --> text`, joined by newlines); the body's id box lines (scripts/runtime/pr-body-splice.cjs idBoxLines) that
-#       hash differently -> failed/block-mismatch, nothing written.
+#   body-splice --pr N --mode decision-log|acceptance --text T|--text-b64 B [--expect-digest D]
 #       read the body, splice (scripts/runtime/pr-body-splice.cjs), unchanged -> skipped/unchanged; acceptance
 #       markers absent -> failed/no-markers (never appends); write; re-read; guard (>= 90 % of the pre
 #       length, or of the spliced length in acceptance mode where a new list may be shorter (#808), and both
 #       acceptance markers) else restore the pre body -> failed/guard-failed-restored.
-#       --mode tick (#183): --text is the rendered checklist (every box open, `<!-- ac:N -->` ids); the acceptance
-#       block is re-spliced from it with the ids of --ids ticked `[x]`, the ids of --keep (human gates) keeping the
-#       state the body has and every other id open. --ids/--keep are comma-separated digits (may be empty).
 #       --text-b64 B (#212): the same text as ONE base64 token (UTF-8 bytes, decoded with node), so a long multi-line
 #       block travels on a command line without a newline, quote or backtick for a copier to reflow. Wins over --text.
 #       --expect-digest D (optional): the body digest (12 hex, as pr-state.sh) the caller last saw; a different
@@ -76,15 +66,15 @@
 #       A closed issue -> skipped/issue-closed; same body -> skipped/unchanged; unbalanced markers -> failed/no-markers; same
 #       stale-read recheck and read-back (restore) as body-splice. It sets no label and no status.
 #   comment ops: on a thread of >= 100 comments the marker lookup re-reads ALL comments through REST.
-# pii-guard (#167): issue-comment, frozen-list, pr-comment and body-splice (decision-log|acceptance|tick) pipe their text to pii-guard.sh; a match of a
+# pii-guard (#167): issue-comment, frozen-list, pr-comment and body-splice (decision-log|acceptance) pipe their text to pii-guard.sh; a match of a
 #   pattern of the repository's .pii-patterns file -> failed/pii-refused:<name>, nothing read from or written to GitHub. No file = no effect.
-# reasons on failed: redraft-failed, bad-args,read-failed, write-failed, splice-failed, no-markers, unknown-id, human-gate-id, block-mismatch, stale-read, guard-failed-restored, render-failed, digest-mismatch, readback-mismatch, pii-refused:<name>.
+# reasons on failed: redraft-failed, bad-args,read-failed, write-failed, splice-failed, no-markers, stale-read, guard-failed-restored, render-failed, digest-mismatch, readback-mismatch, pii-refused:<name>.
 # Requires jq, gh and node (body-splice). bash 3.2 compatible. Never uses rm (the stderr file is overwritten each call).
 
 OP="${1:-}"
 [ $# -ge 1 ] && shift
 
-WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; VERSION=""; DIGEST=""; BRANCH=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; EXPECT_BLOCK=""; IDS=""; KEEP=""; RSTATUS=""; FIXTURE_DIR=""
+WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; VERSION=""; DIGEST=""; BRANCH=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; RSTATUS=""; FIXTURE_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) WORKTREE="${2:-}" ;;
@@ -107,10 +97,7 @@ while [ $# -gt 0 ]; do
     --text) TEXT="${2:-}" ;;
     --text-b64) TEXT_B64="${2:-}" ;;
     --status) RSTATUS="${2:-}" ;;
-    --ids) IDS="${2:-}" ;;
-    --keep) KEEP="${2:-}" ;;
     --expect-digest) EXPECT="${2:-}" ;;
-    --expect-block) EXPECT_BLOCK="${2:-}" ;;
     *) ;;
   esac
   [ $# -ge 2 ] && shift 2 || shift
@@ -303,36 +290,26 @@ body_splice_op() {
   local pre_len post_len rc
   if ! is_num "$PR"; then emit failed bad-args; return; fi
   case "$MODE" in
-    tick-ids) if [ -z "$IDS" ]; then emit failed bad-args; return; fi ;;
     untick) ;; # no text: the new body is checked below
-    decision-log|acceptance|tick)
+    decision-log|acceptance)
       if [ -z "$TEXT" ]; then emit failed bad-args; return; fi
       pii_check "$TEXT" || return ;;
     *) emit failed bad-args; return ;;
   esac
-  case "$IDS$KEEP" in *[!0-9,]*) emit failed bad-args; return ;; esac
-  if [ -n "$EXPECT_BLOCK" ] && ! { [ "$MODE" = "tick-ids" ] && is_hex64 "$EXPECT_BLOCK"; }; then emit failed bad-args; return; fi
   mkdir -p .pipeline
   gh pr view "$PR" ${REPO:+-R "$REPO"} --json body -q .body > ".pipeline/pr-body-$PR.pre.md" 2>"$ERRF" || { read_failed; return; }
   if [ -n "$EXPECT" ] && [ "$(body_digest ".pipeline/pr-body-$PR.pre.md")" != "$EXPECT" ]; then emit failed stale-read; return; fi
   pre_len="$(wc -c < ".pipeline/pr-body-$PR.pre.md" | tr -d ' ')"
-  if [ "$MODE" != "tick-ids" ] && [ "$MODE" != "untick" ]; then
+  if [ "$MODE" != "untick" ]; then
     printf '%s\n' "$TEXT" > ".pipeline/pr-body-$PR.text.md" || { emit failed splice-failed; return; }
   fi
   if [ "$MODE" = "untick" ]; then
     node "$SD/pr-body-splice.cjs" untick ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.md" >/dev/null 2>&1
-  elif [ "$MODE" = "tick-ids" ]; then
-    node "$SD/pr-body-splice.cjs" tick-ids ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.md" "$IDS" ${EXPECT_BLOCK:+"$EXPECT_BLOCK"} >/dev/null 2>&1
-  elif [ "$MODE" = "tick" ]; then
-    node "$SD/pr-body-splice.cjs" tick ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.text.md" ".pipeline/pr-body-$PR.md" "$IDS" "$KEEP" >/dev/null 2>&1
   else
     node "$SD/pr-body-splice.cjs" splice "$MODE" ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.text.md" ".pipeline/pr-body-$PR.md" >/dev/null 2>&1
   fi
   rc=$?
   if [ "$rc" -eq 3 ]; then emit failed no-markers; return; fi
-  if [ "$MODE" = "tick-ids" ] && [ "$rc" -eq 5 ]; then emit failed unknown-id; return; fi
-  if [ "$MODE" = "tick-ids" ] && [ "$rc" -eq 6 ]; then emit failed human-gate-id; return; fi
-  if [ "$MODE" = "tick-ids" ] && [ "$rc" -eq 7 ]; then emit failed block-mismatch; return; fi
   if [ "$rc" -ne 0 ]; then emit failed splice-failed; return; fi
   if cmp -s ".pipeline/pr-body-$PR.pre.md" ".pipeline/pr-body-$PR.md"; then emit skipped unchanged; return; fi
   gh pr view "$PR" ${REPO:+-R "$REPO"} --json body -q .body > ".pipeline/pr-body-$PR.recheck.md" 2>"$ERRF" || { read_failed; return; }
