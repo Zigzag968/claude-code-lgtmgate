@@ -3,6 +3,8 @@
 # matches a pattern of the repository's .pii-patterns is refused naming the pattern, never the matched text; the same text
 # without the match passes; read-only commands pass; an invalid regex is fail-closed; no .pii-patterns file means no effect.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$ROOT/hooks/pii-guard.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq missing"; exit 0; }

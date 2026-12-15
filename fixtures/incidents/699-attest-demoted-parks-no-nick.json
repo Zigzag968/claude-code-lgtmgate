@@ -1,0 +1,361 @@
+{
+  "name": "699-attest-demoted-parks-no-nick",
+  "args": {
+    "issue": 624,
+    "brief": "_",
+    "worktreePath": "_",
+    "mode": "auto",
+    "pmReview": false,
+    "config": {
+      "ghProject": {
+        "owner": "_",
+        "projectNumber": 1
+      },
+      "repo": "_",
+      "baseBranch": "_",
+      "branchPrefix": "feat/",
+      "worktreeRoot": "_",
+      "commands": {
+        "build": "_",
+        "test": "_",
+        "format": "_"
+      },
+      "ciChecks": [
+        "guards"
+      ],
+      "oneWayDoorKinds": [
+        "status",
+        "agent",
+        "hook",
+        "seam"
+      ],
+      "engineRepo": true,
+      "r2Scope": {
+        "issueType": "_",
+        "paths": [
+          "_"
+        ],
+        "fixtureDir": "_"
+      },
+      "oneWayDoorPaths": [
+        "hooks/**",
+        "!hooks/test-*",
+        "docs/critical-paths.md"
+      ],
+      "provision": {
+        "extraLinks": [
+          {
+            "src": "_",
+            "dst": "_"
+          },
+          {
+            "src": "_",
+            "dst": "_"
+          }
+        ]
+      },
+      "preflight": {
+        "canonicalStringBan": [],
+        "envSymlink": "ignore"
+      },
+      "regressionGuard": {
+        "testGlob": "",
+        "testFnPattern": "",
+        "baselineCmd": ""
+      }
+    },
+    "configLocal": {
+      "worktreeRoot": "_"
+    },
+    "pluginRoot": "_",
+    "sessionRoot": "_",
+    "issueType": "feature"
+  },
+  "calls": {
+    "probe-624-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=4d92447c1231bc682cf29d4d5f85736a8470e7370052ea69f089d2969ad9da16 cmd=b682d374969f61b09bdf7f8b1763aeecbd0b0ef69e20c82a7ba0a3feda832f34 json={\"version\":2,\"linked\":[\"node_modules\",\".venv\"],\"missing\":[],\"skipped\":false}",
+      "verify": "VERIFY ok linesha=6d59fb1ad5a594955082cc87f751043cebc5af0e41a276b9e03dd58affff3a4c"
+    },
+    "probe-624-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=5430d2285cdf1982f619b08cf794226d4a3e082cac2ffdb9d7944e1ef1cbccc9 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok linesha=266eec0b3daca9110e6db19ae82b3a486d2a732002c5f40fabb68611876c50e6"
+    },
+    "probe-624-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=fa2ae683daf2caaf3daf965d6da084106bbdee3b21836b037712f74fa7bc8a3b cmd=def27bd04377e4698b80a015ed7b6ca11e85762c46a6dabce340fd84c3a73f0f json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":69}",
+      "verify": "VERIFY ok linesha=0461714117d032a3a153585ec9c081eb88f3d460a25a3f14e21569d5615af74b"
+    },
+    "diagnose-issue-624": {
+      "confirmed": true,
+      "evidence": "_",
+      "actualCause": "",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false,
+      "designStepSignalEvidence": "_",
+      "issueClassificationMismatch": false,
+      "lanes": [],
+      "laneEvidence": "_"
+    },
+    "scout-issue-624-1": {
+      "decision": "_",
+      "rationale": "_",
+      "planPath": "_",
+      "targetFiles": [
+        "_",
+        "_"
+      ],
+      "acceptanceItems": [
+        {
+          "text": "`grep -n \"MINIMALITY\" workflows/deliver-pipeline.js` shows the criterion in the plan-check prompt (written as `command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js`).",
+          "humanGate": false,
+          "command": "command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "A prompt-preview test T624a in `templates/test-deliver-pipeline.js` asserts the MINIMALITY text and the NOT_CONFORMING consequence are in the plan-check prompt source.",
+          "humanGate": false,
+          "command": "command grep -nF \"T624a\" templates/test-deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "A fixture test T624b replays an unneeded-mechanism verdict and the gate returns NOT_CONFORMING (escalate plan-not-conforming) naming the mechanism.",
+          "humanGate": false,
+          "command": "command grep -nF \"T624b\" templates/test-deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "The model-call ratchet check still passes (no new model call added).",
+          "humanGate": false,
+          "command": "env GUARDS_ONLY=r1 node scripts/guards.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "The full offline test suite passes on the branch.",
+          "humanGate": false,
+          "command": "node scripts/run-flow-suite.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ],
+      "plan": "_\n\n_\n\n_\n\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n\n- [ ] <!-- ac:1 --> `grep -n \"MINIMALITY\" workflows/deliver-pipeline.js` shows the criterion in the plan-check prompt (written as `command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js`).\n- [ ] <!-- ac:2 --> A prompt-preview test T624a in `templates/test-deliver-pipeline.js` asserts the MINIMALITY text and the NOT_CONFORMING consequence are in the plan-check prompt source.\n- [ ] <!-- ac:3 --> A fixture test T624b replays an unneeded-mechanism verdict and the gate returns NOT_CONFORMING (escalate plan-not-conforming) naming the mechanism.\n- [ ] <!-- ac:4 --> The model-call ratchet check still passes (no new model call added).\n- [ ] <!-- ac:5 --> The full offline test suite passes on the branch.\n\nproof-command ac:1: command grep -nF \"MINIMALITY\" workflows/deliver-pipeline.js\nproof-command ac:2: command grep -nF \"T624a\" templates/test-deliver-pipeline.js\nproof-command ac:3: command grep -nF \"T624b\" templates/test-deliver-pipeline.js\nproof-command ac:4: env GUARDS_ONLY=r1 node scripts/guards.cjs\nproof-command ac:5: node scripts/run-flow-suite.cjs\n\n_\n\n_\n\n_\n_\n_\n\n_\n_\n_\n\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n"
+    },
+    "probe-624-lines-plan-artifact-r0": [
+      {
+        "line": "",
+        "verify": "_"
+      },
+      {
+        "line": "",
+        "verify": "_"
+      }
+    ],
+    "plan-check-624-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-624-pr-write-run-state-dev-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a90230a94ac016f9d672573f826abd1c688a53982c5a6cf50207c719d3c39377 cmd=333fd6c75261962c6981182c165d470ece8da639cb2a1f0a0dcbf40455016069 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":68}",
+      "verify": "VERIFY ok linesha=ac409f6c137c37397115ca540be338b00737134dcb871017dc7eca9563bf5cb3"
+    },
+    "probe-624-preflight-dev-r0": [
+      {
+        "line": "PROBE name=preflight exit=0 sha=5f241cbd7be7a3c76cfed6c9494f4a575b624b840d7edca30377d09aa8e8369a cmd=d70943248919d2153a01e96a013616cf27900bf660b7dd5c226e508efb62357c json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/wt/root/.git/worktrees/issue-624\",\"writable\":true,\"layout\":{\"verdict\":\"CONFORMING\",\"issues\":[]}}",
+        "verify": "VERIFY ok linesha=507b8bdb5dee4021692925a5c39ac3840ad49ce6f1d9e4e8753bfd0ca88485dc"
+      }
+    ],
+    "nick-issue-624": {
+      "prNumber": 693,
+      "branch": "_",
+      "testsPass": true,
+      "summary": "_"
+    },
+    "probe-624-preflight-branch-r0": {
+      "line": "PROBE name=preflight exit=0 sha=765d4e26ff5d254917cb9d9290fdc2c82ccc2ba73412245724601d9b31943523 cmd=9356936e30d42d2f86c6a6c7af13e1c9bec58c6ccad2f38f21ecc49f7f591c41 json={\"mode\":\"branch\",\"headRef\":\"feat/issue-624\",\"branchPrefix\":\"feat/\"}",
+      "verify": "VERIFY ok linesha=99584f1b8f0a88179125e2efd89c3844a8c456b8a5eb44c50b01ba09ac195132"
+    },
+    "probe-624-pr-write-run-state-review-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=86cd7a1843012fa0c26609293006f692967dfdc14c582de737215fe713bf73db cmd=36420ab2cf505186db77e5680834d93725313d19ea777f5825ecf846e8c5c323 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":71}",
+      "verify": "VERIFY ok linesha=7ac02aa70ce3afdf2fc7be439cd282583f533bedc3bc32243922809b060aab98"
+    },
+    "probe-624-git-rev-list-count-worktree-behind-693-r0": [
+      {
+        "line": "",
+        "verify": ""
+      },
+      {
+        "line": "",
+        "verify": ""
+      }
+    ],
+    "preflight-624-693-0": {
+      "pass": true,
+      "issues": [
+        "_",
+        "_",
+        "_",
+        "_",
+        "_"
+      ],
+      "testCommandRun": "_",
+      "failedChecks": []
+    },
+    "probe-624-pr-state-window-start-r0": [
+      {
+        "line": "_",
+        "verify": "_"
+      },
+      {
+        "line": "PROBE name=pr-state exit=0 sha=daf414b7547f65b2f07ada78a1f1377c4e74b62dc8f353b1683cfbbf0d149c4d cmd=fab5d2f80d44a5c26c240299ef7d2a33ab3a76297577416e87586bb762e91f83 json={\"now\":\"2026-11-20T16:59:37Z\",\"headRefName\":\"feat/issue-624\",\"headRefOid\":\"348bd43fd3dd5a8d637ba77048002a9e89425687\",\"bodyDigest\":\"ed6039ae3ac1\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"BLOCKED\",\"lastCommitDate\":\"2026-11-20T16:56:59Z\",\"commitCount\":1,\"ciState\":\"pending\",\"ciChecks\":{\"Analyze (actions)\":\"green\",\"Analyze (javascript-typescript)\":\"green\",\"Analyze (python)\":\"green\",\"CodeQL\":\"green\",\"guards\":\"pending\",\"smoke-install\":\"green\"},\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false,\"files\":[\"README.md\",\"templates/test-deliver-pipeline.js\",\"workflows/deliver-pipeline.js\"],\"acceptanceOpen\":5,\"nonce\":\"50ac10fe42b82c55\",\"forgeable\":false}",
+        "verify": "VERIFY ok linesha=e9a8de8fba0312aa5d6fd37082f0c46ebc3b159e06f1d596a6ef141d55f02222"
+      }
+    ],
+    "morgan-pr-624-693-r0": {
+      "verdict": "LGTM",
+      "items": [],
+      "ciGreen": true,
+      "boxes": [
+        {
+          "id": 1,
+          "proven": true,
+          "proof": "_"
+        },
+        {
+          "id": 2,
+          "proven": true,
+          "proof": "_"
+        },
+        {
+          "id": 3,
+          "proven": true,
+          "proof": "_"
+        },
+        {
+          "id": 4,
+          "proven": true,
+          "proof": "_"
+        },
+        {
+          "id": 5,
+          "proven": true,
+          "proof": "_"
+        }
+      ]
+    },
+    "probe-624-pr-state-window-end-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=9a8dac74a1e048bf3a30bfebee68d8286923f80986fc5deb34591a3780e54faf cmd=a2090929c726f187729216a2abf77964d20740a1ee8598ca34db91eb74da65c5 json={\"now\":\"2026-11-20T17:06:40Z\",\"headRefName\":\"feat/issue-624\",\"headRefOid\":\"348bd43fd3dd5a8d637ba77048002a9e89425687\",\"bodyDigest\":\"ed6039ae3ac1\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-11-20T16:56:59Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{\"Analyze (actions)\":\"green\",\"Analyze (javascript-typescript)\":\"green\",\"Analyze (python)\":\"green\",\"CodeQL\":\"green\",\"guards\":\"green\",\"smoke-install\":\"green\"},\"reviewCommentIds\":[\"IC_kwDOUzMNuc8AAAABo_QR8w\"],\"openIssues\":null,\"openIssuesTruncated\":false,\"files\":[\"README.md\",\"templates/test-deliver-pipeline.js\",\"workflows/deliver-pipeline.js\"],\"acceptanceOpen\":5}",
+      "verify": "VERIFY ok linesha=b5f45dac8a684484ab307ea9f73c197d01a06f3061471da2873fc8c55e81e95e"
+    },
+    "probe-624-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-624-lines-session-root-r0": {
+      "line": "PROBE name=lines exit=0 sha=043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89 cmd=41398e80f1cd789dc5352e6316207f5749edf8571275ceb14d24d39a2fd5c369 json={\"lines\":[\"SESSION-ROOT:same\"]}",
+      "verify": "VERIFY ok linesha=1db1a862cb8e13a85f502ad4c4d94ac0260916bf24e756fa229a7f6332433a92"
+    },
+    "probe-624-pr-write-decision-log-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=78ed42353e70f3894fcf770eb575470551e302680198d76eb9f14fe97822d7fc cmd=bb9d9d0fc5c2e4d6f1474141cf3dcc03cae32c5c4dfd857115490609715297c5 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":73}",
+      "verify": "VERIFY ok linesha=107720177a3ca0a8b60ed83a9ab1e83fc80b3025ca068473a95f49947c9aee1e"
+    },
+    "probe-624-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=f574286c4fbbd58759085e979a627d24f90fbb14ee5fdb503f0ce826d4945bc9 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=f4797d7a2d946f95b7dffc7c5a16a4e466bb32c445fb5137d6a41305ebdd0e8f"
+    },
+    "probe-624-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=c084dbc800c34816b148c3d47b14a357136ea485d282519c1e77cbbf01bb2a9f json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=2d7c43181f8186f751a201abf9c0fad9fb118e481692b5e066bd4c426926a254"
+    },
+    "probe-624-pr-state-merge-r0": [
+      {
+        "line": "_",
+        "verify": "_"
+      },
+      {
+        "line": "PROBE name=pr-state exit=0 sha=947e91415ec2829eff0ab7131d5a64e9ed5ec690a3edb4e019c5428aea526bec cmd=fae7a1accc5155f9c25f1a47daca6f267800b39b5011fb4f2ba4a9fcca9e9aa0 json={\"now\":\"2026-01-01T02:00:00Z\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\"}",
+        "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=947e91415ec2829eff0ab7131d5a64e9ed5ec690a3edb4e019c5428aea526bec cmd=fae7a1accc5155f9c25f1a47daca6f267800b39b5011fb4f2ba4a9fcca9e9aa0 json={\"now\":\"2026-01-01T02:00:00Z\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\"}"
+      }
+    ],
+    "probe-624-lines-ready-replay-r1": {
+      "line": "PROBE name=lines exit=0 sha=7b27abe20f2a3d150180d708716028917c405186c36c3ae5f0080d12e90019a7 cmd=b775e541d39faec7a25feed58673bcdf1c4535b0b104ec2f9396191f5d0106bf json={\"lines\":[\"REPLAY 2026-01-01T02:00:00Z.1 0 no 0 -\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=7b27abe20f2a3d150180d708716028917c405186c36c3ae5f0080d12e90019a7 cmd=b775e541d39faec7a25feed58673bcdf1c4535b0b104ec2f9396191f5d0106bf json={\"lines\":[\"REPLAY 2026-01-01T02:00:00Z.1 0 no 0 -\"]}"
+    },
+    "probe-624-pr-write-run-state-ready-r0": {
+      "line": "_",
+      "verify": "_"
+    }
+  },
+  "expect": {
+    "status": "ready",
+    "trace": [
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "plan-artifact-unreadable",
+      "probe:pr-write:haiku",
+      "probe:pr-write:haiku",
+      "probe:preflight:haiku",
+      "probe:preflight:haiku",
+      "probe:pr-write:haiku",
+      "probe:git-rev-list-count:haiku",
+      "probe:git-rev-list-count:haiku",
+      "probe:pr-state:haiku",
+      "probe:pr-state:haiku",
+      "probe:pr-state:haiku",
+      "box-unattested:1",
+      "box-unattested:2",
+      "box-unattested:3",
+      "box-unattested:4",
+      "box-unattested:5",
+      "review-record-empty:0",
+      "probe:pr-write:haiku",
+      "probe:pr-state:haiku",
+      "probe:pr-state:haiku",
+      "probe:lines:haiku",
+      "replay:green",
+      "probe:pr-write:haiku"
+    ],
+    "traceExact": true,
+    "callLabels": [
+      "probe-624-lines-plugin-version-r0",
+      "probe-624-lines-session-root-r0",
+      "probe-624-provision-provision-r0",
+      "probe-624-provision-freshness-provision-freshness-r0",
+      "probe-624-pr-write-run-state-plan-r0",
+      "diagnose-issue-624",
+      "probe-624-lines-frozen-list-r0",
+      "scout-issue-624-1",
+      "probe-624-lines-plan-artifact-r0",
+      "probe-624-lines-plan-artifact-r0",
+      "plan-check-624-1",
+      "probe-624-pr-write-frozen-list-v1-r0",
+      "probe-624-pr-write-run-state-dev-r0",
+      "probe-624-preflight-dev-r0",
+      "nick-issue-624",
+      "probe-624-preflight-branch-r0",
+      "probe-624-pr-write-run-state-review-r0",
+      "probe-624-git-rev-list-count-worktree-behind-693-r0",
+      "probe-624-git-rev-list-count-worktree-behind-693-r0",
+      "preflight-624-693-0",
+      "probe-624-pr-state-window-start-r0",
+      "probe-624-pr-state-window-start-r0",
+      "morgan-pr-624-693-r0",
+      "probe-624-pr-state-window-end-r0",
+      "probe-624-pr-write-decision-log-r0",
+      "probe-624-pr-state-merge-r0",
+      "probe-624-pr-state-merge-r0",
+      "probe-624-lines-ready-replay-r1",
+      "probe-624-pr-write-run-state-ready-r0"
+    ]
+  },
+  "note": "Raw shape of issue 699 (five proven boxes, none of their commands in the review record). Since issue 756 the record is informative: the boxes stay proven, each is traced box-unattested, nothing is parked and no Nick round starts. ciChecks was edited after capture (the anonymized names matched no check) so the ready gate reads the recorded green check. The probes after the former stop (probe-624-pr-state-merge-r0, probe-624-pr-write-run-state-ready-r0) were added after capture as unusable answers (fail-open). Since issue 823 the ready replay needs the clock of the merge-state read, so the retry of that probe answers it and the replay answer follows."
+}

@@ -26,6 +26,7 @@
 # workflowName) the greatest startedAt, an entry with none (or the zero date of a queued run) being the newest attempt; a
 # StatusContext per context by createdAt, else the last occurrence. Any value outside SUCCESS/NEUTRAL/SKIPPED/PENDING/EXPECTED -> "failing"; else a PENDING/EXPECTED one -> "pending";
 # else "green". No check on the head -> "none"; the rollup absent (gh failed) -> null. The engine's ready gate reads it.
+# The commit status `lgtmgate/proof-replay` (a replay record, #821) is not a CI check: it is dropped from ciState and ciChecks.
 # ciChecks (#184): the same per-entry classification kept PER CHECK, {"<name>": "green|failing|pending"} (CheckRun .name,
 # StatusContext .context; SKIPPED/NEUTRAL are green; one name under two workflows: the worst of the two latest entries). {} when the head has no
 # check, null when the rollup is absent. The engine reads it to judge only the checks the repo's config.ciChecks names (an
@@ -172,6 +173,7 @@ main() {
       fi
       pr_json="$(printf '%s' "$view" | jq -c --arg digest "$digest" --argjson ac "$ac_json" --argjson ao "$open_json" --argjson dl "$dl_json" 'def entry_state: if .__typename == "StatusContext" then (.state // "PENDING") elif .status == "COMPLETED" then (.conclusion // "PENDING") else "PENDING" end;
       def entry_class: if IN("SUCCESS","NEUTRAL","SKIPPED") then "green" elif IN("PENDING","EXPECTED") then "pending" else "failing" end;
+      def ci_entries: map(select((.__typename == "StatusContext" and .context == "lgtmgate/proof-replay") | not));
       def latest_entries: to_entries | map(.value + {i: .key}) | group_by([.__typename == "StatusContext", (if .__typename == "StatusContext" then .context else .name end), (.workflowName // "")]) | map(sort_by([((.startedAt // .createdAt // "") as $t | if $t == "" or ($t | startswith("0001")) then "9999" else $t end), .i]) | last);
       {
         headRefName: (.headRefName // null),
@@ -184,8 +186,8 @@ main() {
         mergeStateStatus: (.mergeStateStatus // null),
         lastCommitDate: (((.commits // []) | last | .committedDate) // null),
         commitCount: (if .commits == null then null else (.commits | length) end),
-        ciState: (if .statusCheckRollup == null then null elif (.statusCheckRollup | length) == 0 then "none" else (.statusCheckRollup | latest_entries | map(entry_state)) as $s | if any($s[]; IN("SUCCESS","NEUTRAL","SKIPPED","PENDING","EXPECTED") | not) then "failing" elif any($s[]; IN("PENDING","EXPECTED")) then "pending" else "green" end end),
-        ciChecks: (if .statusCheckRollup == null then null else (.statusCheckRollup | latest_entries | map({k: (if .__typename == "StatusContext" then .context else .name end), v: (entry_state | entry_class)}) | map(select(.k | type == "string")) | group_by(.k) | map({key: .[0].k, value: (if any(.[]; .v == "failing") then "failing" elif any(.[]; .v == "pending") then "pending" else "green" end)}) | from_entries) end),
+        ciState: (if .statusCheckRollup == null then null elif (.statusCheckRollup | ci_entries | length) == 0 then "none" else (.statusCheckRollup | ci_entries | latest_entries | map(entry_state)) as $s | if any($s[]; IN("SUCCESS","NEUTRAL","SKIPPED","PENDING","EXPECTED") | not) then "failing" elif any($s[]; IN("PENDING","EXPECTED")) then "pending" else "green" end end),
+        ciChecks: (if .statusCheckRollup == null then null else (.statusCheckRollup | ci_entries | latest_entries | map({k: (if .__typename == "StatusContext" then .context else .name end), v: (entry_state | entry_class)}) | map(select(.k | type == "string")) | group_by(.k) | map({key: .[0].k, value: (if any(.[]; .v == "failing") then "failing" elif any(.[]; .v == "pending") then "pending" else "green" end)}) | from_entries) end),
         reviewCommentIds: (if .comments == null then null else [.comments[] | select(.isMinimized == false) | select((.body // "") | startswith("<!-- pipeline-review-round")) | .id] end),
         files: (if .files == null then null elif (.files | length) >= 100 then null else [.files[] | .path] end)
       }' 2>/dev/null)"

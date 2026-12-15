@@ -1,6 +1,6 @@
 'use strict'
 // ESLint config of the code-quality audit (scripts/audit.cjs). CommonJS on purpose: package.json has no
-// "type" (it would flip every .js of this repo to ESM) and unicorn is ESM-only (require(esm), Node >= 22.12).
+// "type" (it would flip every .js of this repo to ESM) and unicorn is ESM-only (require(esm), Node >= 22.13).
 // Scope is size and naming only. Existing findings are frozen by scripts/audit-baseline.json (a ratchet),
 // never silenced here and never by an eslint-disable comment.
 const unicorn = require('eslint-plugin-unicorn').default

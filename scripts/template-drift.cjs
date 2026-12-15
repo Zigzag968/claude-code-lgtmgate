@@ -23,7 +23,7 @@ const crypto = require('crypto')
 //       compared with the new template, never counted as a copy).
 const ACCEPTANCE_RULE = '.claude/rules/pr-acceptance.md'
 const REMOVE_LATER = "remove at your convenience: the plugin's text prevails over this copy; remove it in your next pull request"
-const ACCEPTANCE_HOW = 'if it holds rules of your own: git mv .claude/rules/pr-acceptance.md .claude/rules/<name>-acceptance.md, delete the sections the plugin now carries (acceptance ids, the boxes returned by the reviewer and ticked by the workflow, verified-untickable, the human-gate tag, an empty acceptance block is a required change), keep the rules specific to the repository, list the file under agentContext["*"] when agents must read it for sure, then commit, push; otherwise git rm .claude/rules/pr-acceptance.md, commit, push'
+const ACCEPTANCE_HOW = 'if it holds rules of your own: git mv .claude/rules/pr-acceptance.md .claude/rules/<name>-acceptance.md, delete the sections the plugin now carries (acceptance ids, the boxes returned by the reviewer, command boxes ticked by the merge script, the human-gate tag, an empty acceptance block is a required change), keep the rules specific to the repository, list the file under agentContext["*"] when agents must read it for sure, then commit, push; otherwise git rm .claude/rules/pr-acceptance.md, commit, push'
 const TARGETS = [
   { target: ACCEPTANCE_RULE, template: 'templates/pr-acceptance.md', role: 'obsolete', note: '', verdict: REMOVE_LATER, how: ACCEPTANCE_HOW },
   { target: '.claude/scripts/gh-pipeline-status.sh', template: 'templates/gh-pipeline-status.sh', role: 'obsolete', note: '', verdict: 'no effect on the run' },

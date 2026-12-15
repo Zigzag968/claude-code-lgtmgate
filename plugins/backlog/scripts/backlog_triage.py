@@ -13,7 +13,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, List, Optional, Set
 
-from backlog_common import is_open, label_names, load_json_list
+from backlog_common import is_intake, is_open, label_names, load_json_list
 from backlog_lint import lint
 
 CONFIDENCES = ("high", "medium", "low")
@@ -146,14 +146,15 @@ def validate(proposals: List[Proposal], issues: List[dict], live_label_names: Se
 
 def list_inbox(issues: List[dict], cfg) -> List[dict]:
     """Open issues whose status is the intake or the waiting one: what a triage pass reasons over."""
-    wanted = {cfg.role_label("intake"), cfg.role_label("waiting")}
+    waiting = cfg.role_label("waiting")
     out = []
     for issue in sorted((i for i in issues if is_open(i)), key=lambda i: int(i["number"])):
         names = label_names(issue)
-        if names & wanted:
-            out.append(
-                {"number": int(issue["number"]), "title": issue.get("title", ""), "labels": sorted(names), "createdAt": issue.get("createdAt")}
-            )
+        if is_intake(issue, cfg) or waiting in names:
+            entry = {"number": int(issue["number"]), "title": issue.get("title", ""), "labels": sorted(names), "createdAt": issue.get("createdAt")}
+            if cfg.status_source == "native":
+                entry["nativeStatus"] = issue.get("nativeStatus")  # null says why an unlabelled issue is listed
+            out.append(entry)
     return out
 
 
@@ -193,7 +194,7 @@ def table_digest(proposals: List[Proposal]) -> str:
 def _issues(args, cfg, gh) -> List[dict]:
     if args.issues_file:
         return load_json_list(args.issues_file)
-    return gh.fetch_issues("open", OPEN_LIMIT)
+    return gh.fetch_backlog(OPEN_LIMIT)
 
 
 def _ensure_gh(cfg, gh):

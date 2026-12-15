@@ -19,8 +19,8 @@
       "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=01d0f5dc06ae5aff2da5995f7b8437b4e08b1d985a80ddd85b9cdfd80ac1f487 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
     },
     "probe-169-provision-freshness-provision-freshness-r0": {
-      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=315140ea0786ea8027eaa6e38de037df6a1cf9ad5d65fb3e15c87b70054966c7 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
-      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=315140ea0786ea8027eaa6e38de037df6a1cf9ad5d65fb3e15c87b70054966c7 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
     },
     "diagnose-issue-169": {
       "confirmed": true,
@@ -43,7 +43,10 @@
       "acceptanceItems": [
         {
           "text": "`node scripts/guards.cjs; echo $?` prints `0` as its last line",
-          "humanGate": false
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "Visual check: the PR body pastes verbatim the output of the fr-FR locale render and the human confirms both",
@@ -64,7 +67,10 @@
       "acceptanceItems": [
         {
           "text": "`node scripts/guards.cjs; echo $?` prints `0` as its last line",
-          "humanGate": false
+          "humanGate": false,
+          "command": "bash check.sh",
+          "expectedExit": 0,
+          "type": "change"
         },
         {
           "text": "the maintainer confirms the rendered label reads well to a third party",
@@ -81,16 +87,24 @@
       "issues": []
     },
     "probe-169-pr-write-run-state-plan-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=860b1ac69289c7af989e1945f351e43cd9b29b88e76b567ea07f98d2a2afcb1e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=860b1ac69289c7af989e1945f351e43cd9b29b88e76b567ea07f98d2a2afcb1e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ff070651506ade9ab778a9bafd7ae8c2abcaf3a4307445c77c9f1ff48d4deeb2 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=ff070651506ade9ab778a9bafd7ae8c2abcaf3a4307445c77c9f1ff48d4deeb2 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-169-pr-write-run-state-plan-ready-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=e90e282b6ae83a32b3878cf380a50447cd5fed33dd92d902624717f59194289c json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=e90e282b6ae83a32b3878cf380a50447cd5fed33dd92d902624717f59194289c json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8e90a8104219c83a5759e519243f454656c82ddc52d885670157848cb8fdff25 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=8e90a8104219c83a5759e519243f454656c82ddc52d885670157848cb8fdff25 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     },
     "probe-169-lines-plan-digest-r0": {
-      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=23d541d1c5e68731692219c6e386c034b81a76f49f9f0bf0388de239db0457e1 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
-      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=23d541d1c5e68731692219c6e386c034b81a76f49f9f0bf0388de239db0457e1 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=eb70876b4e972ab00730f4b81103cb6b2285273f8e8c04cda4fcec7b88dfa164 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=eb70876b4e972ab00730f4b81103cb6b2285273f8e8c04cda4fcec7b88dfa164 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "probe-169-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=aa7364b04553ba0dd5618b323ba8e56b228eb1da7b04a093841fe200d0d25800 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=14e463d7930a6850f4d41694d8c1798c34c42818af8928b43aaaafb3069ff387"
+    },
+    "probe-169-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=7159aebd4370896f53a85adc28ac257937ed427986ebe3bbfecf893b766f937f json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=28cbf49de4c905d921225ea1d2de5215ac34acc7e72b95608d5b24bb96a0cf09"
     }
   },
   "expect": {
@@ -101,10 +115,24 @@
       "probe:provision:haiku",
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "plan-proof-commands-absent:1",
       "acceptance-items-refused:1",
+      "plan-proof-commands-absent:2",
+      "probe:pr-write:haiku",
       "probe:lines:haiku",
       "probe:pr-write:haiku"
     ],
+    "callLabelsAbsent": [
+      "plan-check-169-1"
+    ],
+    "promptIncludes": {
+      "label": "scout-issue-169-2",
+      "includes": [
+        "item 2: flagged humanGate but carries the command",
+        "if only a person can judge it; see docs/consumer-reference.md (plan-not-conforming)"
+      ]
+    },
     "logsInclude": [
       "acceptance item problem(s) found by the script",
       "looping back to Sam"

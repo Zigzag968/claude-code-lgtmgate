@@ -5,6 +5,8 @@
 # The tool_input skeletons are the three shapes observed in real Workflow calls (launch by name, launch by scriptPath, resume).
 # bash 3.2 compatible. Prints `PASS: <name>` per case and a last line `[hook-test] passed=<n> failed=<m>`.
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
 HOOK="$ROOT/hooks/workflow-args-expand.sh"

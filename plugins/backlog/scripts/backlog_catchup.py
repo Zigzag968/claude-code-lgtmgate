@@ -57,7 +57,7 @@ def map_legacy(names: Set[str], cfg) -> MapResult:
     Per axis (except the free-form `area`): the existing labels of the axis plus the mapped targets must resolve
     to ONE label, else `<axis>-conflict`. Exception, `type` with no existing `type:` label and several mapped
     targets: the FIRST one in the order of `labels.type` wins (confidence medium). No type at all is
-    `type-unmapped`. A missing status becomes the intake one. Mapped legacy labels are dropped unless listed in
+    `type-unmapped`. A missing status becomes the intake one (not with native statuses). Mapped legacy labels are dropped unless listed in
     `legacy_keep`."""
     after = set(names)
     parts: List[str] = []
@@ -88,7 +88,7 @@ def map_legacy(names: Set[str], cfg) -> MapResult:
         if not candidates:
             if axis == "type":
                 return _unresolved("type-unmapped")
-            if axis == "status":
+            if axis == "status" and cfg.status_source != "native":  # native: no status label is valid
                 intake = cfg.role_label("intake")
                 after.add(intake)
                 parts.append("no status->%s" % intake)

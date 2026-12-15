@@ -1,0 +1,69 @@
+{
+  "name": "779-frozen-list-lines-without-list",
+  "note": "Issue 779. The read of the published list prints lines but no valid list (here only a marker line): the read is unreadable, tried once more, then the plan run stops before Sam. The base engine went on fail-open as if nothing was published.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 779,
+    "brief": "the acceptance list is frozen and versioned",
+    "worktreePath": "/wt/root/issue-779",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-779-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-779-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=ca28a0c8e33350aae7b3448677395a5be583f82d2bccb89f5905a29f2b28cc83 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=ca28a0c8e33350aae7b3448677395a5be583f82d2bccb89f5905a29f2b28cc83 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-779-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-779-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=03ba05d3d331bedd59dba862f1731384e415247c2e227a3f69744f526a87633a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=03ba05d3d331bedd59dba862f1731384e415247c2e227a3f69744f526a87633a json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "diagnose-issue-779": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "probe-779-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=cddb65da00b6e4f6c574ab842b6f37654eceebdda366ce4da2210c589e94e883 cmd=5a4b0161e37ba2434ea26ca7540b95c162f4dae030e1a61b7c72c1b45ded0bab json={\"lines\":[\"<!-- pipeline-frozen-list:issue-779 v=1 -->\"]}",
+      "verify": "VERIFY ok linesha=785814d655510d018de828379ca689dd50399db85b6a34d2f4bdebfd1f7593e4"
+    },
+    "probe-779-lines-frozen-list-r1": {
+      "line": "PROBE name=lines exit=0 sha=cddb65da00b6e4f6c574ab842b6f37654eceebdda366ce4da2210c589e94e883 cmd=5a4b0161e37ba2434ea26ca7540b95c162f4dae030e1a61b7c72c1b45ded0bab json={\"lines\":[\"<!-- pipeline-frozen-list:issue-779 v=1 -->\"]}",
+      "verify": "VERIFY ok linesha=785814d655510d018de828379ca689dd50399db85b6a34d2f4bdebfd1f7593e4"
+    },
+    "probe-779-pr-write-run-state-plan-died-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=6602423f0a0b9a2a1a86a91ad679662927573d76ff34e45c929e1b388707aaf7 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok linesha=7f4409b849f6afd622c470026f083f7cc9216a4c16bcf3244b5b1a81c323df73"
+    }
+  },
+  "expect": {
+    "status": "plan-died",
+    "reason": "frozen-list-unread: the published acceptance list of issue #779 could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)",
+    "callLabelsAbsent": [
+      "scout-",
+      "nick-"
+    ],
+    "callLabels": [
+      "probe-779-lines-plugin-version-r0",
+      "probe-779-provision-provision-r0",
+      "probe-779-provision-freshness-provision-freshness-r0",
+      "probe-779-pr-write-run-state-plan-r0",
+      "diagnose-issue-779",
+      "probe-779-lines-frozen-list-r0",
+      "probe-779-lines-frozen-list-r1",
+      "probe-779-pr-write-run-state-plan-died-r0"
+    ]
+  }
+}

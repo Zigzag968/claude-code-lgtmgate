@@ -48,7 +48,7 @@ export const meta = {
 // | `parallel` | optional array of at most 10 distinct positive integers, never the run's own issue (#545): the launches in flight next to this one. Rendered as `parallel:` in the Theo, Sam and Nick prompts; the hook compares it with the active runs as an advisory. Shape only: a pull request number cannot be told from an issue offline. |
 // | `decided` | optional string, at most 200 bytes, no newline (#545): one decision taken in conversation, with its anchor in the issue or a comment. Rendered as `decided:` in the Theo, Sam and Nick prompts. |
 // | `merged` | HOOK-WRITTEN array of at most 20 issue numbers, never typed (#545): the `depends-on:` issues of the issue body that are closed as completed. The hook (scripts/runtime/merged-dependencies.cjs) deletes a typed value and writes its own; absent in the full form, or when `gh` or the repository is unavailable. Rendered as `merged:`. |
-// | `epic` | HOOK-WRITTEN positive integer, never typed (#545): the parent issue of the run's issue. Same origin and absence as `merged`. Rendered as `epic:`. |
+// | `epic` | HOOK-WRITTEN positive integer, never typed (#545): the parent issue of the run's issue. Same origin and absence as `merged`. Rendered as `epic:`; the first line of the PR body names it `Refs`, never with a closing keyword (#656). |
 // | `launchFacts` | HOOK-WRITTEN object, never typed (#581): keys `pluginVersion`, `sessionRoot`, `configBaseBranch`, each `{for, exit, lines}`, the answer of the Setup check the hook computed itself. `for` is the sha256 of the check name plus the paths it was computed for; the engine uses a fact only when it matches this launch and then skips the probe agent, else it probes as before (`launch-fact:<name>` in `trace` marks a skipped probe). |
 //
 // config.commitHygiene — OFF by default: { squashBeforeHandoff: bool, maxCommits: int }.
@@ -111,8 +111,8 @@ export const meta = {
 // result); it does NOT claim to rescue an out-of-band harness abort, which stays an upstream fix
 // tracked as a known upstream limitation.
 //
-// Diagnose stage (Theo) — MANDATORY, no opt-out (human decision, 2026-07-24: "every
-// nightly run is diagnosed by Theo"). Runs before Plan on every fresh dispatch
+// Diagnose stage (Theo) — MANDATORY, no opt-out (human decision, 2026-07-24: every
+// run is diagnosed by Theo). Runs before Plan on every fresh dispatch
 // (entryStage='plan'): Theo qualifies the issue before Sam ever plans a fix on top of an
 // unverified premise. For a bug/pain-derived issue that names a cause, Theo reproduces it
 // for real and confirms/refutes the cause. For a feature/chore ask with no claimed bug,
@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.6.0-beta.21', cutFrom: '6d1e174' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.16', cutFrom: '2850393' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -173,7 +173,7 @@ let designStepOpen = false   // #221: Theo's design-step trigger fired and no ar
 let retiredKeyPath = null
 // #183: the ids of the human-gate boxes the PR body shows ticked (a person's tick): the one kind of box settled by the body.
 let boxesGates = []
-// #183: why the last pr-write probe call gave no usable answer (null while it did), read by tickAcceptanceBoxes.
+// #183: why the last pr-write probe call gave no usable answer (null while it did), read by the frozen list publish.
 let prWriteFailure = null
 // #502: the last per-run state value written (runState skips a repeat) and whether any was written (finish writes the terminal value only then).
 let lastRunState = null
@@ -206,7 +206,6 @@ const STATUS = Object.freeze({
   'preflight-stuck': { status: 'preflight-stuck' },
   'review-died': { status: 'review-died', resumable: true },
   'needs-revision': { status: 'needs-revision' },
-  'verified-untickable': { status: 'verified-untickable', resumable: true },
   'ready-pending-human': { status: 'ready-pending-human', resumable: true },
   'ready': { status: 'ready' },
 })
@@ -466,6 +465,8 @@ const regressionGuard = config.regressionGuard || {}
 const testGlob = regressionGuard.testGlob || ''
 const testFunctionPattern = regressionGuard.testFnPattern || 'func test'
 const baselineCommand = regressionGuard.baselineCmd || ''
+// #867: the first issue of a check-3 failure when the session refused the script call (nothing ran: not a red test)
+const CHECK3_NOT_RUN = 'check-3-not-run:'
 const provisionLinks = config.provision?.extraLinks || []
 const canonicalStringBan = config.preflight?.canonicalStringBan || []
 // preflight.envNote: free-form, run-specific environment constraints from the Lead (e.g. "the browser
@@ -559,6 +560,10 @@ let samAcceptanceItems = null  // populated by Sam (#182) — her validated, num
 let acceptanceBlock = ''       // renderChecklist(samAcceptanceItems): the lines Nick pastes and Morgan quotes;
                                 // '' when samAcceptanceItems is null, so a legacy run's prompts stay byte-identical.
 let r2ItemText = null          // #661 — the R2 fixture item text when r2Applies (set in the Dev stage), else null; an amendment re-adds it.
+let publishedListInherited = false // #808 — the list comes from an earlier plan: the PR description may hold an older one.
+let frozenListHeld = false // #823 — the issue holds a published list: its proofs are replayed before `ready`.
+let publishedListVersion = null // #824 — the version of the published list a dev/review resume inherited.
+let standingReplay = null // #824 — the standing red replay record of the PR, from the branch probe.
 
 // ---------------------------------------------------------------------------
 // Stage helpers
@@ -720,14 +725,24 @@ function upsertDecisionLog(body, entries) {
 const ACCEPTANCE_START = '<!-- acceptance:start -->'
 const ACCEPTANCE_END = '<!-- acceptance:end -->'
 // Pure. Replaces the acceptance-block CONTENTS (between the LAST unfenced marker pair) with `checklist`
-// (the verbatim `- [ ] ...` lines Sam returns for an amendment round), joined with the line break the body uses.
+// (the rendered `- [ ] ...` lines of the list), joined with the line break the body uses.
 // Returns null — NEVER appends — when `checklist` is empty/blank or either marker is missing from `body`.
+// A checklist with id boxes (#808): the body is returned unchanged when its id lines already read the same; else the block is
+// rewritten by tickAcceptanceBlock, so a human gate whose id and text did not change keeps the state the body has, every other
+// box restarts open and the other lines of the block are kept. It ticks no box the body did not tick.
 function spliceAcceptanceBlock(body, checklist) {
   const list = String(checklist ?? '').trim()
   if (!list) return null
   const source = String(body ?? '')
   const span = acceptanceSpan(source)
   if (span === null) return null
+  const next = acceptanceBoxes(list).textById
+  if (next.size > 0) {
+    const current = acceptanceBoxes(source.slice(span.from, span.to)).textById
+    const same = (id) => current.get(id) === next.get(id)
+    if (current.size === next.size && [...next.keys()].every(same)) return source
+    return tickAcceptanceBlock(source, list, [], [...next.keys()].filter((id) => same(id) && next.get(id).startsWith('[human-gate]')))
+  }
   return source.slice(0, span.from) + span.eol + list.split('\r\n').join('\n').split('\n').join(span.eol) + span.eol + source.slice(span.to)
 }
 // The fence a line leaves open after `fence` (the fence open before it, '' for none): a line opening with 3+ backticks or
@@ -769,9 +784,11 @@ function acceptanceSpan(source) {
 // The lines of the acceptance block text `text` (what acceptanceSpan delimits: it opens and closes with a line break):
 // { checkedById: Map id -> ticked, for each `- [ ]` / `- [x]` line carrying a well-formed `<!-- ac:N -->` comment (an id
 // box, the one kind of line the engine renders), foreign: every other line of the block, verbatim and in order (a box
-// without an id, an `exception:` line, prose, a blank line, a fenced example and what it holds) }. String operations only.
+// without an id, an `exception:` line, prose, a blank line, a fenced example and what it holds), textById: Map id -> the text
+// of that id box after its comment, the visible `**ac:N**` token dropped, trimmed (#808) }. String operations only.
 function acceptanceBoxes(text) {
   const checkedById = new Map()
+  const textById = new Map()
   const foreign = []
   const all = String(text).split('\n')
   if (all.length > 0 && all[0].split('\r').join('') === '') all.shift()
@@ -790,12 +807,18 @@ function acceptanceBoxes(text) {
       if (rest.startsWith('<!-- ac:')) {
         const end = rest.indexOf('-->')
         const digits = end > 0 ? rest.slice(8, end).trim() : ''
-        if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) { checkedById.set(Number(digits), ticked); continue }
+        if (digits !== '' && [...digits].every((d) => d >= '0' && d <= '9')) {
+          const label = rest.slice(end + 3).trim()
+          const token = `**ac:${Number(digits)}** `
+          checkedById.set(Number(digits), ticked)
+          textById.set(Number(digits), label.startsWith(token) ? label.slice(token.length).trim() : label)
+          continue
+        }
       }
     }
     foreign.push(l)
   }
-  return { checkedById, foreign }
+  return { checkedById, foreign, textById }
 }
 // The ids of the boxes of the acceptance block of `body` that are ticked, ascending (the LAST unfenced marker pair);
 // [] when there is no block. Pure.
@@ -875,8 +898,10 @@ function bodyWriteGuardOk(preLength, newBody) {
 // validates them (validateAcceptanceItems), numbers them (numberItems: id = 1-based position), renders them
 // (renderChecklist) and reads a body back (parseChecklist: ids optional, so a body opened before #182 still parses).
 // An item carries `command` only through bindCommands (#631); numberItems never adds it. A human-gate item is written with the literal
-// [human-gate] tag after its id: the tag stays the wire form that scripts/lead-merge.sh and the prompts read until
-// ids replace text detection. String operations only, no regex, so the R1 regex counter is untouched.
+// [human-gate] tag after its id. The tag counts only at the START of the text, after the id comment and the visible id; a mention
+// later in the text is not a gate (#626). scripts/lead-merge.sh, scripts/runtime/pr-body-splice.cjs and the Morgan prompts read it
+// the same way; the three tick copies are pinned by tests/scripts/test-tick-equivalence.sh. String operations only, no regex,
+// so the R1 regex counter is untouched.
 const AC_TAG = '[human-gate]'
 const AC_ID_OPEN = '<!-- ac:'
 const AC_BLOCK_START = '<!-- acceptance:start -->'
@@ -886,10 +911,25 @@ function numberItems(entries) {
   return entries.map((entry, index) => ({ id: index + 1, text: entry.text.trim(), humanGate: entry.humanGate === true }))
 }
 // #661 — the R2 fixture item joins the engine's items (the data the body, the boxes and the tick follow). Unchanged when items is
-// null (legacy run) or when an item already carries this text (Sam wrote it herself). Never mutates `items`, never adds `command`.
+// null (legacy run) or when an item already carries this text (Sam wrote it herself). Never mutates `items`, never adds `command`:
+// the item is a change proven by the red/green replay of its fixture (#752, P-02).
 function withR2Item(items, text) {
   if (!items || items.some((item) => item.text === text)) return items
-  return [...items, { id: items.length + 1, text, humanGate: false }]
+  return [...items, { id: items.length + 1, text, humanGate: false, expectedExit: 0, type: 'change' }]
+}
+// #809 — the items minus the engine's own fixture box (that text, no command): a box Sam wrote with that text carries a command and stays.
+function withoutR2Item(items, text) {
+  return items.filter((item) => !(item.text === text && !item.command))
+}
+// The text of the engine's fixture box of one issue.
+function fixtureItemText(fixtureDirectory, issueNumber) {
+  return `fixture \`${fixtureDirectory}/${issueNumber}-*.json\` present, replayed red on base and green on the branch by \`scripts/run-offline.cjs\``
+}
+// #727 — the R2 item text for a scope, an issue type, an issue number and the plan targets; null when R2 does not apply.
+function r2ItemTextFor(scope, kind, issueNumber, targets) {
+  if (!scope || kind !== scope.issueType) return null
+  if (!(targets || []).some((p) => scope.paths.some((q) => String(p).startsWith(q)))) return null
+  return fixtureItemText(scope.fixtureDir, issueNumber)
 }
 // With ids the line is the checkbox prefix, the machine id comment, then (visible, default) the id as bold text for the
 // human reader, then the tag. The comment stays first: every id reader requires it right after the checkbox prefix.
@@ -970,34 +1010,14 @@ function humanGateLine(items, line) {
 function onlyHumanGateLines(items, lines) {
   return Array.isArray(lines) && lines.length > 0 && lines.every((line) => humanGateLine(items, line))
 }
-// The boxes of a verdict that stay open without being a code defect (#183, #228): `refused` are the proven boxes whose
-// tick the write probe refused (already { id, item, proof }); with `options.checklistKind` (plan amendment off, #107) a
-// 'checklist-wording-defect' owner with a non-empty proof on a non-gate line of `lines` is parked too, matched by key.
-// { untickable: [{ id?, item, proof }], rest: the lines not parked }.
-function parkUntickable(items, lines, itemOwners, refused, options) {
-  const all = Array.isArray(lines) ? lines : []
-  const untickable = []
-  const parked = new Set()
-  for (const r of Array.isArray(refused) ? refused : []) {
-    if (!r || typeof r !== 'object' || parked.has('ac:' + r.id)) continue
-    parked.add('ac:' + r.id)
-    untickable.push({ id: r.id, item: r.item, proof: r.proof })
-  }
-  if (options && options.checklistKind) {
-    for (const o of Array.isArray(itemOwners) ? itemOwners : []) {
-      if (!o || typeof o !== 'object' || o.itemOwner !== 'checklist-wording-defect') continue
-      const proof = typeof o.proof === 'string' ? o.proof.trim() : ''
-      const item = typeof o.item === 'string' ? o.item : ''
-      if (!proof || !item || humanGateLine(items, item)) continue
-      const key = lineKey(item)
-      const verbatim = all.find((l) => lineKey(l) === key)
-      if (verbatim === undefined || parked.has(key)) continue
-      parked.add(key)
-      const id = boxLineId(verbatim)
-      untickable.push(id === null ? { item: verbatim, proof } : { id, item: verbatim, proof })
-    }
-  }
-  return { untickable, rest: all.filter((l) => !parked.has(lineKey(l))) }
+// True when there is at least one non-human-gate line and each one is a 'checklist-wording-defect' blocker carrying a proof
+// (#107, CP-9): nothing in the code is wrong, only the wording of the list, which a review round of Nick cannot change.
+function onlyWordingBlockers(items, lines, itemOwners) {
+  const open = (Array.isArray(lines) ? lines : []).filter((line) => !humanGateLine(items, line))
+  const worded = new Set((Array.isArray(itemOwners) ? itemOwners : [])
+    .filter((o) => o && o.itemOwner === 'checklist-wording-defect' && typeof o.item === 'string' && typeof o.proof === 'string' && o.proof.trim() !== '')
+    .map((o) => lineKey(o.item)))
+  return open.length > 0 && open.every((line) => worded.has(lineKey(line)))
 }
 // #184 — the three pure checks of the review loop. They live in this block because `lineKey` does.
 // reviewProgress(prev, cur): `prev` and `cur` are the `items` of two consecutive review rounds, compared by lineKey (the
@@ -1012,6 +1032,7 @@ function reviewProgress(previous, current) {
   for (const key of afterBody) if (!before.has(key)) return 'regressed'
   return 'flat'
 }
+// --- ciGate:start --- (pure & self-contained, no regex — keep extractable by the flow suite)
 // ciScope(overall, checks, names): the CI state the ready gate judges. `overall` is the pr-state probe's state over EVERY check
 // on the head, `checks` its per-check map ({ '<name>': 'green'|'failing'|'pending' }), `names` the repo's config.ciChecks (the
 // checks Morgan waits for). With a non-empty `names` and a map, only the named checks count, by precedence: any failing ->
@@ -1041,16 +1062,18 @@ function ciAbsent(checks, names) {
 // line (a fixed sentence per source, so a persistent red CI reads identically across rounds). `ciState` is the live pr-state
 // read of the round ('green'|'failing'|'pending'|'absent'|'none'|null, ciScope's result) and wins over Morgan's report.
 // 'absent' (ciAbsent's names are `absentNames`) is its own line naming the configured checks GitHub does not report. 'none' means
-// the probe answered: the head has no check, Morgan's word decides (a blocker only when she reported ciGreen false). null or
+// the probe answered: the head has no check, nothing can be red, the gate does not block and ciGreen is ignored. null or
 // absent means the probe gave no evidence (it failed, or is an older script): CI is unproven, a blocker unless Morgan reported
-// ciGreen true.
+// ciGreen true. The unproven line also names action_required (bot-pushed head, workflow run never approved) and its approve gesture.
 function ciBlocker(ciState, morganCiGreen, absentNames) {
   if (ciState === 'green') return null
   if (ciState === 'failing' || ciState === 'pending') return `CI is not green on the PR head (live pr-state read: ${ciState})`
   if (ciState === 'absent') return `config.ciChecks names check(s) not reported on the PR head: ${(Array.isArray(absentNames) ? absentNames : []).join(', ')}`
-  const unproven = ciState === 'none' ? morganCiGreen === false : morganCiGreen !== true
-  return unproven ? 'CI is not green on the PR head (reported by the review)' : null
+  if (ciState === 'none') return null
+  const unproven = morganCiGreen !== true
+  return unproven ? 'CI is not green on the PR head (reported by the review). If no check ran, a bot-pushed commit may have left its workflow run at action_required: approve it with gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/approve' : null
 }
+// --- ciGate:end ---
 // redChecks(items, names): the red configured checks behind a `nick-no-op` (#459). [] unless `items` and `names` are non-empty arrays
 // AND EVERY item contains at least one non-empty configured check name (first match in config order, a plain substring test, no
 // parser, no model); then one { check, reason } per distinct matched name, `reason` = the first non-blank line of the first item
@@ -1094,13 +1117,32 @@ function verdictProblem(v, schema) {
 // valid id, or ids that are not exactly 1..N in order (ids are positions), give null, never a partial list that would
 // drop an item from the block Nick pastes. null as well when no line carries an id (a plan written before #182): the
 // resumed run then keeps no items and its prompts stay byte-identical.
+// A line inside a code fence is a quote, never a box (#795), and ends the current run like any other line. A fence opens
+// with three or more backticks or tildes (a backtick one holds no other backtick on its line) and closes with the same
+// character, at least as many, nothing else on the line.
 function itemsFromPlan(plan) {
+  const fenceLength = (t) => {
+    if (t[0] !== '`' && t[0] !== '~') return 0
+    let n = 1
+    while (t[n] === t[0]) n += 1
+    return n >= 3 ? n : 0
+  }
+  let fence = null
+  const quoted = (t) => {
+    const n = fenceLength(t)
+    if (fence) {
+      if (n >= fence.length && t[0] === fence.char && t.slice(n).trim() === '') fence = null
+      return true
+    }
+    if (n > 0 && (t[0] === '~' || !t.slice(n).includes('`'))) { fence = { char: t[0], length: n }; return true }
+    return false
+  }
   const isBox = (t) => t.startsWith('- [ ]') || t.startsWith('- [x]') || t.startsWith('- [X]')
   const hasId = (t) => leadingId(t.slice(5).trim()) !== null
   const runs = [[]]
   for (const l of String(plan ?? '').split('\n')) {
     const t = l.trimStart()
-    if (isBox(t)) runs[runs.length - 1].push(t)
+    if (!quoted(t) && isBox(t)) runs[runs.length - 1].push(t)
     else if (runs[runs.length - 1].length > 0) runs.push([])
   }
   const checklists = runs.filter((run) => run.some(hasId))
@@ -1133,10 +1175,93 @@ function validateAcceptanceItems(entries) {
     if (entry.command !== undefined && typeof entry.command !== 'string') { issues.push(`item ${n}: command must be a string`); return }
     const command = typeof entry.command === 'string' ? entry.command.trim() : ''
     if (entry.humanGate === true && command) {
-      issues.push(`item ${n}: flagged humanGate but carries the command \`${command}\`; a command can decide it, so it is not a human gate. Drop humanGate and prove the item with that command, or drop the command if only a person can judge it`)
+      issues.push(`item ${n}: flagged humanGate but carries the command \`${command}\`; a command can decide it, so it is not a human gate. Drop humanGate and prove the item with that command, or drop the command if only a person can judge it; see docs/consumer-reference.md (plan-not-conforming)`)
     }
   })
   return issues
+}
+// --- plan contract (#752, P-01) ---
+// What a structurally valid, non-gate box must also say. A human gate gets none of these checks (its `command` field is
+// refused by validateAcceptanceItems). String operations only: no regex, no program name.
+const CONTRACT_REF = '; see docs/consumer-reference.md (plan-not-conforming)'
+const isLetter = (c) => c.toLowerCase() !== c.toUpperCase()
+// `command` with every quoted or backslash-escaped character (and the quotes) replaced by `"`, same length.
+function unquotedShape(command) {
+  let shape = ''
+  let quote = ''
+  let escaped = false
+  for (let index = 0; index < command.length; index++) {
+    const c = command[index]
+    if (escaped) { escaped = false; shape += '"'; continue }
+    if (c === '\\' && quote !== '\'') { escaped = true; shape += '"'; continue }
+    if (quote !== '') { if (c === quote) quote = ''; shape += '"'; continue }
+    if (c === '\'' || c === '"') { quote = c; shape += '"'; continue }
+    shape += c
+  }
+  return shape
+}
+// True when the last `;`, newline or `||` branch of the command ends in `true`, `:`, an `echo` word or `exit 0`, which
+// replaces its exit code. Whitespace runs (spaces, tabs) are one space; a `&&` chain hides it only when every link does.
+function hidesExitCode(command) {
+  let shape = unquotedShape(command).trimEnd()
+  while (shape.endsWith(';')) shape = shape.slice(0, -1).trimEnd()
+  let cut = -1
+  let width = 1
+  for (let index = 0; index < shape.length; index++) {
+    if (shape[index] === ';' || shape[index] === '\n') { cut = index; width = 1 }
+    else if (shape[index] === '|' && shape[index + 1] === '|') { cut = index; width = 2; index++ }
+  }
+  if (cut < 0) return false
+  const tail = command.slice(cut + width, shape.length)
+  const tailShape = shape.slice(cut + width)
+  const links = []
+  let from = 0
+  for (let at = tailShape.indexOf('&&'); at >= 0; at = tailShape.indexOf('&&', from)) { links.push(tail.slice(from, at)); from = at + 2 }
+  links.push(tail.slice(from))
+  // A chain keeps the exit code of a failing link: it is hidden only when every link is a hiding form.
+  return links.every((link) => {
+    const words = link.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+    const joined = words.join(' ')
+    return joined === 'true' || joined === ':' || joined === 'exit 0' || words[0] === 'echo'
+  })
+}
+// The first unquoted `<placeholder>` of a command (`<changed files>`), else null. `<in >out` and `<in>out` are two redirections.
+function placeholderIn(command) {
+  const shape = unquotedShape(command)
+  const inName = (c) => isLetter(c) || (c >= '0' && c <= '9') || c === ' ' || c === '_' || c === '-'
+  for (let open = shape.indexOf('<'); open >= 0; open = shape.indexOf('<', open + 1)) {
+    const close = shape.indexOf('>', open + 1)
+    if (close < 0) return null
+    const inner = shape.slice(open + 1, close)
+    const glued = close + 1 < shape.length && (isLetter(shape[close + 1]) || (shape[close + 1] >= '0' && shape[close + 1] <= '9') || '_-./'.includes(shape[close + 1]))
+    if (!glued && inner !== '' && isLetter(inner[0]) && !inner.endsWith(' ') && [...inner].every(inName)) return command.slice(open, close + 1)
+  }
+  return null
+}
+// One sentence per contract defect of the entries validateAcceptanceItems accepted, each naming its item.
+function planContractIssues(entries) {
+  const issues = []
+  entries.forEach((entry, index) => {
+    if (entry.humanGate === true) return
+    const add = (defect) => issues.push(`item ${index + 1}: ${defect}${CONTRACT_REF}`)
+    const command = typeof entry.command === 'string' ? entry.command.trim() : ''
+    if (command === '') add('lacks a command: write the command that decides the box, or flag a human gate if no command can')
+    if (!(Number.isInteger(entry.expectedExit) && entry.expectedExit >= 0 && entry.expectedExit <= 255)) add('lacks a written expected exit code: set expectedExit to the integer (0 to 255) the command must give on the final tree')
+    if (entry.type !== 'change' && entry.type !== 'non-regression') add('lacks a type: set type to change (the command must fail on the base) or non-regression')
+    if (command !== '' && hidesExitCode(command)) add('the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box')
+    const placeholder = placeholderIn(command)
+    if (placeholder !== null) add(`the command is not literal (\`${placeholder}\`): write the command exactly as it runs`)
+  })
+  return issues
+}
+// The script refusals of one Sam return: the structural ones, else the contract ones.
+function itemEntryIssues(entries) {
+  const structural = validateAcceptanceItems(entries)
+  return structural.length > 0 ? structural : planContractIssues(entries)
+}
+// The non-gate items keep the contract fields of their entry. Key order: id, text, humanGate, expectedExit, type.
+function withContract(items, entries) {
+  return items.map((item, index) => (item.humanGate ? item : { ...item, expectedExit: entries[index].expectedExit, type: entries[index].type }))
 }
 // The rendered lines of `items` that the plan text holds neither with their id comment nor without it (the plan gate
 // of #153, now per item). Empty items -> [].
@@ -1181,30 +1306,22 @@ function morganBoxesNote(block) {
   return 'ACCEPTANCE BOXES BY ID: the workflow rendered the checklist into the PR body as these lines (the id of a box is the n of its <!-- ac:n --> comment):\n' + block + '\n' +
     'Quote a box line exactly as it stands in the PR body, its <!-- ac:n --> comment included, wherever you quote one (items, itemOwners). ' +
     'Besides items, return boxes: one { id, proven, proof } per box above; proven is true only when you ran its verification and it passed; proof is the command and its verbatim output. ' +
-    'Return an entry for EVERY box above, including a box that already reads [x] in the PR body (ticked by the workflow at an earlier round, or by the Lead): re-run its verification this round; a box you return no proven entry for this round is not proven, whatever the body shows. ' +
-    'You do not edit the PR body\'s boxes: the workflow ticks by id the boxes you return as proven and never ticks a [human-gate] box, which is settled only when the PR body already shows it checked by a person (your proven means nothing for it). items carries the quoted line of every box you did not prove. ' +
+    'Return an entry for EVERY box above, including a box that already reads [x] in the PR body (ticked by the merge script or by a person): re-run its verification this round; a box you return no proven entry for this round is not proven, whatever the body shows. ' +
+    'You do not edit the PR body\'s boxes, and the workflow ticks none: the merge script replays each command box and ticks it itself at merge. A [human-gate] box is settled only when the PR body already shows it checked by a person (your proven means nothing for it). items carries the quoted line of every box you did not prove. ' +
     'In the comment you post, never write a checkbox line (no open or ticked box): reference boxes as plain bullets or a numbered list by id (ac:n) and end with the exact line `tick in the PR description, not here`. ' +
     'For a human-gate box write `Human gate ac:n: act in the PR description, section Acceptance checklist, item ac:n`. '
 }
 // The sentence of both Morgan prompts that tells her what to put in `items` and when to emit REQUIRED_CHANGES. Without a
-// block (a run with no ids) it is the historical text, byte for byte; with a block the workflow ticks: she ticks none,
+// block (a run with no ids) it is the historical text, byte for byte; with a block the merge script ticks: she ticks none,
 // returns a `boxes` entry for every box (one that reads [x] from an earlier round included) and LGTM needs every box proven.
 function morganItemsRule(block) {
   if (block) {
-    return 'In this run the workflow ticks the boxes, you tick none, and you prove every box again at every round: return in `boxes` one entry for EACH box, including a box that already reads [x] in the PR body (ticked by the workflow at an earlier round, or by the Lead), and re-run its verification; LGTM only when EVERY box is proven in this round (returned in `boxes` with proven true and its proof). ' +
+    return 'In this run you tick no box (the merge script ticks command boxes at merge), and you prove every box again at every round: return in `boxes` one entry for EACH box, including a box that already reads [x] in the PR body (ticked by the merge script or by a person), and re-run its verification; LGTM only when EVERY box is proven in this round (returned in `boxes` with proven true and its proof). ' +
       'For each box you did not prove, put in `items` the **verbatim checklist line** it blocks on (copy the box line exactly, its <!-- ac:n --> comment included — do NOT paraphrase — so a persistent blocker reads identically across rounds). ' +
-      'A box whose line contains the tag `[human-gate]` is a **human-only** item: you cannot verify it and MUST NOT ask Nick to fix it — copy its line verbatim into `items` (tag preserved) and treat it as a human gate, not a code defect; it is settled only when the PR body already shows it checked by a person (your proven means nothing for it). ' +
+      'A box whose text STARTS with the tag `[human-gate]` (right after its id comment; a mention of the tag later in the text does not make it a gate) is a **human-only** item: you cannot verify it and MUST NOT ask Nick to fix it — copy its line verbatim into `items` (tag preserved) and treat it as a human gate, not a code defect; it is settled only when the PR body already shows it checked by a person (your proven means nothing for it). ' +
       'Emit `REQUIRED_CHANGES` whenever any box is not proven (human-gate or not). '
   }
-  return 'For each remaining unticked acceptance box, put in `items` the **verbatim checklist line** it blocks on (copy the box text exactly — do NOT paraphrase — so a persistent blocker reads identically across rounds). Any box whose line contains the tag `[human-gate]` is a **human-only** item: you cannot verify it and MUST NOT tick it or ask Nick to fix it — copy its line verbatim into `items` (tag preserved) and treat it as a human gate, not a code defect. Emit `REQUIRED_CHANGES` whenever any box is unticked (human-gate or not). '
-}
-// #257: the argv of the short tick, `--mode tick-ids`: only the PR number and the ids travel, the script reads the body
-// itself. Pure, no checklist text in it.
-// #631: a bound run adds the digest of the items' block so the script refuses a body whose id lines drifted.
-function tickIdsArgv(pr, ids, blockDigest) {
-  const argv = ['--pr', pr, '--mode', 'tick-ids', '--ids', ids.join(',')]
-  if (typeof blockDigest === 'string') argv.push('--expect-block', blockDigest)
-  return argv
+  return 'For each remaining unticked acceptance box, put in `items` the **verbatim checklist line** it blocks on (copy the box text exactly — do NOT paraphrase — so a persistent blocker reads identically across rounds). Any box whose text STARTS with the tag `[human-gate]` (right after its id comment; a mention of the tag later in the text does not make it a gate) is a **human-only** item: you cannot verify it and MUST NOT tick it or ask Nick to fix it — copy its line verbatim into `items` (tag preserved) and treat it as a human gate, not a code defect. Emit `REQUIRED_CHANGES` whenever any box is unticked (human-gate or not). '
 }
 // --- review attestation (#631): the proven box of a bound run counts only when Morgan executed its exact command ---
 const PROOF_LINE_PREFIX = 'proof-command '
@@ -1311,9 +1428,6 @@ function windowStartTraces(state, round) {
 function recordEmptyTraces(demotedIds, keys, round) {
   return demotedIds.length > 0 && !(Array.isArray(keys) && keys.length > 0) ? [`review-record-empty:${round}`] : []
 }
-function blockDigestText(items) {
-  return items.map((item) => renderLine(item, true, false)).join('\n')
-}
 // The note appended to Morgan's prompt: the nonce marker and one exact line per bound box. '' without a nonce or a bound item.
 function reviewAttestNote(nonce, items, worktree) {
   const bound = (items || []).filter((item) => !item.humanGate && typeof item.command === 'string' && item.command !== '')
@@ -1325,6 +1439,138 @@ function reviewAttestNote(nonce, items, worktree) {
     bound.map((item) => `ac:${item.id}: ${reviewLine(worktree, item.command)}`).join('\n') + '\n'
 }
 // --- acceptanceItems:end ---
+
+// --- frozenList:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// #753: the acceptance list as a frozen, versioned, published artifact. The plan stage publishes one issue comment per version
+// (marker line, one sentence, a fenced json block); only a new plan changes the list, and a new plan that removes or modifies a
+// box owes a written reason for that box (`listChangeReasons`), refused by script otherwise. A previous box is unchanged when a
+// box of the new list has the same id, trimmed text, humanGate, command, expectedExit and type (six fields, #755: a gate tick is carried
+// by id and text, so a box that moved is a changed box; each new box used once);
+// every other previous box is removed-or-modified (indistinguishable by a script) and is keyed by its id in the PREVIOUS published
+// list. String operations only, no regex, no module-level value.
+const FROZEN_LIST_SEE = 'see docs/consumer-reference.md (plan-not-conforming)'
+function frozenListMarker(issueNumber, version) {
+  return `<!-- pipeline-frozen-list:issue-${Number(issueNumber)} v=${Number(version)} -->`
+}
+// The read of the latest published version: the shipped script, run by path (a read probe, like planDigestCommand).
+function frozenListReadCommand(issueNumber) {
+  return `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)}`
+}
+// One item as the published data: the six fields, an absent one left out. Key order: id, text, humanGate, expectedExit, type, command.
+function frozenListItem(item) {
+  const out = { id: item.id, text: String(item.text).trim(), humanGate: item.humanGate === true }
+  if (Number.isInteger(item.expectedExit)) out.expectedExit = item.expectedExit
+  if (typeof item.type === 'string' && item.type !== '') out.type = item.type
+  if (typeof item.command === 'string' && item.command !== '') out.command = item.command
+  return out
+}
+function frozenListTuple(item) {
+  const one = frozenListItem(item)
+  return JSON.stringify([one.id, one.text, one.humanGate, one.command ?? null, one.expectedExit ?? null, one.type ?? null])
+}
+// The reasons of a plan, normalised: [{ id, reason, to? }] with a trimmed reason; a malformed entry is reported in `problems`.
+function frozenListReasonsOf(reasons) {
+  const out = []
+  const problems = []
+  if (reasons === undefined || reasons === null) return { reasons: out, problems }
+  if (!Array.isArray(reasons)) return { reasons: out, problems: ['listChangeReasons must be an array of { id, reason, to? }'] }
+  reasons.forEach((entry, index) => {
+    const reason = entry && typeof entry.reason === 'string' ? entry.reason.trim() : ''
+    if (!entry || !Number.isInteger(entry.id) || reason === '') { problems.push(`listChangeReasons entry ${index + 1} needs an integer id and a non-empty reason`); return }
+    out.push(Number.isInteger(entry.to) ? { id: entry.id, reason, to: entry.to } : { id: entry.id, reason })
+  })
+  return { reasons: out, problems }
+}
+// #881: Sam writes the items file by hand and may double the backslash of a `\uXXXX` escape, so the file holds six characters
+// where her returned items hold one. These read such a sequence as its character; the caller (templates/frozen-list.cjs) keeps
+// the result only when its digest is the engine's, so a command that really holds such a sequence is never rewritten.
+function unescapedText(value) {
+  const parts = value.split('\\u')
+  let out = parts[0]
+  for (const part of parts.slice(1)) {
+    const hex = part.slice(0, 4)
+    const isHex = hex.length === 4 && [...hex.toLowerCase()].every((c) => '0123456789abcdef'.includes(c))
+    out += isHex ? String.fromCodePoint(Number.parseInt(hex, 16)) + part.slice(4) : `\\u${part}`
+  }
+  return out
+}
+function unescapedItemsData(data) {
+  return JSON.parse(JSON.stringify(data), (key, value) => (typeof value === 'string' ? unescapedText(value) : value))
+}
+// The comparison of the previous published list ({ version, items } or null) with the new items: { kept: [{ from, to }],
+// changed: [{ from, reason?, to? }] (a previous box no new box matches, with the written reason when there is one), added: [to] }.
+function diffFrozenList(previous, items, reasons) {
+  const previousItems = previous && Array.isArray(previous.items) ? previous.items : []
+  const used = new Set()
+  const kept = []
+  const changed = []
+  const written = frozenListReasonsOf(reasons).reasons
+  for (const old of previousItems) {
+    const tuple = frozenListTuple(old)
+    const match = items.find((item) => !used.has(item.id) && frozenListTuple(item) === tuple)
+    if (match) { used.add(match.id); kept.push({ from: old.id, to: match.id }); continue }
+    const given = written.find((entry) => entry.id === old.id)
+    changed.push(given ? { from: old.id, reason: given.reason, ...(given.to !== undefined ? { to: given.to } : {}) } : { from: old.id })
+  }
+  return { kept, changed, added: items.filter((item) => !used.has(item.id)).map((item) => item.id) }
+}
+// The script refusals of a new list against the previous one: [] when nothing is owed. One message per removed-or-modified box
+// without a reason (naming its `ac:N` in the previous list), one per reason for an id the previous list lacks, one per `to` that is
+// not an id of the new list, one per malformed entry. Each ends with the pointer to its consumer-reference entry.
+function frozenListIssues(previous, items, reasons) {
+  if (!previous || !Array.isArray(previous.items) || previous.items.length === 0) return []
+  const parsed = frozenListReasonsOf(reasons)
+  const issues = parsed.problems.map((problem) => `${problem}; ${FROZEN_LIST_SEE}`)
+  const previousIds = previous.items.map((item) => item.id)
+  const newIds = items.map((item) => item.id)
+  for (const entry of parsed.reasons) {
+    if (!previousIds.includes(entry.id)) issues.push(`listChangeReasons names ac:${entry.id}, which is not a box of the published list (version ${previous.version}, ids ${previousIds.join(', ')}); ${FROZEN_LIST_SEE}`)
+    if (entry.to !== undefined && !newIds.includes(entry.to)) issues.push(`listChangeReasons ac:${entry.id} has to=${entry.to}, which is not a box of your new list (ids ${newIds.join(', ')}); ${FROZEN_LIST_SEE}`)
+  }
+  for (const entry of diffFrozenList(previous, items, reasons).changed) {
+    if (entry.reason !== undefined) continue
+    const old = previous.items.find((item) => item.id === entry.from)
+    issues.push(`ac:${entry.from} of the published list (version ${previous.version}) is removed or modified in your new list and has no written reason: "${String(old.text).trim().slice(0, 100)}"; add { id: ${entry.from}, reason } to listChangeReasons, one entry per such box, keyed by its id in the published list; ${FROZEN_LIST_SEE}`)
+  }
+  return issues
+}
+// The published comment body of one version: marker line, one sentence, the fenced json block (one item per line).
+function renderFrozenList({ issue: issueNumber, version, items, reasons, diff, expectedBranchName: recordedBranch }) {
+  const stored = frozenListReasonsOf(reasons).reasons.filter((entry) => diff.changed.some((c) => c.from === entry.id))
+  const json = '{\n' + [
+    `"version":${Number(version)}`,
+    ...(typeof recordedBranch === 'string' && recordedBranch !== '' ? [`"expectedBranchName":${JSON.stringify(recordedBranch)}`] : []),
+    `"items":[\n${items.map((item) => JSON.stringify(frozenListItem(item))).join(',\n')}\n]`,
+    `"reasons":${JSON.stringify(stored)}`,
+    `"diff":${JSON.stringify(diff)}`,
+  ].join(',\n') + '\n}'
+  return `${frozenListMarker(issueNumber, version)}\nAgent note (not decided by the owner): version ${Number(version)} of the frozen acceptance list of issue #${Number(issueNumber)}, published by the engine at plan approval; it changes only through a new plan.\n\n\`\`\`json\n${json}\n\`\`\`\n`
+}
+// The lines the read script printed -> { list: { version, items } | null, unread }. unread = the script reported an error, or the
+// highest version does not have the published shape; no line at all is { list: null, unread: false }.
+function latestFrozenList(lines) {
+  const rows = (Array.isArray(lines) ? lines : []).map((l) => String(l ?? '').trim()).filter((l) => l !== '')
+  if (rows.length === 0) return { list: null, unread: false }
+  if (rows.some((row) => row === 'FROZEN-LIST-ERROR')) return { list: null, unread: true }
+  let best = null
+  for (const row of rows) {
+    let parsed = null
+    try { parsed = JSON.parse(row) } catch (error) { parsed = null }
+    if (parsed && Number.isInteger(parsed.version) && parsed.version >= 1 && (best === null || parsed.version > best.version)) best = parsed
+  }
+  const valid = best !== null && Array.isArray(best.items) && best.items.length > 0 && best.items.every((item, index) => item && item.id === index + 1 && typeof item.text === 'string' && item.text.trim() !== '' && typeof item.humanGate === 'boolean')
+  const list = valid ? { version: best.version, items: best.items.map(frozenListItem) } : null
+  if (list && typeof best.expectedBranchName === 'string' && best.expectedBranchName !== '') list.expectedBranchName = best.expectedBranchName
+  return list ? { list, unread: false } : { list: null, unread: true }
+}
+// The block Sam's plan-stage prompt carries when a list is already published ('' otherwise).
+function frozenListPromptBlock(previous) {
+  if (!previous || !Array.isArray(previous.items) || previous.items.length === 0) return ''
+  const rows = previous.items.map((item) => `- ac:${item.id}${item.humanGate ? ' [human-gate]' : ''} ${String(item.text).trim()}${item.command ? ` | command: ${item.command} | exit: ${item.expectedExit} | type: ${item.type}` : ''}`)
+  return `\n\nPUBLISHED ACCEPTANCE LIST (version ${previous.version}, frozen; it changes only through a plan):\n${rows.join('\n')}\n` +
+    'A box of this list that your new list removes or modifies (any change of its text, gate tag, command, expected exit code or type) needs one entry { id, reason } in `listChangeReasons`, keyed by its id in THIS list, with a non-empty reason; add `to` (the id of its replacement in your new list) when there is one. Adding a box needs no entry.'
+}
+// --- frozenList:end ---
 
 // ---------------------------------------------------------------------------
 // GH Project config (IDs supplied by the project — see config.ghProject)
@@ -1339,7 +1585,7 @@ const PROJECT_STATUS_OPTIONS = ghProject.statusOptions || {}
 
 const SAM = {
   type: 'object',
-  required: ['decision', 'plan'],
+  required: ['decision', 'plan', 'acceptanceItems'],
   properties: {
     decision: { enum: ['GO', 'NO-GO'] },
     plan: { type: 'string', description: 'Full plan text — the hand-off payload Nick & Morgan consume verbatim' },
@@ -1358,6 +1604,19 @@ const SAM = {
         '— never a partial/residual issue (that one stays open, with a forward-reference comment ' +
         'instead of a Closes #). Empty/omitted when this plan is not a bundled/epic dispatch.',
     },
+    listChangeReasons: {
+      type: 'array',
+      description: 'Issue #753: only when the prompt shows a PUBLISHED ACCEPTANCE LIST. One entry per box of that list that your new list removes or modifies, keyed by its id in the published list; adding a box needs none.',
+      items: {
+        type: 'object',
+        required: ['id', 'reason'],
+        properties: {
+          id: { type: 'integer', description: 'The id of the box in the published list.' },
+          reason: { type: 'string', description: 'Why the box is removed or modified; non-empty.' },
+          to: { type: 'integer', description: 'Optional: the id of the box that replaces it in your new list.' },
+        },
+      },
+    },
     acceptanceChecklist: {
       type: 'string',
       description: 'Legacy form (issue #97 amendment rounds, personas older than #182): verbatim ' +
@@ -1366,14 +1625,16 @@ const SAM = {
     acceptanceItems: {
       type: 'array',
       description: 'Issue #182: the acceptance checklist as data, one entry per item in checklist order ' +
-        '(the FULL list again on a plan-amendment round). The workflow validates, numbers and renders them.',
+        '(the FULL list again on a plan-amendment round; a NO-GO returns []). The workflow validates, numbers and renders them.',
       items: {
         type: 'object',
         required: ['text'],
         properties: {
           text: { type: 'string', description: 'ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them).' },
           humanGate: { type: 'boolean', description: 'true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; never together with a command.' },
-          command: { type: 'string', description: 'The command that proves the item, when there is one.' },
+          command: { type: 'string', description: 'The command that proves the item; required on a non-gate item.' },
+          expectedExit: { type: 'integer', description: 'Required on a non-gate item: the exit code the command must give on the final tree.' },
+          type: { enum: ['change', 'non-regression'], description: 'Required on a non-gate item: change (the command must fail on the base) or non-regression.' },
         },
       },
     },
@@ -1402,9 +1663,9 @@ const MORGAN = {
       type: 'array',
       description: 'Issues #182, #183: one entry per acceptance box the task prompt lists with an `<!-- ac:n -->` id. ' +
         'id = that n; proven is true only when you ran the box\'s verification and it passed; proof = the command and ' +
-        'its verbatim output. You do not edit the PR body\'s boxes: the workflow ticks by id the boxes you return as ' +
-        'proven and never ticks a `[human-gate]` box (a `[human-gate]` box is proven only when the PR body already ' +
-        'shows it checked by a person). Omit when the prompt lists no ids.',
+        'its verbatim output. You do not edit the PR body\'s boxes (the merge script ticks command boxes at merge); ' +
+        'a `[human-gate]` box is proven only when the PR body already shows it checked by a person. Omit when the ' +
+        'prompt lists no ids.',
       items: {
         type: 'object',
         properties: {
@@ -1938,6 +2199,7 @@ function resolveWorktreeRoot({ env: environment = {}, configLocal: localConfig =
 // Composes the reviewer-facing staleness warning for a shared worktree whose base is behind the
 // remote base branch. Pure: no I/O, no closure over simulate/config/trace. Returns '' when
 // the worktree is fresh or the count is unknown — so a fresh run's prompts are byte-identical.
+// A non-empty note ends with a space so the next prompt chunk never glues to it.
 function worktreeFreshnessNote(behind, baseBranchName) {
   const n = Number(behind)
   if (!Number.isFinite(n) || n <= 0) return ''
@@ -1953,7 +2215,7 @@ function worktreeFreshnessNote(behind, baseBranchName) {
     `3) when local and CI disagree, the CI raw log is the source of truth (gh run view <run-id> --log), ` +
     `not the local count; ` +
     `4) do not rebase, reset or otherwise move the worktree to reconcile the numbers — the frozen base ` +
-    `is deliberate.`
+    `is deliberate. `
   )
 }
 // --- worktreeFreshnessNote:end ---
@@ -2191,6 +2453,18 @@ function subIssuesGate(openSubIssues, absorbedIssues) {
 }
 // --- subIssuesGate:end ---
 
+// --- closingLine:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// The ONE place the first line of a PR body is built (#656). `parentIssue` is the parent of the dispatched issue (the hook-written
+// `epic` argument): it is named `Refs`, never with a closing keyword, even when the run's issue is its last open child, because the
+// open children counted at Dev time do not prove the parent's own scope is done.
+function closingLine(issueNumber, ownBlocked, absorbedIssues, parentIssue) {
+  const parent = parentIssue ? String(parentIssue) : ''
+  const own = ownBlocked ? `(see #${issueNumber})` : `Closes #${issueNumber}`
+  const children = absorbedIssues.filter(n => String(n) !== parent).map(n => `Closes #${n}`)
+  return [own, ...children, ...(parent ? [`Refs #${parent}`] : [])].join(', ')
+}
+// --- closingLine:end ---
+
 // --- planFreshnessNote:start --- (pure & self-contained — keep extractable by the consuming project's tests)
 // Composes the Nick-facing plan-freshness warning (#103) — same shape/contract as
 // worktreeFreshnessNote above: pure, no I/O, no closure over simulate/config/trace. Returns ''
@@ -2404,7 +2678,8 @@ function agentDeathRouting(role, attempt, maxAttempts = 2) {
 // ---------------------------------------------------------------------------
 
 // #182: an OBJECT value of simulate.probes.sam is a per-attempt map of partial Sam returns, keyed like planCheck's: the
-// plan-verification attempt, or the review round of a plan amendment. GO / NO-GO / DIE keep their meaning; no new key.
+// plan-verification attempt, or the review round of a plan amendment (a retry of the amendment after a script refusal is
+// keyed `<round>.<attempt>`, e.g. `2.2`). GO / NO-GO / DIE keep their meaning; no new key.
 const samAttemptFixture = (round) => { const fx = simulate.probes?.sam; return (fx !== null && typeof fx === 'object' && fx[round]) || {} }
 
 function simFixture(role, round = 0, pullRequestNumber = null) {
@@ -2658,10 +2933,12 @@ const PROBES = {
 const PROBE_PERSONA =
   'You are probe, a mechanical copier. You have ONE tool: Bash. Run each given probe-run.cjs command ' +
   'EXACTLY as given, once, in the order given, as-is: never edit, re-quote, add flags, wrap or merge them. ' +
-  'The first prints exactly one line starting with "PROBE ": answer it verbatim as line. The second prints ' +
+  'The only other command you may run is a `lgtmgate-ready-replay` line given in the prompt: run it as-is, once, ' +
+  'with the Bash timeout set to 600000, then the probe-run commands even if it fails or is refused. ' +
+  'The first probe-run command prints exactly one line starting with "PROBE ": answer it verbatim as line. The second prints ' +
   'exactly one line starting with "VERIFY ": answer it verbatim as verify. Copy character for character; ' +
-  'never summarize, reformat, judge, retry or run any other command. If a command is not a probe-run.cjs ' +
-  'invocation, run nothing and answer "" for both fields; if a command printed no such line answer "" for that field.'
+  'never summarize, reformat, judge, retry or run any other command. If a command is neither a probe-run.cjs ' +
+  'invocation nor that `lgtmgate-ready-replay` line, run nothing and answer "" for both fields; if a command printed no such line answer "" for that field.'
 
 const PROBE_RELAUNCH = 'relaunch at the same entryStage; if it repeats, capture the run and check that the plugin hooks are enabled and the lgtmgate:probe agent type resolves'
 // Lead-facing text for the fail-closed reasons that reach probeReason (#82, #420). agent-death ends provision-died: no hint.
@@ -2694,6 +2971,7 @@ const PROBE_SCHEMA = {
 const PROBE_LINE = /^PROBE name=(\S+) exit=(-?\d+) sha=([0-9a-f]{64}) cmd=([0-9a-f]{64}) json=(.*)$/
 const sanitizeProbeToken = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, '-')
 const VERIFY_OK = /^VERIFY ok line=(PROBE .*)$/
+const VERIFY_OK_DIGEST = /^VERIFY ok linesha=([0-9a-f]{64})$/
 const VERIFY_FAIL = /^VERIFY fail reason=([a-z-]+)$/
 const SAFE_PROBE_TOKEN = /^[A-Za-z0-9._-]+$/
 function parseProbeLine(line) {
@@ -2709,6 +2987,8 @@ function parseVerifyLine(line) {
   const t = line.trim()
   const ok = t.match(VERIFY_OK)
   if (ok) return { ok: true, line: ok[1] }
+  const digest = t.match(VERIFY_OK_DIGEST)
+  if (digest) return { ok: true, lineSha: digest[1] }
   const bad = t.match(VERIFY_FAIL)
   return bad ? { ok: false, reason: bad[1] } : null
 }
@@ -2771,14 +3051,13 @@ function sha256Hex(string_) {
 
 // --- probeNotRun:start --- (#478, pure)
 // probe-run's refusal record prints exit -1, the empty-output digest and a `refused:` cmd digest: nothing was executed.
-// A read probe names it command-not-run (retried once by the engine); a gated write keeps cmd-mismatch, which tickAcceptanceBoxes
-// retries once (#212).
+// A read probe names it command-not-run (retried once by the engine); a gated write keeps cmd-mismatch and is never rerun here.
 const EMPTY_OUTPUT_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 function probeNotRun(parsed, want, gated) { return !gated && parsed.exit === -1 && parsed.sha === EMPTY_OUTPUT_SHA256 && parsed.cmd !== want }
 // --- probeNotRun:end ---
 
 // --- probeRetryable:start --- (#678, pure)
-// A read probe whose copy check failed is side-effect free, so it runs once more with a fresh agent; a gated write never does (tickAcceptanceBoxes retries it, #212).
+// A read probe whose copy check failed is side-effect free, so it runs once more with a fresh agent; a gated write never does.
 function probeRetryable(reason, gated) {
   if (gated) return false
   return ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify', 'unparseable-line'].includes(reason)
@@ -2786,8 +3065,8 @@ function probeRetryable(reason, gated) {
 // --- probeRetryable:end ---
 
 // --- base64Utf8:start --- (pure & self-contained: standard padded base64 of the UTF-8 bytes, one line; the runtime has no Buffer)
-// #212: a long multi-line block travels on a command line as ONE token a copier cannot reflow; pr-write.sh decodes it
-// (--text-b64). Same UTF-8 byte loop as sha256Hex; no regex.
+// #212, #338: a command travels on a command line as ONE token a copier cannot reflow; probe-run decodes it
+// (--cmd-b64). Same UTF-8 byte loop as sha256Hex; no regex.
 function base64Utf8(string_) {
   const bytes = []
   for (const ch of String(string_)) {
@@ -2805,6 +3084,13 @@ function base64Utf8(string_) {
     out += A[(n >> 18) & 63] + A[(n >> 12) & 63] + (index + 1 < bytes.length ? A[(n >> 6) & 63] : '=') + (index + 2 < bytes.length ? A[n & 63] : '=')
   }
   return out
+}
+// #846: a command sent as base64 is first completed with spaces (ignored by the shell) until its token ends with canonical
+// `==`: the probe agent mis-copies the end of an unpadded token, and of one with `=` appended by hand
+function padForBase64(command) {
+  let padded = String(command)
+  while (!base64Utf8(padded).endsWith('==')) padded += ' '
+  return padded
 }
 // --- base64Utf8:end ---
 
@@ -3031,11 +3317,80 @@ function sessionRootVerdict({ probeFailed, exit, lines }) {
 function gitDirectoryNotWritableDetail({ gitDir: gitDirectory, sessionRoot: startRoot, writeError }) {
   const message = writeError ? `the write probe said: ${writeError}` : 'the write probe gave no message'
   const start = startRoot ? `the session starting directory is ${startRoot}` : 'the session starting directory was not passed (sessionRoot)'
-  return `The git directory of the worktree (${gitDirectory || 'unknown'}) cannot be written; ${message}; ${start}. Cause: from Claude Code 2.1.323 the tooling sandbox refuses git worktree add and writes under .git/worktrees/ when the session starting directory is the repository or one of its linked worktrees. Remedy: create the worktree from a session started outside the repository, or run only that command outside the sandbox, then drive the run from the worktree; never create a worktree from a linked worktree; see docs/consumer-reference.md, Run reasons, worktree-git-dir-not-writable`
+  return `The git directory of the worktree (${gitDirectory || 'unknown'}) cannot be written; ${message}; ${start}. Cause: from Claude Code 2.1.323 the tooling sandbox refuses git worktree add and writes under .git/worktrees/ when the session starting directory is the repository or one of its linked worktrees. Remedy: create the worktree with claude -w issue-<N> from the main checkout, never from a linked worktree, and drive the run from it; the full remedy is in docs/consumer-reference.md, Run reasons, worktree-git-dir-not-writable`
 }
 // --- gitDirNotWritable:end ---
 
-async function probe(name, command, { label, round = 0, onFail, noReuse = false, gateCmd: gateCommand = false, b64 = false } = {}) {
+// --- readyReplay:start --- (pure & self-contained, no regex — keep extractable by the consuming project's tests)
+// #823: the proofs of the frozen list are replayed after the LGTM, by ONE bare plugin command (bin/lgtmgate-ready-replay):
+// a permission rule and the sandbox exception match the text of a Bash call, so it takes no `cd`, no `&&`, no redirect and is
+// not run through probe-run.cjs. The script leaves one result line in the worktree; an attested probe reads it back.
+function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false, engineVersion = '' }) {
+  const q = (x) => `'${String(x).split("'").join("'\\''")}'`
+  const repositoryFlag = repositoryName ? ` -R ${q(repositoryName)}` : ''
+  // #889: the script refuses a plugin version other than the engine's (a stale bin/ earlier on the PATH)
+  const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
+}
+// `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or -> [<box codes>]` -> null for anything else, another call's token
+// included.
+function readyReplayResult(lines, token) {
+  const line = Array.isArray(lines) && lines.length === 1 && typeof lines[0] === 'string' ? lines[0] : ''
+  const [tag, seen, exit, sandbox, steps, names, boxCodes, ...rest] = line.split(' ')
+  if (tag !== 'REPLAY' || seen !== token || !names || rest.length > 0) return null
+  if (boxCodes !== undefined && (boxCodes === '' || !boxCodes.split('').every((c) => '0123456789-:,'.includes(c)))) return null
+  if (!['0', '1', '3', '4'].includes(exit) || !['yes', 'no'].includes(sandbox) || !Number.isInteger(Number(steps))) return null
+  return { exit: Number(exit), sandbox, steps: Number(steps), names: names === '-' ? [] : names.split(','), ...(boxCodes ? { boxCodes } : {}) }
+}
+// -> { replay: 'green' | 'none' } when the run is ready, else { reason, refusal, sandbox } of an escalation. A red in a sandbox,
+// or a step longer than a slice (exit 4 here means a slice that got no further), says nothing certain: same remedy, one reason.
+function readyReplayVerdict(result) {
+  if (!result) {
+    return {
+      reason: 'replay-not-run',
+      refusal: null,
+      sandbox: null,
+    }
+  }
+  const { exit, sandbox, names } = result
+  if (exit === 0) return { replay: 'green' }
+  if (names.includes('ready-unlinked')) return { replay: 'none' }
+  const refusal = (exit === 3 ? names[names.length - 1] : names[0]) || null
+  const own = names.find((name) => ['replay-write', 'replay-config', 'replay-body'].includes(name))
+  if (own) return { reason: own, refusal: own, sandbox }
+  if (exit === 4 || names.includes('replay-slice') || sandbox === 'yes') {
+    return {
+      reason: 'replay-sandbox-red',
+      refusal,
+      sandbox,
+    }
+  }
+  // #824: what the records say about the red wins over the box refusal it came from
+  const reason = ['replay-proof-wrong-twice', 'replay-proof-wrong'].find((name) => names.includes(name)) || refusal
+  if (reason) return { reason, refusal: reason, sandbox, ...(result.boxCodes ? { boxCodes: result.boxCodes } : {}) }
+  return {
+    reason: 'replay-precheck',
+    refusal,
+    sandbox,
+  }
+}
+// #824: the red boxes of a replay as the lines Nick, Theo and Sam read. `items` is the frozen list when the run holds it,
+// `codes` the `id:expected:first:final:old` entries of the replay.
+function replayBoxLines(items, codes) {
+  const known = (value) => value !== undefined && value !== '' && value !== '-'
+  const lines = String(codes || '').split(',').filter(Boolean).map((entry) => {
+    const [id, expected, first, final, old] = entry.split(':')
+    const item = (Array.isArray(items) ? items : []).find((candidate) => String(candidate.id) === id)
+    const proof = item?.command ? `\`${item.command}\`` : item?.text
+    const got = known(final) ? `got ${final} (first ${first})` : 'no final code'
+    return `<!-- ac:${id} --> ${proof ? `${proof}, ` : ''}expected ${known(expected) ? expected : 'unknown'}, ${got}, old version ${known(old) ? old : 'not run'}`
+  })
+  return lines.length > 0 ? lines : ['the proof replay names no box: read the latest proof replay comment on the pull request']
+}
+// --- readyReplay:end ---
+
+// `lead` (#823): one bare command the agent runs before the two probe-run commands, on the first attempt only.
+async function probe(name, command, { label, round = 0, onFail, noReuse = false, gateCmd: gateCommand = false, b64 = false, lead } = {}) {
   if (!isSafeProbeToken(name) || !isSafeProbeToken(label)) {
     throw new Error(`probe: unsafe name/label (${JSON.stringify(name)} / ${JSON.stringify(label)})`)
   }
@@ -3044,20 +3399,35 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     throw new Error(`probe ${name}/${label}: ${reason}`)
   }
   if (!config.probeRunPath && !pluginRoot) return fail('probe-run-not-found')
-  const want = sha256Hex(command)
-  // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`
-  // b64 (#338): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
-  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: command, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 ? base64Utf8(command) : undefined })
+  const sent = b64 || gateCommand ? padForBase64(command) : command
+  const want = sha256Hex(sent)
+  // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
+  // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
+  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
+  const typedAsGiven = 'without editing or re-quoting them. Each command is one line and nothing follows its last character'
+  const asGiven = `from the worktree "${worktreePath}", ${typedAsGiven}`
   const prompt =
-    `Run EXACTLY these two commands once each, in this order, from the worktree "${worktreePath}", without editing or re-quoting them. Each command is one line and nothing follows its last character:\n\n` +
+    `Run EXACTLY these two commands once each, in this order, ${asGiven}:\n\n` +
     `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
     `The first prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
     `The second prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
     `Never judge or retry; if a command printed no such line, answer "" for that field.`
+  // #823: numbered 0 so the two probe-run commands keep their places; a retry only reads (the lead command is never rerun)
+  const leadPrompt = lead === undefined ? null
+    : `Run EXACTLY these three commands once each, in this order (0, 1, 2), ${typedAsGiven}. ` +
+      `Command 0 is typed exactly as written, with no \`cd\`; commands 1 and 2 run from the worktree "${worktreePath}". ` +
+      `Run command 0 with the Bash timeout set to 600000; run commands 1 and 2 even if command 0 fails or is refused:\n\n` +
+      `0. ${lead}\n1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
+      `Command 1 prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
+      `Command 2 prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
+      `Never judge or retry; if a command printed no such line, answer "" for that field.`
+  let first = leadPrompt
   // One probe-agent invocation; returns { parsed } or { reason, stderr } (never calls fail itself).
   const attempt = async () => {
     trace.push(`probe:${name}:haiku`)
-    const result = await callAgentSafe('probe', prompt,
+    const sentPrompt = first || prompt
+    first = null
+    const result = await callAgentSafe('probe', sentPrompt,
       { agentType: 'lgtmgate:probe', schema: PROBE_SCHEMA, label: `probe-${issue}-${name}-${label}-r${round}`, model: 'haiku', personaFallback: PROBE_PERSONA }, round)
     if (isAgentDeath(result)) return { reason: 'agent-death' }
     const parsed = parseProbeLine(result && result.line)
@@ -3072,6 +3442,10 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     const verified = parseVerifyLine(result && result.verify)
     if (!verified) return { reason: 'unparseable-verify' }
     if (!verified.ok) return { reason: verified.reason === 'no-attestation' ? 'no-attestation' : `verify-${verified.reason}` }
+    // #699: the digest form carries the sha256 of the recorded PROBE line; the copied line (already checked for name and cmd above) must hash to it
+    if (verified.lineSha !== undefined) {
+      return verified.lineSha === sha256Hex(String(result.line).trim()) ? { parsed } : { reason: 'line-mismatch' }
+    }
     const vp = parseProbeLine(verified.line)
     if (!vp || vp.sha !== parsed.sha) return { reason: 'sha-mismatch' }
     if (vp.cmd !== want) return { reason: 'cmd-mismatch' }
@@ -3098,12 +3472,42 @@ let planReferenceStale = false
 let planDigestPinned = null
 let commandsDigestPinned = null
 function resetPlanReference() { planReferenceMemo = undefined; planReferenceStale = true; planDigestPinned = null; commandsDigestPinned = null }
-// One node program: sha256 of the artifact bytes, then sha256 of its `proof-command `-prefixed lines (same rule as proofLinesOf).
-const PLAN_ARTIFACT_JS = 'try{var fs=require("fs");var cr=require("crypto");var b=fs.readFileSync(process.argv[1]);var nl=String.fromCharCode(10);var cr13=String.fromCharCode(13);var ls=b.toString("utf8").split(nl).map(function(l){return l.endsWith(cr13)?l.slice(0,-1):l}).filter(function(l){return l.startsWith("proof-command ")}).join(nl);console.log(cr.createHash("sha256").update(b).digest("hex"));console.log(cr.createHash("sha256").update(ls).digest("hex"))}catch(e){console.log("PLAN-DIGEST-ERROR")}'
+// --- planDigest:start --- (pure & self-contained — keep extractable by the flow suite)
+// #700: the plan-artifact and plan-digest reads run templates/plan-digest.cjs by path (#490 remedy, #546 gate path), so the
+// b64 token the probe agent copies stays short; the script reads .pipeline/plans/issue-<N>-sam.md under the probe's cwd.
+function planDigestCommand(issueNumber) {
+  return `node "$LGTMGATE_TEMPLATES/plan-digest.cjs" ${Number(issueNumber)}`
+}
+// --- planDigest:end ---
 async function readPlanArtifact() {
-  const r = await probe('lines', `node -e ${shellSingleQuote(PLAN_ARTIFACT_JS)} ${shellSingleQuote(planPath)}`, { label: 'plan-artifact', noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+  const r = await probe('lines', planDigestCommand(issue), { label: 'plan-artifact', noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
   const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines.map((l) => String(l ?? '').trim()) : []
   return lines.length >= 2 && isHex64(lines[0]) && isHex64(lines[1]) ? { digest: lines[0], linesDigest: lines[1] } : null
+}
+// #753: the latest published version of the frozen list -> { list, unread }; { list: null, unread: false } under simulate,
+// dryRun and probeOnly (no filesystem or GitHub there). An unreadable answer is tried once more (#798); each failed attempt
+// is traced frozen-list-unread, and unread: true after the second one stops the run at the caller.
+async function readFrozenList(label) {
+  if (simulate || dryRun || probeOnly) return { list: null, unread: false }
+  const readOnce = async (round) => {
+    const r = await probe('lines', frozenListReadCommand(issue), { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+    const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+    const read = lines === null ? { list: null, unread: true } : latestFrozenList(lines)
+    if (read.unread) trace.push('frozen-list-unread')
+    return read
+  }
+  const first = await readOnce(0)
+  return first.unread ? readOnce(1) : first
+}
+function frozenListUnread() {
+  return {
+    reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
+  }
+}
+function frozenListAbsent() {
+  return {
+    reason: `frozen-list-absent: issue #${issue} has no published acceptance list and the branch ${expectedBranchName} is linked to it, so its pull request could not merge; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-absent)`,
+  }
 }
 // Plan gate of the contract (#631): clears the pins, then -> the issues (a plan with no proof-command line has none).
 async function checkProofLines(items, returnedPlan) {
@@ -3133,8 +3537,7 @@ async function planReferenceFor(textInHand) {
   } else if (planDigestPinned !== null) {
     digest = planDigestPinned
   } else {
-    const js = 'try{console.log(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))}catch(e){console.log("PLAN-DIGEST-ERROR")}'
-    const r = await probe('lines', `node -e ${shellSingleQuote(js)} ${shellSingleQuote(planPath)}`, { label: 'plan-digest', noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+    const r = await probe('lines', planDigestCommand(issue), { label: 'plan-digest', noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
     const line = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? String(r.json.lines[0] ?? '').trim() : ''
     if (isHex64(line)) digest = line
   }
@@ -3153,7 +3556,8 @@ async function planReferenceFor(textInHand) {
 
 // preflightProbe (#83): the pre-Dev / branch-guard reads as ONE probe (scripts/runtime/preflight.sh, parser
 // `preflight`). mode 'dev' | 'branch'; returns the parsed object, or null on any failure (fail-open,
-// like the reads it replaces). The script sits next to probe-run.cjs.
+// like the reads it replaces); a failure after the probe's one retry leaves a `probe-failed:preflight:<mode>:<reason>`
+// trace entry (#701), the fail-open itself is unchanged. The script sits next to probe-run.cjs.
 const probeScriptPath = (file) => {
   const runPath = config.probeRunPath ?? (pluginRoot ? pluginRoot + '/scripts/runtime/probe-run.cjs' : worktreePath + '/scripts/runtime/probe-run.cjs')
   return runPath.slice(0, runPath.lastIndexOf('/') + 1) + file
@@ -3166,10 +3570,11 @@ async function preflightProbe(modeName, label, argv) {
     const r = await probe('preflight', command, {
       label,
       noReuse: true,   // live state: a stored record from an earlier launch must never answer (#83)
-      onFail: (reason) => { log(`preflight probe (${modeName}): ${reason} — fail-open`); return null },
+      onFail: (reason) => { trace.push(`probe-failed:preflight:${modeName}:${reason}`); log(`preflight probe (${modeName}): ${reason} — fail-open`); return null },
     })
     return r && r.json && !r.json.error && r.json.mode === modeName ? r.json : null
   } catch (error) {
+    trace.push(`probe-failed:preflight:${modeName}:threw`)
     log(`preflight probe (${modeName}) failed (${error.message}) — fail-open`)
     return null
   }
@@ -3216,10 +3621,30 @@ async function prWrite(op, label, round, argv) {
   return out
 }
 
+// #831: only an earlier replay can have ticked the boxes or taken the pull request out of draft, so a run that inherited a list
+// puts it back, once, before its first change by Nick (the publication of a new list does it itself, in pr-write.sh).
+// -> null to go on, else the result of the run: Nick is never called on a pull request that stayed ready.
+let pullRequestRedrafted = false
+async function redraftBeforeNick(facts = {}) {
+  if (!publishedListInherited || pullRequestRedrafted || simulate || dryRun || probeOnly) return null
+  let written = null
+  for (let attempt = 0; attempt < 2 && (!written || written.result === 'failed'); attempt++) {
+    written = await prWrite('redraft', 'redraft', attempt, ['--branch', expectedBranchName])
+  }
+  if (written && written.result !== 'failed') { pullRequestRedrafted = true; return null }
+  const cause = written ? written.reason : prWriteFailure
+  await updateStatus('Blocked')
+  return finish(STATUS['escalate'], {
+    reason: 'redraft-failed',
+    detail: `the pull request of ${expectedBranchName} could not be put back in draft (${cause}); Nick was not called; see docs/consumer-reference.md (redraft-failed)`,
+    ...facts, issue, trace,
+  })
+}
+
 // runState (#502): the per-run state file `.pipeline/issue-<N>.json` of the MAIN checkout, written through the pr-write probe
 // (op run-state) so the Stop watchdog and the SessionStart stub see this run: `plan|dev|review` while it runs, the STATUS
 // value on exit. Fail-open; never writes in simulate, dryRun or probeOnly. prWrite resets the shared prWriteFailure
-// (read by tickAcceptanceBoxes), so it is saved and restored here.
+// (read by the frozen list publish), so it is saved and restored here.
 async function runState(state) {
   if (simulate || dryRun || probeOnly) return
   if (state === lastRunState) return
@@ -3228,6 +3653,55 @@ async function runState(state) {
   const savedFailure = prWriteFailure
   try {
     await prWrite('run-state', 'run-state-' + sanitizeProbeToken(state), 0, ['--issue', issue, '--status', state])
+  } finally {
+    prWriteFailure = savedFailure
+  }
+}
+
+// issueBodyListArguments (#900): the pr-write `issue-body` arguments, or null when nothing is to be written: the opt-in key
+// `config.issueBodyList` must be exactly true and the rendered list a non-empty string.
+function issueBodyListArguments(listText) {
+  if (config.issueBodyList !== true || typeof listText !== 'string' || listText.trim() === '') return null
+  return ['--number', issue, '--text', listText]
+}
+
+// writeIssueBodyList (#900): at plan-ready only, put Sam's list in the acceptance block of the issue body (opt-in). Best effort:
+// one attempt, the result is traced and logged, and a failed or skipped write changes nothing of the run.
+async function writeIssueBodyList() {
+  if (simulate || dryRun || probeOnly) return
+  const argv = issueBodyListArguments(samAcceptanceItems ? renderChecklist(samAcceptanceItems) : '')
+  if (argv === null) return
+  const savedFailure = prWriteFailure
+  try {
+    const written = await prWrite('issue-body', 'issue-body-list', 0, argv)
+    if (written) trace.push(`issue-body-list:${written.result}`)
+    else {
+      trace.push('issue-body-list-failed')
+      log(`issue body list not written (${prWriteFailure})`)
+    }
+  } finally {
+    prWriteFailure = savedFailure
+  }
+}
+
+// phaseTransition (#614): the adjacent status + run-state writes of one phase in ONE pr-write `phase` call. Any disabled side
+// (simulate, unknown option, incomplete ghProject, dryRun, probeOnly, repeated run-state) falls back to the two single calls.
+async function phaseTransition(statusName, runStateName) {
+  const optionId = PROJECT_STATUS_OPTIONS[statusName]
+  if (simulate || dryRun || probeOnly || !optionId || runStateName === lastRunState
+    || !ghProject.projectId || !ghProject.fieldId || !ghProject.owner || !ghProject.projectNumber) {
+    await updateStatus(statusName)
+    await runState(runStateName)
+    return
+  }
+  trace.push(statusName)
+  lastRunState = runStateName
+  runStateStarted = true
+  const savedFailure = prWriteFailure
+  try {
+    await prWrite('phase', 'phase-' + sanitizeProbeToken(statusName), 0,
+      ['--issue', issue, '--project-number', ghProject.projectNumber, '--project-id', ghProject.projectId,
+        '--field-id', ghProject.fieldId, '--option-id', optionId, '--status', runStateName])
   } finally {
     prWriteFailure = savedFailure
   }
@@ -3431,7 +3905,7 @@ if (entryStage === 'plan') {
     ? { state: 'legacy', behind: simulate.probes?.provisionBehindCount, own: null }
     : await (async () => {
         const result = await probe('provision-freshness',
-          `cd "${worktreePath}" && git fetch origin ${baseBranch} -q 2>/dev/null; B=$(git rev-list --count HEAD..origin/${baseBranch}); O=$(git rev-list --count origin/${baseBranch}..HEAD); if [ "$B" -gt 0 ] && [ "$O" -eq 0 ] && git merge --ff-only origin/${baseBranch} -q >/dev/null 2>&1; then echo "PROVISION-FRESHNESS:ffwd:$B"; elif [ "$B" -eq 0 ]; then echo "PROVISION-FRESHNESS:fresh:0:$O"; else echo "PROVISION-FRESHNESS:stale:$B:$O"; fi`,
+          `git fetch origin ${baseBranch} -q 2>/dev/null; B=$(git rev-list --count HEAD..origin/${baseBranch}); O=$(git rev-list --count origin/${baseBranch}..HEAD); if [ "$B" -gt 0 ] && [ "$O" -eq 0 ] && git merge --ff-only origin/${baseBranch} -q >/dev/null 2>&1; then echo "PROVISION-FRESHNESS:ffwd:$B"; elif [ "$B" -eq 0 ]; then echo "PROVISION-FRESHNESS:fresh:0:$O"; else echo "PROVISION-FRESHNESS:stale:$B:$O"; fi`,
           // live state: a stored record from an earlier launch must never answer (#83)
           { label: 'provision-freshness', noReuse: true, onFail: (reason) => { log(`provisionBehindCount: probe failed (${reason}), skipping staleness preflight`); return null } })
         return result && result.json && !result.json.error ? result.json : null
@@ -3464,13 +3938,24 @@ let diag = null
 // amendment call site too, which needs the SAME PM-framing context Sam's original scout call
 // used. Assignment sites are unchanged; `pm` stays null when pmReview is off or Mia degrades.
 let pm = null
+// #824: what a plan relaunch on an open pull request says of its wrong proof; '' for every other run
+let wrongProofBlock = ''
 if (after('plan', entryStage)) {
   await runState('plan')
   phase(PHASE_TITLES.diagnose)
+  if (prNumber && !simulate) {
+    const branchRecord = await preflightProbe('branch', 'replay-record', ['--worktree', worktreePath, '--pr', String(prNumber), '--repo', repository || '', '--stamp', String(stamp ?? '')])
+    const record = branchRecord?.replay
+    if (record?.verdict === 'proof-wrong') {
+      wrongProofBlock = `\nPROOF REPLAY of PR #${prNumber}: it reads proof-wrong for the box(es) below; either the code or the proof is at fault, presume neither. ` +
+        `The commands are in the latest proof replay comment of the PR.\n${replayBoxLines(null, record.boxes).join('\n')}\n`
+    }
+  }
   diag = await callAgentSafe(
     'theo',
-    `Qualify issue #${issue} before Sam plans anything — this gate runs for EVERY nightly-dispatched issue, no exceptions. Brief: ${brief}\n\n` +
+    `Qualify issue #${issue} before Sam plans anything — this gate runs for EVERY dispatched issue, no exceptions. Brief: ${brief}\n\n` +
       `${ISSUE_BODY_FIRST}\n${RUN_STATE_LINES}` +
+      `${prNumber ? `\nPR #${prNumber} of this issue is open and not merged: what it already holds does not make the issue "already done".\n` : ''}${wrongProofBlock}` +
       `If this issue claims a root cause or a specific bug behavior: reproduce it for real in worktree "${worktreePath}" (frozen base; never checkout/commit) — ` +
       `a real run/test, never a code-reading guess — and confirm or refute the stated cause.\n` +
       `If this issue is a feature/chore ask with no claimed bug: sanity-check it's justified — not already done/shipped, not solving a problem that doesn't ` +
@@ -3480,7 +3965,7 @@ if (after('plan', entryStage)) {
       `DESIGN-STEP-TRIGGER CLASSIFICATION: independently classify this issue's ACTUAL scope from the real code — never trust the issue's own stated risk tag, or its silence, as ground truth. Set each signal only on evidence you checked (same bar as confirmed/evidence): ` +
       `persistentStateSignal (creates/modifies data with a multi-request lifecycle), authSecurityBoundarySignal (decides who may do what, or opens new attack surface), deployConfigSignal (touches infra/production config whose blast radius is the whole service), immatureVendorApiSignal (depends on a vendor/API primitive a CITED source calls preview/beta/not-production-ready, or one nothing in this codebase has used in production before). Cite the code/doc grounding each true signal in designStepSignalEvidence. ` +
       `If your independent read disagrees with what the issue states (or the issue states nothing about this), set issueClassificationMismatch=true and correct the record AT THE SOURCE: look for an existing marked comment with ` +
-      `\`gh api repos/{owner}/{repo}/issues/${issue}/comments --jq '.[]|select(.body|startswith("${designStepMarker}"))|.id'\` — if an id comes back, EDIT it in place with ` +
+      `\`gh api repos/{owner}/{repo}/issues/${issue}/comments --paginate --jq '.[]|select(.body|startswith("${designStepMarker}"))|.id'\` — if an id comes back, EDIT it in place with ` +
       `\`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@.pipeline/issue-${issue}-design-step.md\`; otherwise create it with \`gh issue comment ${issue} --body-file .pipeline/issue-${issue}-design-step.md\`. The comment body is exactly: ${designStepMarker} on its first line, then the four signals with your evidence, one line each. Never stack a second one.\n` +
       `BLAST-RADIUS: no destructive git (git clean, reset --hard, checkout -- <path>, forced -f/-D deletes) — you diagnose, you never reset the shared worktree's state. ` +
       `Never read/probe a real credential path (~/.ssh/*, ~/.aws/*, .env*, **/*secret*, keychains) — to verify a sandbox deny-rule empirically, create a SYNTHETIC file in $TMPDIR named after the pattern, never the real one. ` +
@@ -3582,9 +4067,49 @@ const ABSENCE_CLAIMS_RULE = 'ABSENCE CLAIMS: any claim that something outside th
 // #169: appended to the plan-check and plan-audit proof checks. The script refuses a human-gate item that carries a
 // `command` field (validateAcceptanceItems, structure only); this sentence leaves the text to the model: a command written
 // in a gate item's text, and a gate that restates another item.
-const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading.'
+const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. BOX FORM (P-29), for every item that is not a human gate: it is NOT conforming when its result is read in the output of its command instead of its exit code (the command prints a number or a list for the reader to compare); when its type is `change` and its command would succeed without the work of the pull request (it passes on the base, or checks nothing the work adds); or when its type is `non-regression` and its command NAMES a path that the pull request adds (a suite that merely includes the new path is conforming).'
+// --- planCheckPrompt:start --- (pure & self-contained — keep extractable by the flow suite)
+// The plan-check judge's input (#727): the plan text, then the criteria. The verdict is the judge's (haiku); a test pins what reaches it.
+// One line per non-gate box: its id, type, expected exit code and command, which the plan text does not carry (P-29).
+// `skipIds` (#808): the boxes unchanged since the published list, which are not judged again.
+function boxFormLines(entries, skipIds = []) {
+  const lines = []
+  ;(Array.isArray(entries) ? entries : []).forEach((entry, index) => {
+    if (!entry || entry.humanGate === true || skipIds.includes(index + 1)) return
+    lines.push(`- box ac:${index + 1}: type=${entry.type} expectedExit=${entry.expectedExit} command=${JSON.stringify(entry.command)}`)
+  })
+  return lines
+}
+// #808: a human gate is judged on its text alone, so the text of an accepted one is not sent: its checklist line (no id
+// comment, or its own) is replaced in the judge's copy of the plan. String operations only.
+function hideAcceptedGates(plan, entries, accepted) {
+  const gates = accepted.ids.filter((id) => entries?.[id - 1]?.humanGate === true)
+  const tag = '[human-gate]'
+  return String(plan).split('\n').map((line) => {
+    const t = line.trim()
+    if (!t.startsWith('- [ ]') || !t.includes(tag)) return line
+    const text = t.slice(t.indexOf(tag) + tag.length).trim()
+    const id = gates.find((one) => String(entries[one - 1].text).trim() === text && (!t.includes('<!-- ac:') || t.includes(`<!-- ac:${one} -->`)))
+    return id === undefined ? line : `- [ ] <!-- ac:${id} --> (unchanged since published list version ${accepted.version}: accepted then, not under review)`
+  }).join('\n')
+}
+// `accepted` (#808): { version, ids } of the boxes identical to the latest published list, or null.
+function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries, accepted) {
+  const kept = accepted && accepted.ids.length > 0 ? accepted : null
+  const boxes = boxFormLines(entries, kept ? kept.ids : [])
+  return `You are a cheap, binary conformance gate on Sam's plan for issue #${issueNumber} — verify it against the plan text below (authoritative; do NOT re-read the issue from GitHub).\n\n` +
+    `PLAN:\n${kept ? hideAcceptedGates(plan, entries, kept) : plan}\n\n` +
+    (boxes.length > 0 ? `BOXES (the type, the expected exit code and the command of each non-gate box; judge BOX FORM on these):\n${boxes.join('\n')}\n\n` : '') +
+    `Verify: (1) a corpus/asset spec is cited when one exists, for human-facing/asset lanes; (2) any external interface is cited from a REAL observed payload, never reconstructed; (3) human-facing/asset lanes have a written output example + named content contracts. Lanes with no human-facing/asset deliverable (pure backend/mechanical) auto-pass item (3) as N/A.\n` +
+    `(4) CONFORMANCE COMPLETENESS: the plan MUST contain an acceptance-checklist section. A criterion is an ORPHAN only when it names a concrete deliverable or behavior that no plan step addresses => NOT_CONFORMING (list each orphan in issues). Standard boilerplate verification criteria — full regression/test suite green, lint clean, format-check clean, scope-guard/diff-stat checks — are gate-level (satisfied by the project's own build/test/format commands, never authored as a dedicated plan step) and are EXEMPT from this check; never flag them as orphans. No acceptance-checklist section at all => NOT_CONFORMING.\n` +
+    `(5) ACCEPTANCE PROOF CHECK: NOT_CONFORMING (list each offending item in issues) when an acceptance item has no executed command with its verbatim quoted output in the plan (Proof log), or is phrased as an external-world state or a "no known X" / "absence of Y" claim about anything outside the diff. EXEMPTION: a read-only confirmation of an action that was already authorized and executed (a run-status query, a policy read, a log read) is conforming although it reads the outside world, when its Proof-log entry is its command (with the verbatim output when the action happened before planning and the command can run in the worktree, otherwise the command alone with the words "not runnable at planning") and the item text cites the earlier human decision inline; every other external-world state and every "no known X" claim stays NOT_CONFORMING. When you refuse a read-only confirmation item for a missing inline citation or command, put the REWRITTEN item (text with the inline citation, plus the command) in \`issues\`, so Sam can paste it in the amendment round. ${readOnlyRule} ${humanGateNote}\n` +
+    `(6) MINIMALITY: for each mechanism the plan adds (guard, flag, module, config key, test class), name the stated need in the issue or the captured real defect it answers. A mechanism with no traceable need is listed in \`issues\` (name the mechanism) and the verdict is NOT_CONFORMING. EXEMPT: the issue's own acceptance items and standard boilerplate (suite green, scope guard); a speculative "might happen later" need does not count as a stated need.\n` +
+    (kept ? `UNCHANGED BOXES (published list version ${kept.version}): ${kept.ids.map((id) => `ac:${id}`).join(', ')} were accepted when that version was published and are identical now. Do not judge them again: no issue about their wording, their human-gate tag, their form or their Proof log entry. Judge every other box and the rest of the plan as above.\n` : '') +
+    `Return { verdict: 'CONFORMING'|'NOT_CONFORMING', issues: string[] } — issues empty when CONFORMING.`
+}
+// --- planCheckPrompt:end ---
 // #182: Sam's instruction for the checklist as data; ends the scout prompt (see validateAcceptanceItems for the refusals).
-const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. `command` is the command that proves the item, when there is one. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Do not return `acceptanceChecklist`.'
+const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command?, expectedExit?, type? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. Every item that is not a human gate carries `command` (the command that proves it), `expectedExit` (the exit code it must give on the final tree) and `type` (`change`: it must fail on the base; `non-regression`). The script refuses a missing one, a command that hides its exit code (a last `;` or `||` branch that is `true`, `:`, `echo` or `exit 0`) and a command holding a `<placeholder>`. The plan check also refuses a box whose result is read in the output of its command instead of its exit code, a `change` box whose command would succeed without the work, and a `non-regression` box whose command NAMES a path that the pull request adds. REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; test and build commands are replayable. A proof command only reads outside the clone, and a confirmation an authenticated GitHub read can decide is a command box, not a human gate. Anything else (a lasting write outside the clone, an action a person performs after the review, a judgement) is a human gate. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Do not return `acceptanceChecklist`.'
 // #153: checklist lines (`- [ ]`) Sam returned in acceptanceChecklist that are absent from the
 // returned plan text. Pure string ops, no regex. Empty checklist => [] (nothing to compare).
 const planMissingChecklistLines = (plan, checklist) => {
@@ -3592,7 +4117,7 @@ const planMissingChecklistLines = (plan, checklist) => {
   return String(checklist || '').split('\n').map((l) => l.trim())
     .filter((l) => l.startsWith('- [ ]') && !text.includes(l))
 }
-const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = '' } = {}) => {
+const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = '', frozenBlock = '' } = {}) => {
   // B4: whenever the design-step trigger fired for this issue, the plan MUST
   // explicitly answer the split question. Recomputed here (not a captured outer const) so this
   // function is self-contained and callable from either call site.
@@ -3606,9 +4131,10 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
       `This is a mandatory section, not optional prose — the human decides the split-or-not call from your answer.`
     : ''
   return `cd into the shared worktree "${worktreePath}" (frozen base; never checkout/commit). Scout and plan issue #${issue}. Brief: ${brief}.${pm ? `\n\nPM framing:\n${JSON.stringify(pm)}` : ''}${diag ? `\n\nConfirmed diagnosis (Theo):\n${diag.evidence}` : ''}\n\n` +
-    `${ISSUE_BODY_FIRST}\n${RUN_STATE_LINES}\n` +
+    `${ISSUE_BODY_FIRST}\n${RUN_STATE_LINES}\n${wrongProofBlock}` +
     `Write the full plan (including the acceptance checklist) as a Markdown ARTIFACT at "${planPath}" inside the worktree (create the .pipeline/plans/ directory if needed). ` +
     `This artifact is the canonical hand-off Nick and Morgan will consume — make it self-contained. ` +
+    `Also write ".pipeline/plans/issue-${issue}-items.json" = {"acceptanceItems": <the array you return>, "listChangeReasons": <the array you return, or []>}; the engine publishes the acceptance list from this file and refuses one that differs. ` +
     `REWRITE IN PLACE — accretion is the defect. On an amendment / re-plan round, OVERWRITE "${planPath}" with the CURRENT plan only: NO before/after or delta tables, NO "AMENDMENT N" headers, NO superseded sections kept "for traceability", NO revision archaeology. ` +
     `The durable history lives in the issue/PR thread and in git commits, never inside the plan (the artifact itself is gitignored build output). ` +
     `An amended plan is about the size of a fresh plan for the current scope — usually SMALLER than the previous revision, never monotonically larger. ` +
@@ -3630,7 +4156,7 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
     `Then return GO/NO-GO, the COMPLETE text of the artifact in the \`plan\` field (NEVER a summary or pointer to the artifact; the plan gate judges only this field and refuses a plan lacking an acceptance item's line, see the ACCEPTANCE ITEMS RULE below), and the artifact path in \`planPath\` (use "${planPath}"), and \`targetFiles\`: the worktree-RELATIVE paths your steps modify, delete or create (repo-relative, no absolute path, no \`..\`; at most 25 paths, more is refused; when your plan touches no file, return an empty list AND write the line \`targetFiles: none\` in the plan). ${ACCEPTANCE_ITEMS_RULE}\n\n` +
     `OUTPUT-SPEC GATE: if this is a human-facing deliverable (asset/render/copy/UI-visible), the plan MUST start from a concrete OUTPUT EXAMPLE with named content contracts, and MUST cite any existing corpus/asset spec (precedent: a similar prior deliverable, if one exists). If no spec exists, propose the contract for human validation — do not skip it.\n` +
     `OBSERVED-INTERFACES RULE: any step consuming an external interface MUST cite a REAL observed payload. REUSE a provided field (e.g. \`qr_url\`) over reconstructing it — reconstruction is a plan defect.\n` +
-    `VERSION RULE: do NOT bump .claude-plugin/plugin.json or the BUILD line; the Lead's scripts/lead-merge.sh bumps at merge time.${designStepBlock}${fixBlock}${auditFixBlock}${reviewFixBlock}`
+    `VERSION RULE: do NOT bump .claude-plugin/plugin.json or the BUILD line; the Lead's scripts/lead-merge.sh bumps at merge time.${designStepBlock}${frozenBlock}${fixBlock}${auditFixBlock}${reviewFixBlock}`
 }
 
 // ---------------------------------------------------------------------------
@@ -3667,6 +4193,15 @@ if (after('plan', entryStage)) {
   // byte-identical to the state before this mechanism existed — `planPass` is monotonic across outer iterations and equals
   // `planAttempt` whenever the stage never amends, so labels/fixture indices (1, 2, …) are
   // unchanged off-path.
+  // #753: the list a previous plan published (null: none). An unreadable one stops the run before Sam (#798).
+  const frozenRead = await readFrozenList('frozen-list')
+  if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(), issue, planPath, trace })
+  const frozenPrevious = frozenRead.list
+  if (frozenPrevious) publishedListInherited = true
+  // #809: Sam is shown, and owes reasons for, her own boxes only; the engine's fixture box is not hers. The version number,
+  // the `unchanged` comparison and the published diff keep the full list.
+  const planFixtureScope = r2ScopeOf(config)
+  const frozenOwnBoxes = frozenPrevious && planFixtureScope ? { ...frozenPrevious, items: withoutR2Item(frozenPrevious.items, fixtureItemText(planFixtureScope.fixtureDir, issue)) } : frozenPrevious
   let sam = null
   let planPass = 0
   let auditRound = 0
@@ -3688,7 +4223,7 @@ if (after('plan', entryStage)) {
 
       sam = await callAgentSafe(
         'sam',
-        samScoutPrompt({ fixBlock, auditFixBlock }),
+        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenOwnBoxes) }),
         { agentType: 'Sam', phase: planPhase, schema: SAM, label: `scout-issue-${issue}-${planPass}`, model: scoutModel },
         planPass,
       )
@@ -3711,15 +4246,22 @@ if (after('plan', entryStage)) {
       // refusal (a human-gate item that carries a command, a malformed item) goes through this same NOT_CONFORMING loop.
       // Valid items are numbered and rendered (ids = positions) for Nick and Morgan below.
       const itemEntries = Array.isArray(sam.acceptanceItems) ? sam.acceptanceItems : null
-      const itemIssues = itemEntries ? validateAcceptanceItems(itemEntries) : []
+      const itemIssues = itemEntries ? itemEntryIssues(itemEntries) : []
       const targetIssues = planTargetIssues(sam.plan, sam.targetFiles)
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
-      samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(numberItems(itemEntries), itemEntries, sam.plan) : null
+      samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
       if (itemEntries && contractAbsent(itemEntries, sam.plan)) {
+        trace.push(`plan-proof-commands-absent:${planPass}`)
         log('Plan gate: the items carry commands but the plan carries no `proof-command` line, so no box is bound and the run proves its boxes as today (DEBT(#638))')
       }
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
-      const scriptIssues = itemIssues.concat(targetIssues, proofIssues)
+      // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
+      const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenOwnBoxes, samAcceptanceItems, sam.listChangeReasons) : []
+      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues)
+      if (listIssues.length > 0) {
+        trace.push(`frozen-list-reasons-refused:${planPass}`)
+        log(`Plan-verification gate: ${listIssues.length} frozen-list problem(s) found by the script — refusing without a plan-check call`)
+      }
       acceptanceBlock = samAcceptanceItems ? renderChecklist(samAcceptanceItems) : ''
       if (proofIssues.length > 0) {
         trace.push(`plan-proof-commands-refused:${planPass}`)
@@ -3742,6 +4284,13 @@ if (after('plan', entryStage)) {
       if (itemIssues.length === 0 && missingChecklist.length > 0) {
         log(`Plan-verification gate: returned plan lacks ${missingChecklist.length} acceptance checklist line(s) Sam also returned (summary/pointer plan) — refusing without a plan-check call`)
       }
+      // #808: a box identical to the latest published list was accepted with it. An unbound command box carries no command in
+      // the data, so it cannot be compared: it stays judged.
+      const acceptedIds = frozenPrevious && samAcceptanceItems
+        ? diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons).kept.map((k) => k.to)
+          .filter((id) => samAcceptanceItems.some((item) => item.id === id && (item.humanGate === true || Boolean(item.command))))
+        : []
+      const accepted = acceptedIds.length > 0 ? { version: frozenPrevious.version, ids: acceptedIds } : null
       const planCheck = scriptIssues.length > 0
         ? { verdict: 'NOT_CONFORMING', issues: scriptIssues }
         : missingChecklist.length > 0
@@ -3754,12 +4303,7 @@ if (after('plan', entryStage)) {
           }
         : await callAgentSafe(
         'planCheck',
-        `You are a cheap, binary conformance gate on Sam's plan for issue #${issue} — verify it against the plan text below (authoritative; do NOT re-read the issue from GitHub).\n\n` +
-          `PLAN:\n${samPlan}\n\n` +
-          `Verify: (1) a corpus/asset spec is cited when one exists, for human-facing/asset lanes; (2) any external interface is cited from a REAL observed payload, never reconstructed; (3) human-facing/asset lanes have a written output example + named content contracts. Lanes with no human-facing/asset deliverable (pure backend/mechanical) auto-pass item (3) as N/A.\n` +
-          `(4) CONFORMANCE COMPLETENESS: the plan MUST contain an acceptance-checklist section. A criterion is an ORPHAN only when it names a concrete deliverable or behavior that no plan step addresses => NOT_CONFORMING (list each orphan in issues). Standard boilerplate verification criteria — full regression/test suite green, lint clean, format-check clean, scope-guard/diff-stat checks — are gate-level (satisfied by the project's own build/test/format commands, never authored as a dedicated plan step) and are EXEMPT from this check; never flag them as orphans. No acceptance-checklist section at all => NOT_CONFORMING.\n` +
-          `(5) ACCEPTANCE PROOF CHECK: NOT_CONFORMING (list each offending item in issues) when an acceptance item has no executed command with its verbatim quoted output in the plan (Proof log), or is phrased as an external-world state or a "no known X" / "absence of Y" claim about anything outside the diff. EXEMPTION: a read-only confirmation of an action that was already authorized and executed (a run-status query, a policy read, a log read) is conforming although it reads the outside world, when its Proof-log entry is its command (with the verbatim output when the action happened before planning and the command can run in the worktree, otherwise the command alone with the words "not runnable at planning") and the item text cites the earlier human decision inline; every other external-world state and every "no known X" claim stays NOT_CONFORMING. When you refuse a read-only confirmation item for a missing inline citation or command, put the REWRITTEN item (text with the inline citation, plus the command) in \`issues\`, so Sam can paste it in the amendment round. ${READ_ONLY_CONFIRMATION_RULE} ${HUMAN_GATE_CHECK_NOTE}\n` +
-          `Return { verdict: 'CONFORMING'|'NOT_CONFORMING', issues: string[] } — issues empty when CONFORMING.`,
+        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted),
         { schema: PLAN_CHECK, label: `plan-check-${issue}-${planPass}`, model: 'haiku' },
         planPass,
       )
@@ -3767,7 +4311,9 @@ if (after('plan', entryStage)) {
         return finish(STATUS['plan-check-died'], { issue, planPath, trace })
       }
 
-      if (planCheck.verdict === 'CONFORMING') break
+      if (planCheck.verdict === 'CONFORMING') {
+        break
+      }
 
       if (planAttempt >= maxPlanAttempts) {
         log(`Plan-verification gate: NOT_CONFORMING after ${planAttempt} attempt(s) — escalating`)
@@ -3881,8 +4427,42 @@ if (after('plan', entryStage)) {
     })
   }
 
+  // #809: the engine's fixture box joins the items BEFORE they are published, so the list and the PR body hold the same boxes.
+  const planFixtureText = r2ItemTextFor(planFixtureScope, issueType, issue, safePlanTargets(sam.targetFiles))
+  if (planFixtureText !== null && samAcceptanceItems) {
+    samAcceptanceItems = withR2Item(samAcceptanceItems, planFixtureText)
+    acceptanceBlock = renderChecklist(samAcceptanceItems)
+  }
+
+  // #753: the plan is approved here (every gate above passed): publish the list as the next version when it differs from the
+  // latest one. Only this plan-stage exit writes it (never an amendment, a resume or the dev stage). #798: the command carries no
+  // list body: pr-write.sh renders it from Sam's files, compares it to `--digest`, posts and reads back; two failures stop the run.
+  if (samAcceptanceItems && !simulate && !dryRun && !probeOnly) {
+    const version = frozenPrevious ? frozenPrevious.version + 1 : 1
+    // #755: the list also records the branch a forced-branch PR is linked by; a list published without it is republished with it
+    const unchanged = frozenPrevious && frozenPrevious.expectedBranchName === expectedBranchName && JSON.stringify(frozenPrevious.items.map(frozenListItem)) === JSON.stringify(samAcceptanceItems.map(frozenListItem))
+    if (!unchanged) {
+      const diff = diffFrozenList(frozenPrevious, samAcceptanceItems, sam.listChangeReasons)
+      const body = renderFrozenList({ issue, version, items: samAcceptanceItems, reasons: sam.listChangeReasons, diff, expectedBranchName })
+      const publish = ['--number', issue, '--version', version, '--digest', sha256Hex(body.trimEnd()), '--branch', expectedBranchName,
+        ...(planFixtureText !== null ? ['--fixture-dir', planFixtureScope.fixtureDir] : [])]
+      let written = null
+      for (let attempt = 0; attempt < 2 && (!written || written.result === 'failed'); attempt++) {
+        written = await prWrite('frozen-list', `frozen-list-v${version}`, attempt, publish)
+      }
+      if (!written || written.result === 'failed') {
+        trace.push('frozen-list-unpublished')
+        const cause = written ? written.reason : prWriteFailure
+        return finish(STATUS['plan-died'], { reason: `frozen-list-unpublished: version ${version} of the acceptance list of issue #${issue} could not be published and read back (${cause}); nothing was dispatched; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unpublished)`, issue, planPath, trace })
+      }
+      pullRequestRedrafted = true // #831: the frozen-list write redrafted the pull request of the branch before it posted
+    }
+    frozenListHeld = true
+  }
+
   if (gate('plan')) {
     planTargetsInHand = sam.targetFiles
+    await writeIssueBodyList()
     const planReference = await planReferenceFor(sam.plan)
     return finish(STATUS['plan-ready'], {
     plan: appendDoorFacts(sam.plan, { targets: sam.targetFiles, designStep: designStepOpen }), planPath, issue, trace,
@@ -3919,10 +4499,27 @@ if (samPlan === null && (after('dev', entryStage) || after('review', entryStage)
 // #182 — a resume at entryStage dev/review ran no Plan stage in this process: Sam's items are rebuilt from the
 // `<!-- ac:N -->` lines of `planText` (simulate included: the arg alone decides), so Nick still gets the rendered block
 // and Morgan is still asked for `boxes` by id. A plan without ids keeps today's legacy path (items null, block '').
+let linkedListAbsent = false
 if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'review')) {
   samAcceptanceItems = itemsFromPlan(planText)
+  // #753: the latest published version of the list wins over whatever planText carries (a relaunch never changes the list).
+  // Nothing published on a linked branch is refused (#811, after the already-done guard, so a done issue still answers
+  // already-done); on an unlinked branch planText decides. Unreadable: nothing runs (#798).
+  const publishedRead = await readFrozenList('frozen-list-resume')
+  if (publishedRead.unread) throw new Error(frozenListUnread().reason)
+  const publishedList = publishedRead.list
+  linkedListAbsent = !simulate && !publishedList && expectedBranchName === `${branchPrefix}issue-${issue}`
+  if (publishedList) {
+    if (JSON.stringify(samAcceptanceItems) !== JSON.stringify(publishedList.items.map(({ id, text, humanGate }) => ({ id, text, humanGate })))) {
+      log(`Resume at entryStage='${entryStage}': the published list (version ${publishedList.version}) wins over the boxes of planText.`)
+    }
+    samAcceptanceItems = publishedList.items
+    publishedListInherited = true
+    publishedListVersion = publishedList.version
+    frozenListHeld = true
+  }
   // #631: the proof commands of planText bind only when they hash to planRef.commandsDigest (no digest binds nothing).
-  if (samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
+  if (!publishedList && samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
     const held = withCommands(samAcceptanceItems, commandsFromPlan(planText))
     if (commandsDigest(held, sha256Hex) !== planReferenceArgument.commandsDigest) {
       throw new Error('plan-ref-mismatch: the proof-command lines of planText do not hash to planRef.commandsDigest; nothing ran. Relaunch from the planRef of the latest result, or in full form with planText; see docs/consumer-reference.md (plan-ref-mismatch).')
@@ -4003,6 +4600,7 @@ if (entryStage === 'dev' || entryStage === 'review') {
     }
   }
 }
+if (linkedListAbsent) throw new Error(frozenListAbsent().reason)
 
 // #208 — a launch entering at dev|review skips Theo and Sam, so the plan-phase design-step stops never ran in this
 // process: the one the entry can still see is the one-way door announced in `planText`, read by the same parser and
@@ -4083,6 +4681,7 @@ const assertBranchConformance = async (pullRequestNumber, nickBranchFallback) =>
     if (!branchPfDone) {
       branchPfDone = true
       branchPf = await preflightProbe('branch', 'branch', ['--worktree', worktreePath, '--pr', pullRequestNumber ? String(pullRequestNumber) : '', '--repo', repository || '', '--stamp', String(stamp ?? '')])
+      standingReplay = branchPf?.replay ?? null
     }
     return branchPf
   }
@@ -4147,10 +4746,26 @@ const assertBranchConformance = async (pullRequestNumber, nickBranchFallback) =>
   return null
 }
 
+// R2 (#76): deterministic — the fixture acceptance item is decided here, never by Nick's judgment, and for EVERY entry stage (#727):
+// a review or dev resume rebuilds the same items as the original run, and an amendment keeps the item through `r2ItemText`.
+// Engine-repo only (#163): the fixtures dir and replay script it names exist only in this plugin's repo.
+// Scope = `r2Scope` of the config (r2ScopeOf; same data the merge gate reads, #200). Engine repo with a broken scope: logged, R2 off.
+// Targets: Sam's in the same run, else the resume's own (planRef targets or the plan's `targetFiles:` line).
+const r2Scope = r2ScopeOf(config)
+if (isEngineRepository(config) && r2Scope === null) log('R2 not applied: engineRepo is true but r2Scope is missing or invalid in the pipeline config (see README, r2Scope)')
+const r2Targets = samTargetFiles !== null ? safePlanTargets(samTargetFiles) : planReferenceArgument ? safePlanTargets(planReferenceArgument.targets) : doorFactsFromPlanText(planText).targets
+r2ItemText = r2ItemTextFor(r2Scope, issueType, issue, r2Targets)
+const r2Applies = r2ItemText !== null
+// #661: with engine items, the R2 item is one of them (rendered with an id and proven like the others).
+const r2InEngine = r2Applies && samAcceptanceItems !== null
+if (r2InEngine) {
+  samAcceptanceItems = withR2Item(samAcceptanceItems, r2ItemText)
+  acceptanceBlock = renderChecklist(samAcceptanceItems)
+}
+
 if (after('dev', entryStage)) {
   phase(PHASE_TITLES.dev)
-  await updateStatus('Dev')
-  await runState('dev')
+  await phaseTransition('Dev', 'dev')
 
   // Plan-freshness probe (#103) — best-effort, read-only (fetch + diff only, never checkout/
   // reset/rebase/pull/merge). Diffs Sam's declared target files against origin/<baseBranch> so a
@@ -4236,23 +4851,9 @@ if (after('dev', entryStage)) {
     return finish(STATUS['escalate'], { reason: 'worktree-git-dir-not-writable', detail: gitDirectoryDetail, gitDir: gitDirectoryProbe.gitDir, sessionRoot: sessionRoot || null, writeError: gitDirectoryProbe.writeError || null, issue, worktreePath, trace })
   }
 
-  const epicReference = subGate.blocked ? `(see #${issue})` : 'Closes #' + issue
-  const closesLine = [epicReference, ...samAbsorbedIssues.map(n => 'Closes #' + n)].join(', ')
-  // R2 (#76): deterministic — the fixture acceptance item is decided here, never by Nick's judgment.
-  // Engine-repo only (#163): the fixtures dir and replay script it names exist only in this plugin's repo.
-  // Scope = `r2Scope` of the config (r2ScopeOf; same data the merge gate reads, #200). Engine repo with a broken scope: logged, R2 off.
-  const r2Scope = r2ScopeOf(config)
-  if (isEngineRepository(config) && r2Scope === null) log('R2 not applied: engineRepo is true but r2Scope is missing or invalid in the pipeline config (see README, r2Scope)')
-  const r2Applies = r2Scope !== null && issueType === r2Scope.issueType && safePlanTargets(samTargetFiles).some(p => r2Scope.paths.some(q => p.startsWith(q)))
-  r2ItemText = r2Applies ? `fixture \`${r2Scope.fixtureDir}/${issue}-*.json\` present, replayed red on base and green on the branch by \`scripts/run-offline.cjs\`` : null
-  // #661: with engine items, the R2 item is one of them (rendered with an id, proven and ticked like the others).
-  const r2InEngine = r2Applies && samAcceptanceItems !== null
-  if (r2InEngine) {
-    samAcceptanceItems = withR2Item(samAcceptanceItems, r2ItemText)
-    acceptanceBlock = renderChecklist(samAcceptanceItems)
-  }
+  const closesLine = closingLine(issue, subGate.blocked, samAbsorbedIssues, epicArgument)
   const r2Note = r2Applies
-    ? `R2 fixture rule (issue #${issue}): ${r2InEngine ? `the acceptance checklist below already carries this item as its last line (fixture \`${r2Scope.fixtureDir}/${issue}-*.json\`, with its ac id) — do not add it again.` : `add this acceptance item to the checklist verbatim — "${r2ItemText}".`} If no such fixture exists in the branch, run \`gh issue edit ${issue} -R ${repository || '<repo>'} --add-label no-fixture\` and use \`Refs #${issue}\` instead of \`Closes #${issue}\` on the first line of the PR body (the issue then stays open). `
+    ? `R2 fixture rule (issue #${issue}): ${r2InEngine ? `the acceptance checklist below already carries this item as its last line (fixture \`${r2Scope.fixtureDir}/${issue}-*.json\`, with its ac id) — do not add it again.` : `add this acceptance item to the checklist verbatim — "${r2ItemText}".`} If no such fixture exists in the branch, add to the acceptance block the line \`exception: <what, naming ${r2Scope.fixtureDir}/${issue}-> — <why> — #M\` (#M an open follow-up issue labelled \`tech-debt\`, with a \`DEBT(#M)\` marker in the diff) naming the #M Sam's plan or the Lead gives; never invent it: without the line the merge refuses the pull request. `
     : ''
   const nickPrompt = (
     `Work in the shared worktree "${worktreePath}" (cd into it; it already exists${worktreeRoot ? `; worktree root: ${worktreeRoot}` : ''}). ` +
@@ -4265,13 +4866,16 @@ if (after('dev', entryStage)) {
         `Implement the plan on that branch. Write meaningful tests and get the green bar: build via \`${buildCommand}\`, run unit tests via \`${testCommand}\`, and format each modified file via \`${formatCommand}\`. ` +
       `When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ` +
       `${SANDBOX_INSTALL_HINT} ` +
-      `Push the branch explicitly before opening the PR: \`git push origin ${expectedBranchName}\` (no upstream flag — the sandbox cannot write the worktree's .git/config, CC bug #51818; see .claude/rules/git-workflow.md). ` +
+      `Push the branch explicitly before opening the PR: \`git push origin ${expectedBranchName}\` (no upstream flag — the sandbox cannot write the worktree's .git/config; see .claude/rules/git-workflow.md). ` +
       `If that push fails because the SSH remote is unreachable in the sandbox (\`ssh_dispatch_run_fatal\`, \`Broken pipe\`, \`Connection refused\`, \`Could not resolve hostname\`; CC issues #30619, #33300), retry ONCE over HTTPS through the gh credential helper (github.com:443 is reachable, SSH is not): \`${httpsPushCommandFor(expectedBranchName)}\` (explicit refspec, no upstream flag, no sandbox bypass). If the HTTPS push fails too, do not bypass the sandbox and do not open a PR: stop, return prNumber 0 with a summary that quotes the failing command and its error. ` +
       `Open a PR (draft) with EXPLICIT refs — gh resolves HEAD from the invoking cwd, not the worktree branch: \`gh pr create --draft${prFlag} --base ${baseBranch} --head ${expectedBranchName} ...\`. ` +
+      `${prNumber ? `PR #${prNumber} is already open on branch ${expectedBranchName}: push to it and open no second one (the \`gh pr create\` step does not apply); return ${prNumber} as prNumber. ` : ''}` +
       `${r2Note}` +
-      `Compose the PR body in this order (artifact-first structure): first line \`${closesLine}\` — one \`Closes #N\` per fully-resolved issue (the epic plus every issue Sam's plan explicitly named as fully resolved by this bundle; never for an issue flagged partial/residual in the plan — that one stays open, with a forward-reference comment on the child issue instead, as already practiced); ${subIssuesGateNote(subIssuesUncovered, issue)}then a \`## What this ships\` H2 with a bullet summary of the diff; then, ONLY IF the acceptance checklist below contains a \`[human-gate]\` item, an optional \`## <Human> — N gestures\` H2 listing those manual human actions (omit this H2 entirely when no \`[human-gate]\` item exists — never ship an empty stub section); then a \`## Acceptance checklist\` H2 (each human gesture names the PR description, section Acceptance checklist, item ac:N, as the place to act). Copy the acceptance checklist into the PR body between \`<!-- acceptance:start -->\`/\`<!-- acceptance:end -->\`. ${nickBlockNote(acceptanceBlock)}Leave an EMPTY \`<!-- decision-log:start -->\`/\`<!-- decision-log:end -->\` marker pair right after the acceptance block — workflow-owned, never hand-fill it. Close with a \`<details><summary>Technical detail</summary>\` fold holding the test plan / feature flag / risk notes. Post a comment on issue #${issue} linking the PR, then idle.`
+      `Compose the PR body in this order (artifact-first structure): first line \`${closesLine}\` — copy it exactly as written, the engine composed it. Add no closing keyword of your own (Closes, Fixes, Resolves) for another issue, in the body or in a commit message: the parent of #${issue} is never closed by this PR. An issue the plan flags partial or residual stays open, with a forward-reference comment on it;${subIssuesGateNote(subIssuesUncovered, issue)}then a \`## What this ships\` H2 with a bullet summary of the diff; then, ONLY IF the acceptance checklist below contains a \`[human-gate]\` item, an optional \`## <Human> — N gestures\` H2 listing those manual human actions (omit this H2 entirely when no \`[human-gate]\` item exists — never ship an empty stub section); then a \`## Acceptance checklist\` H2 (each human gesture names the PR description, section Acceptance checklist, item ac:N, as the place to act). Copy the acceptance checklist into the PR body between \`<!-- acceptance:start -->\`/\`<!-- acceptance:end -->\`. ${nickBlockNote(acceptanceBlock)}Leave an EMPTY \`<!-- decision-log:start -->\`/\`<!-- decision-log:end -->\` marker pair right after the acceptance block — workflow-owned, never hand-fill it. Close with a \`<details><summary>Technical detail</summary>\` fold holding the test plan / feature flag / risk notes. Post a comment on issue #${issue} linking the PR, then idle.`
   )
   if (simulate) nickPromptPreview = nickPrompt
+  const redraftStop = await redraftBeforeNick()
+  if (redraftStop) return redraftStop
   nick = await callAgentSafe(
     'nick',
     nickPrompt,
@@ -4296,8 +4900,7 @@ if (after('dev', entryStage)) {
 
 if (after('review', entryStage)) {
   phase(PHASE_TITLES.review)
-  await updateStatus('Review')
-  await runState('review')
+  await phaseTransition('Review', 'review')
 
   const pr = nick?.prNumber ?? prNumber
   if (!pr) {
@@ -4335,6 +4938,25 @@ if (after('review', entryStage)) {
   if (entryStage === 'review') {
     const branchGuardResult = await assertBranchConformance(pr, `${expectedBranchName}`)
     if (branchGuardResult) { await updateStatus('Blocked'); return finish(STATUS['escalate'], branchGuardResult) }
+  }
+
+  // #824: a wrong proof goes back to the plan, in every mode; a second one on the pull request stops for a person
+  const proofWrongStop = (roundNumber, items, extra = {}) => finish(STATUS['needs-revision'], {
+    reason: 'replay-proof-wrong', pr, issue, round: roundNumber, items, ...extra, trace,
+    leadAction: `in ${worktreePath} run \`git merge origin/${baseBranch}\`, then relaunch at plan with the same args and prNumber ${pr} (--stage plan --pr ${pr}), without planRef; see docs/consumer-reference.md (replay-proof-wrong)`,
+  })
+  const proofWrongTwiceStop = async (roundNumber, items, extra = {}) => {
+    await updateStatus('Blocked')
+    return finish(STATUS['escalate'], { reason: 'replay-proof-wrong-twice', pr, issue, round: roundNumber, items, ...extra, trace })
+  }
+  // #824 (P-57): a review relaunch on a head whose replay is red starts from that record instead of calling Morgan
+  let resumedRed = null
+  if (entryStage === 'review' && standingReplay?.current && standingReplay.list === publishedListVersion) {
+    const items = replayBoxLines(samAcceptanceItems, standingReplay.boxes)
+    trace.push(`replay-standing:${standingReplay.verdict}`)
+    if (standingReplay.verdict === 'red') resumedRed = { verdict: 'REQUIRED_CHANGES', items, replayOf: { verdict: 'LGTM', resumed: true } }
+    else if (standingReplay.proofWrong >= 2) return proofWrongTwiceStop(0, items)
+    else return proofWrongStop(0, items)
   }
 
   // PR comment hygiene — hidden HTML marker the pipeline injects into its OWN posted
@@ -4544,7 +5166,8 @@ if (after('review', entryStage)) {
 
   // #182: Morgan's boxes mapped by id to the rendered items (finish() then carries them as `boxes`; a round whose
   // verdict has none clears the previous round's). An id no item carries is dropped and traced, so is an item she
-  // returned no box for. #183: the boxes then drive the tick (tickAcceptanceBoxes).
+  // returned no box for. #183: the boxes then drive the verdict (judgeAcceptanceBoxes). #756: a command missing from the review
+  // record is traced only; the replay at merge judges the command.
   const mapMorganBoxes = (v, endState, round) => {
     boxesMapped = null
     boxesGates = []
@@ -4560,14 +5183,13 @@ if (after('review', entryStage)) {
       for (const id of mapped.unknown) trace.push(`boxes-unknown-id:${id}`)
       for (const id of mapped.missing) trace.push(`boxes-missing:${id}`)
       if (attestBound()) {
-        // #631: a proven bound box counts only when its exact command was recorded in this window; the keys come from the
-        // engine-held items and the probe's reviewKeys, nothing read from the PR body, the plan text or a file.
+        // #631: whether each proven bound box's exact command was recorded in this window; the keys come from the engine-held
+        // items and the probe's reviewKeys, nothing read from the PR body, the plan text or a file.
         const keys = endState && endState.reviewKeys
         const demoted = attestDemotions(mapped.boxes, samAcceptanceItems, keys, (text) => sha256Hex(text).slice(0, 16), worktreePath)
-        boxesMapped = mapped.boxes.map((b) => (demoted.includes(b.id) ? { ...b, proven: false } : b))
         for (const id of demoted) {
           trace.push(`box-unattested:${id}`)
-          log(`Round ${round}: box ac:${id} claims a proof but its exact command is not in the review record — not proven`)
+          log(`Round ${round}: box ac:${id} claims a proof but its exact command is not in the review record (informative)`)
         }
         for (const entry of recordEmptyTraces(demoted, keys, round)) trace.push(entry)
         for (const entry of unboundTraces(boxesMapped, samAcceptanceItems)) {
@@ -4618,10 +5240,10 @@ if (after('review', entryStage)) {
       log(`callMorganGuarded round ${round}: the verdict fails the structure check (${problem}) — escalating`)
       return { verdict: 'MALFORMED', malformed: problem }
     }
-    // #184: the ready gate's CI half. An LGTM (after the box tick) whose CI is not green, read from this round's live
+    // #184: the ready gate's CI half. An LGTM (after the box check) whose CI is not green, read from this round's live
     // pr-state probe (Morgan's ciGreen only when the probe has no answer), is REQUIRED_CHANGES carrying one canonical line.
     const settle = async (x) => {
-      const settled = await tickAcceptanceBoxes(x, round)
+      const settled = judgeAcceptanceBoxes(x, round)
       if (settled.verdict !== 'LGTM') return settled
       const line = ciBlocker(endState ? ciScope(endState.ciState, endState.ciChecks, config.ciChecks) : null, settled.ciGreen, endState ? ciAbsent(endState.ciChecks, config.ciChecks) : [])
       if (line === null) return settled
@@ -4645,7 +5267,7 @@ if (after('review', entryStage)) {
       const line = b.item || `Unverified run artifact (${b.reason}): stat the named artifact and cite path + mtime + size`
       if (!merged.includes(line)) merged.push(line)
       // A box named by a rejected proof (its line carries the id comment) is not proven, whatever Morgan returned for it.
-      // A rejected proof that names no box leaves no way to tell which box rested on it: none is ticked this round.
+      // A rejected proof that names no box leaves no way to tell which box rested on it: none is proven this round.
       const named = boxLineId(b.item)
       if (boxesMapped) {
         const designates = named !== null && boxesMapped.some((box) => box.id === named)
@@ -4676,83 +5298,23 @@ if (after('review', entryStage)) {
     return dropped
   }
 
-  // The simulated tick (simulate.probes.acceptanceSync): false (refused), a reason string, or a list of those answered one
-  // per try (true / absent: the real tickAcceptanceBlock on the body). Returns { reason, detail }, reason null when it landed.
-  const simulatedTick = (tries, rendered, tickIds, keepIds) => {
-    const sim = simulate.probes?.acceptanceSync
-    const answers = Array.isArray(sim) ? sim : [sim]
-    const answer = answers[Math.min(tries, answers.length - 1)]
-    if (answer === false) return { reason: 'write-failed', detail: null }
-    if (typeof answer === 'string') return { reason: answer, detail: null }
-    if (answer !== null && typeof answer === 'object') {
-      // the probe's own answer shape { reason, detail }
-      return { reason: typeof answer.reason === 'string' && answer.reason ? answer.reason : 'write-failed', detail: namedReadFailure(answer.detail) }
-    }
-    const base = simBody()
-    if (base === undefined || base === null) return { reason: null, detail: null }
-    const out = tickAcceptanceBlock(base, rendered, tickIds, keepIds)
-    if (out === null) return { reason: 'no-markers', detail: null }
-    prBodyPreview = out
-    return { reason: null, detail: null }
-  }
-
-  // tickAcceptanceBoxes (#183) — the workflow ticks, Morgan only returns `boxes`. In an id run (items from Sam; a verdict
-  // with no `boxes` is a verdict with none proven) one pr-write call re-splices the rendered block with the proven
-  // non-gate boxes `[x]` by id (a human-gate id keeps the state the body has: the engine never writes a gate `[x]`; a
-  // non-gate box Morgan returned nothing proven for is open, a stale `[x]` of the body reopened). The tick has landed when the probe answered written or
-  // skipped; anything else is "not ticked" and names its reason (`tickReason`: the probe's own, 'probe-unavailable'-like
-  // when it gave no answer); a `stale-read` is retried once, the body being read afresh by the script. #257: a tick of
-  // one box or more is the short command `--mode tick-ids --ids CSV` (the script reads the body and sets those boxes;
-  // no checklist text travels); only the empty tick (nothing to set, a stale [x] to reopen) keeps the #212 text mode,
-  // where the block travels as one base64 token (`--text-b64`). The script refuses a copy that does not hash to the
-  // composed command before it writes anything, so a `cmd-mismatch` (the copy was altered) is retried once too.
-  // The boxes not proven are judged FIRST: a LGTM with one is REQUIRED_CHANGES carrying its canonical line, whatever
-  // the tick does. Then, not ticked while a non-gate box is proven: a LGTM becomes REQUIRED_CHANGES carrying those boxes'
-  // canonical lines and `untickable` [{ id, item, proof }] (reviewParkedTerminal parks the run from them, only when
-  // nothing else blocks). Returns the verdict, possibly rewritten.
-  const tickAcceptanceBoxes = async (v, round) => {
+  // judgeAcceptanceBoxes (#183, #756) — the verdict the boxes allow, in an id run (items from Sam; a verdict with no `boxes` is a
+  // verdict with none proven). The engine writes no tick: the merge script replays each command box and ticks it. A LGTM with a
+  // box not proven (a non-gate box with no proof this round, a human gate the body does not show ticked) is REQUIRED_CHANGES
+  // carrying its canonical line. Returns the verdict, possibly rewritten.
+  const judgeAcceptanceBoxes = (v, round) => {
     if (!samAcceptanceItems || !boxesMapped) return v
-    const proven = boxesMapped.filter((b) => b.proven)
-    const tickBoxes = proven.filter((b) => !b.humanGate)
-    const tickIds = tickBoxes.map((b) => b.id)
-    const keepIds = samAcceptanceItems.filter((item) => item.humanGate).map((item) => item.id)
-    const rendered = renderChecklist(samAcceptanceItems)
-    // One try: null when the tick landed, else the reason it did not. simulate.probes.acceptanceSync: false (refused),
-    // a reason string, or a list of those answered one per try (true / absent: the real tickAcceptanceBlock on the body).
-    let tries = 0
-    let tickDetail = null   // #239: the named cause of the last try's failed read (tls, auth, ...), null when none
-    const tryTick = async (label) => {
-      tickDetail = null
-      if (simulate) {
-        const simulated = simulatedTick(tries, rendered, tickIds, keepIds)
-        tries += 1
-        tickDetail = simulated.detail
-        return simulated.reason
-      }
-      // #257: a non-empty tick is the short command (ids only); the empty tick keeps the text mode, which reopens a stale [x].
-      const result = await prWrite('body-splice', label, round, tickIds.length > 0
-        ? tickIdsArgv(pr, tickIds, attestBound() ? sha256Hex(blockDigestText(samAcceptanceItems)) : undefined)
-        : ['--pr', pr, '--mode', 'tick', '--text-b64', base64Utf8(rendered), '--ids', tickIds.join(','), '--keep', keepIds.join(',')])
-      if (result && (result.result === 'written' || result.result === 'skipped')) return null
-      tickDetail = result ? namedReadFailure(result.detail) : null
-      return result ? (result.reason || 'write-failed') : (prWriteFailure || 'probe-unavailable')
-    }
-    let reason = await tryTick('acceptance-tick')
-    if (reason === 'stale-read' || reason === 'cmd-mismatch') {
-      trace.push(`acceptance-tick-retry:${round}`)
-      log(`tickAcceptanceBoxes round ${round}: the tick was not applied (${reason}) — retrying once`)
-      reason = await tryTick('acceptance-tick-retry')
-    }
+    const provenIds = boxesMapped.filter((b) => b.proven && !b.humanGate).map((b) => b.id)
     let verdict = v.verdict
     const items = Array.isArray(v.items) ? [...v.items] : []
     let changed = false
     const addLine = (item) => { if (!items.some((l) => lineKey(l) === 'ac:' + item.id)) { items.push(renderLine(item)); changed = true } }
     if (verdict === 'LGTM') {
-      const settled = [...tickIds, ...boxesGates]
+      const settled = [...provenIds, ...boxesGates]
       const open = samAcceptanceItems.filter((item) => !settled.includes(item.id))
       if (open.length > 0) {
         trace.push(`acceptance-open-lgtm:${round}`)
-        log(`tickAcceptanceBoxes round ${round}: LGTM with ${open.length} box(es) not proven (${open.map((item) => item.id).join(',')}) — REQUIRED_CHANGES`)
+        log(`judgeAcceptanceBoxes round ${round}: LGTM with ${open.length} box(es) not proven (${open.map((item) => item.id).join(',')}) — REQUIRED_CHANGES`)
         verdict = 'REQUIRED_CHANGES'
         changed = true
         open.forEach(addLine)
@@ -4764,26 +5326,10 @@ if (after('review', entryStage)) {
     const before = items.length
     if (dropSettledGateLines(items)) changed = true
     if (verdict === 'REQUIRED_CHANGES' && before > 0 && items.length === 0 &&
-      samAcceptanceItems.every((item) => item.humanGate || tickIds.includes(item.id))) {
+      samAcceptanceItems.every((item) => item.humanGate || provenIds.includes(item.id))) {
       verdict = 'LGTM'
     }
-    let untickable
-    let tickReason
-    if (reason === null) {
-      if (tickIds.length > 0) trace.push(`acceptance-ticked:round=${round},n=${tickIds.length}`)
-    } else if (tickBoxes.length > 0) {
-      trace.push(`acceptance-tick-refused:${round}`)
-      trace.push(`acceptance-tick-reason:${reason}`)
-      log(`tickAcceptanceBoxes round ${round}: the tick of box(es) ${tickIds.join(',')} was refused (${reason}${tickDetail ? ' — ' + tickDetail : ''}) — parking for the Lead`)
-      if (verdict === 'LGTM') { verdict = 'REQUIRED_CHANGES'; changed = true }
-      tickReason = reason
-      untickable = tickBoxes.map((b) => {
-        const item = samAcceptanceItems.find((item_) => item_.id === b.id)
-        addLine(item)
-        return { id: b.id, item: renderLine(item), proof: b.proof }
-      })
-    }
-    return changed || untickable ? { ...v, verdict, items, ...(untickable ? { untickable, tickReason, ...(tickDetail ? { tickDetail } : {}) } : {}) } : v
+    return changed ? { ...v, verdict, items } : v
   }
 
   // Regression guard — baseline SET-DIFF, not a grep/function-count check.
@@ -4799,12 +5345,21 @@ if (after('review', entryStage)) {
 
   // Preflight check 3 — same set-diff rule as the regression guard, stated once (#617): a red whose
   // failing names are all in the baseline log is pre-existing and must not park every PR.
+  // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
+  // worktree configuration; the model types one short line and never the configured command text.
+  const check3Line = (key) =>
+    `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
+    (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
+  const check3NotRunRule =
+    `NOT-RUN RULE (either script line of check 3, test or baseline): if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, check 3 did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form.\n`
   const check3BaselineRule = baselineCommand
-    ? `BASELINE RULE: run the baseline capture command below (export WORKTREE="${worktreePath}" and BASE_BRANCH="${baseBranch}" first), ` +
+    ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself). ` +
+      `The baseline log is that line's output, or the file written by the command that the script shows on stderr ` +
+      `(the line starting \`run-configured: baseline command\`: information only, never run it yourself); ` +
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
       `or its source file is in \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`. ` +
       `Failures whose exact name is in the baseline log (and not in that list) are PRE-EXISTING: check 3 PASSES and each is listed in issues[] as advisory \`pre-existing failure: <name>\`.\n` +
-      `${baselineCommand}\n`
+      `${check3Line('baseline')}\n`
     : `BASELINE RULE: no regression baseline is configured (regressionGuard.baselineCmd is empty), so any failing or erroring test fails check 3.\n`
 
   // Artifact-proof gate — lane-agnostic, shared by both Morgan prompts below (initial +
@@ -4843,8 +5398,10 @@ if (after('review', entryStage)) {
   const worktreeBehindCount = async () => {
     if (simulate) return simulate.probes?.behindCount
     try {
+      // runs from the worktree as cwd (outer `cd '<wt>'` of probeCommands); a cd-then-vcs form is
+      // refused by a worktree-isolated session (#702)
       const result = await probe('git-rev-list-count',
-        `cd "${worktreePath}" && git fetch origin ${baseBranch} -q 2>/dev/null; git rev-list --count HEAD..origin/${baseBranch}`,
+        `git fetch origin ${baseBranch} -q 2>/dev/null; git rev-list --count HEAD..origin/${baseBranch}`,
         // live state: a stored record from an earlier launch must never answer (#83)
         { label: `worktree-behind-${pr}`, noReuse: true, onFail: () => null })
       return result && result.json && Number.isFinite(result.json.count) ? result.json.count : null
@@ -4872,6 +5429,10 @@ if (after('review', entryStage)) {
       return
     }
     log(`Preflight check-3 command as run: ${ran}`)
+    if (commands.test) {
+      if (!ran.includes(check3Line('test'))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
+      return
+    }
     const head = String(testCommand).split(';')[0].trim()
     if (head && !ran.includes(head)) log(`WARNING: preflight check-3 drift — reported command does not contain the configured head "${head}"`)
   }
@@ -4897,16 +5458,26 @@ if (after('review', entryStage)) {
           ? `1. test ! -e "${worktreePath}/.env" — env file/symlink MUST be ABSENT (this project runs envless by contract)\n`
           : `1. test -L "${worktreePath}/.env" — env symlink present\n`) +
       `2. git -C "${worktreePath}" diff --cached --name-only | head -5 — no stray staged files\n` +
-      `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
-      `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
-      `re-quote or improvise another runner — a bare \`pytest\` is NOT this command. ` +
-      `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
-      `Report in \`testCommandRun\` the command you actually ran, verbatim: a command that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
-      `--- BEGIN TEST COMMAND (run verbatim) ---\n` +
-      `cd "${worktreePath}"\n` +
-      `${testCommand}\n` +
-      `--- END TEST COMMAND ---\n` +
+      (commands.test
+        ? `3. Unit suite still green. Run EXACTLY the one line below, ONCE, with the Bash timeout set to 600000. ` +
+          `The script reads the configured test command and runs it as written: its output and exit code are the suite's own. ` +
+          `Do NOT run the configured test command yourself, nor any other command for this check; do NOT substitute, simplify, split, re-quote or improvise another runner. ` +
+          `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
+          `Report in \`testCommandRun\` the line you ran, verbatim: a line that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
+          `--- BEGIN CHECK-3 COMMAND (run verbatim) ---\n` +
+          `${check3Line('test')}\n` +
+          `--- END CHECK-3 COMMAND ---\n`
+        : `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
+          `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
+          `re-quote or improvise another runner — a bare \`pytest\` is NOT this command. ` +
+          `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
+          `Report in \`testCommandRun\` the command you actually ran, verbatim: a command that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
+          `--- BEGIN TEST COMMAND (run verbatim) ---\n` +
+          `cd "${worktreePath}"\n` +
+          `${testCommand}\n` +
+          `--- END TEST COMMAND ---\n`) +
       `${check3BaselineRule}` +
+      (commands.test || baselineCommand ? check3NotRunRule : '') +
       `ADVISORY checks (require live GitHub/gh access):\n` +
       (banPattern
         ? `4. gh pr view ${pr}${prFlag} --json body -q .body | grep -iE "${banPattern}" — no banned strings in PR body (fail if match found)\n`
@@ -4982,6 +5553,14 @@ if (after('review', entryStage)) {
       `second preflight fails and the workflow escalates for the Lead/human.`
     )
     if (simulate) preflightFixPromptPreview = nickFixPrompt
+    // #867: a refused script call is not a defect Nick can fix: no Nick call, the run ends preflight-stuck with the label
+    const notRun = foldedIssues.some((entry) => String(entry).startsWith(CHECK3_NOT_RUN))
+    if (notRun) {
+      log('Preflight check 3 did not run (session guard refusal): skipping the Nick fix, ending preflight-stuck')
+      return finish(STATUS['preflight-stuck'], { pr, issue, round: currentRound, issues: foldedIssues, relaunch: { entryStage: 'review', prNumber: pr, planPath }, trace })
+    }
+    const redraftStop = await redraftBeforeNick({ pr, round: currentRound })
+    if (redraftStop) return redraftStop
     const nickFix = await callAgentSafe(
       'nick',
       nickFixPrompt,
@@ -5080,26 +5659,15 @@ if (after('review', entryStage)) {
     if (result.result === 'failed') log(`recordDecision round ${r}: ${result.reason || 'failed'}`)
   }
 
-  // reviewParkedTerminal(v, round) (issues #228, #183) — every remaining box is proven or a human gate, but the engine
-  // could not tick the proven ones: the write probe refused the tick (`v.untickable`, set by tickAcceptanceBoxes), or a
-  // 'checklist-wording-defect' owner with a proof parks a checklist blocker while plan amendment is off (#107). Nothing
-  // here is a code defect, so dispatching Nick only ends in `nick-no-op`. Park the run for the Lead instead:
-  // `verified-untickable` (or `ready-pending-human` carrying `untickableItems` when human-gate boxes remain too).
-  // Returns null (legacy path, byte-identical) unless EVERY non-human-gate item is parked. Never ticks anything itself
-  // (D4): the Lead re-verifies each proof and ticks. A run without ids (samAcceptanceItems null) parks only the
-  // checklist-wording blockers and knows no human gate.
-  const reviewParkedTerminal = async (v, roundNumber) => {
-    if (!v || v.verdict !== 'REQUIRED_CHANGES' || v.ciGreen === false) return null
-    const { untickable, rest } = parkUntickable(samAcceptanceItems, v.items, v.itemOwners, v.untickable, { checklistKind: maxPlanAmendRounds === 0 })
-    if (untickable.length === 0) return null
-    if (rest.some(index => !humanGateLine(samAcceptanceItems, index))) return null   // a real blocker remains → Nick loop
-    trace.push(`verified-untickable:${roundNumber}`)
-    log(`Verified-untickable: ${untickable.length} box(es) proven but not tickable — parking for the Lead, no Nick round${rest.length > 0 ? ` (+ ${rest.length} human-gate)` : ''}`)
-    await updateStatus('Pending Tick')   // best-effort; logs + skips if the option is unconfigured
-    if (rest.length === 0) {
-      return finish(STATUS['verified-untickable'], { pr, issue, round: roundNumber, untickableItems: untickable, ...(v.tickReason ? { tickReason: v.tickReason } : {}), ...(v.tickDetail ? { tickDetail: v.tickDetail } : {}), trace, decisionLog })
-    }
-    return finish(STATUS['ready-pending-human'], { pr, issue, round: roundNumber, humanGateItems: rest, untickableItems: untickable, ...(v.tickReason ? { tickReason: v.tickReason } : {}), ...(v.tickDetail ? { tickDetail: v.tickDetail } : {}), trace, decisionLog })
+  // #107, CP-9: with plan amendment off, a REQUIRED_CHANGES whose only non-gate blockers are checklist wording ends the run as
+  // needs-revision (reason checklist-wording-only): Nick cannot change the list, a new plan does. Never turned into LGTM.
+  const wordingOnlyStop = async (v, roundNumber) => {
+    if (maxPlanAmendRounds !== 0 || !v || v.verdict !== 'REQUIRED_CHANGES' || v.ciGreen === false) return null
+    if (!onlyWordingBlockers(samAcceptanceItems, v.items, v.itemOwners)) return null
+    trace.push(`checklist-wording-only:${roundNumber}`)
+    log(`Checklist wording only: ${v.items.length} blocker(s), no code defect — needs-revision, no Nick round`)
+    const planReference = await planReferenceFor(samPlan)
+    return finish(STATUS['needs-revision'], { reason: 'checklist-wording-only', round: roundNumber, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), trace, decisionLog })
   }
 
   // syncAcceptanceBlock (issue #97) — deterministic, FAIL-CLOSED sync of Sam's amended acceptance
@@ -5170,6 +5738,101 @@ if (after('review', entryStage)) {
     return { sha: st.headRefOid, body: st.bodyDigest }
   }
 
+  // Ready replay (#823): on the final head, the proofs of the frozen list run before `ready`, and before
+  // `ready-pending-human` (#831). One call per slice, as long as each gets further; a red is a Nick round (#824), any other
+  // refusal an escalation, and no answer is never read as green.
+  let handoffRuns = 0 // #824: a later replay of the same run has its own token and probe labels
+  let afterNoChange = false // #824: the fix round before this replay changed nothing
+  const replaySuffix = () => (handoffRuns > 1 ? `-${handoffRuns}` : '')
+  let mergeReadAt = null // the wall clock of the merge-state read, the part of the replay token that no earlier run holds
+  let replayClock // #831: without that read, one read of the clock per run
+  const replayTokenBase = async () => {
+    if (mergeReadAt) return mergeReadAt
+    if (replayClock === undefined) {
+      const read = await probe('lines', 'date -u +%Y-%m-%dT%H:%M:%SZ', { label: 'replay-token', noReuse: true, onFail: () => null })
+      const line = String(read?.json?.lines?.[0] ?? '')
+      replayClock = line.length === 20 && line.endsWith('Z') ? line : null
+    }
+    return replayClock
+  }
+  const replayCall = async ({ token, readName, call, recordOnly = false }) => {
+    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly, engineVersion: BUILD.version })
+    const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label: readName, round: call, noReuse: true, b64: true, lead, onFail: () => null })
+    return readyReplayResult(read?.json?.lines, token)
+  }
+  const tracedReplay = (result) => {
+    const outcome = readyReplayVerdict(result)
+    trace.push(`replay:${outcome.replay || outcome.reason}`)
+    return outcome
+  }
+  const replayProofs = async () => {
+    if (!frozenListHeld) return { replay: 'none' }
+    const base = await replayTokenBase()
+    if (!base) return readyReplayVerdict(null)
+    let steps = 0
+    for (let call = 1; ; call++) {
+      const result = await replayCall({ token: `${base}.${call}${replaySuffix()}`, readName: `ready-replay${replaySuffix()}`, call })
+      if (result && result.exit === 4 && result.steps > steps) { steps = result.steps; continue }
+      return tracedReplay(result)
+    }
+  }
+  // #831: the outcome of a valid green record (or of a failed write on that path), else null: squash and replay as usual
+  const recordedReplay = async () => {
+    const base = await replayTokenBase()
+    if (!base) return null
+    const result = await replayCall({ token: `${base}.0${replaySuffix()}`, readName: `ready-record${replaySuffix()}`, call: 0, recordOnly: true })
+    return result && (result.exit === 0 || result.exit === 3) ? tracedReplay(result) : null
+  }
+  const escalateReplay = async (replayed) => {
+    log(`Ready replay of PR #${pr}: ${replayed.reason} — escalating`)
+    await updateStatus('Blocked')
+    return finish(STATUS['escalate'], {
+      ...replayed,
+      leadAction: `from ${worktreePath}, run \`lgtmgate-ready-replay ${Number(pr)}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
+      pr, issue, round, trace, decisionLog,
+    })
+  }
+  const isHumanOnly = (x) => x.verdict === 'REQUIRED_CHANGES' && !x.replayOf && onlyHumanGateLines(samAcceptanceItems, x.items)
+  const gatesOf = (origin) => (isHumanOnly(origin) ? { humanGateItems: origin.items } : {})
+  // #824: what a refused replay leads to. `origin` is the verdict it was reached from -> { next: verdict } | { done: result }
+  const afterReplayRefusal = async (replayed, origin) => {
+    const gates = gatesOf(origin)
+    const items = replayBoxLines(samAcceptanceItems, replayed.boxCodes)
+    if (replayed.reason === 'replay-proof-wrong') return { done: await proofWrongStop(round, items, { ...gates, decisionLog }) }
+    if (replayed.reason === 'replay-proof-wrong-twice') return { done: await proofWrongTwiceStop(round, items, { ...gates, decisionLog }) }
+    if (!['replay-red', 'replay-timeout', 'replay-fixture'].includes(replayed.reason)) return { done: await escalateReplay({ ...replayed, ...gates }) }
+    if (round >= 3) {
+      await updateStatus('Blocked')
+      return { done: await finish(STATUS['escalate'], { reason: 'replay-red', refusal: replayed.refusal, pr, issue, round, items, ...gates, trace, decisionLog }) }
+    }
+    return { next: { verdict: 'REQUIRED_CHANGES', items, replayOf: origin } }
+  }
+  const finishPendingHuman = async (items, replayed) => {
+    log(`Ready pending human: only human-gate items remain (${items.length})`)
+    await updateStatus('Pending Human')   // best-effort; no-ops if the option is unconfigured
+    return finish(STATUS['ready-pending-human'], { pr, issue, round, humanGateItems: items, trace, decisionLog, ...(replayed ? { replay: replayed.replay } : {}) })
+  }
+  // Human-only outcome: the only remaining blockers are human-gate boxes Morgan cannot verify. #831: the proofs run
+  // first (the script leaves the pull request in draft), with no squash on this path. Resumable: the person ticks the box and
+  // the Lead relaunches the review.
+  const readyPendingHuman = async (verdict) => {
+    handoffRuns++
+    const replayed = simulate ? null : await replayProofs()
+    if (replayed?.reason) return afterReplayRefusal(replayed, verdict)
+    return { done: await finishPendingHuman(verdict.items, replayed) }
+  }
+
+  // #808: a list inherited from an earlier plan is written into the PR description before the first review (unchanged human
+  // gates keep their tick, see spliceAcceptanceBlock). Fail-closed: a stale tick on a changed gate would count as settled.
+  if (publishedListInherited && acceptanceBlock) {
+    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text', acceptanceBlock])
+    if (synced?.result !== 'written' && synced?.result !== 'skipped') {
+      await updateStatus('Blocked')
+      return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round: 0, trace })
+    }
+    trace.push('acceptance-synced:0')
+  }
+
   // Preflight before initial Morgan call
   const pf0 = await runPreflight(round)
   if (pf0 !== true) return pf0
@@ -5191,7 +5854,7 @@ if (after('review', entryStage)) {
     return finish(STATUS['escalate'], { reason: 'artifact-proof-rejected', pr, issue, round: roundNumber, trace, blockers: bad.artifactProofRejected })
   }
 
-  let v = await callMorganGuarded(
+  let v = resumedRed ?? await callMorganGuarded(
     `Work in the shared worktree "${worktreePath}". Review PR #${pr}.\n\n` +
       `${planBlock}\n\n` +
       `${MORGAN_PRODUCT_DIRECTION}` +
@@ -5221,27 +5884,143 @@ if (after('review', entryStage)) {
   if (v.verdict === 'MALFORMED') return await escalateMalformed(v, round)
   if (v.artifactProofRejected) return await escalateArtifactRejected(v, round)
 
-  await recordDecision(round, v.verdict, v.items)
+  if (!v.replayOf) await recordDecision(round, v.verdict, v.items)
 
-  // Proven-but-untickable terminal outcome (issue #228) — BEFORE the human-gate branch and gate().
-  const parked0 = await reviewParkedTerminal(v, round)
-  if (parked0) return parked0
+  // Wording-only blockers (#107) — BEFORE the human-gate branch and gate().
+  const wording0 = await wordingOnlyStop(v, round)
+  if (wording0) return wording0
 
-  // Human-only terminal outcome: the only remaining blockers are human-gate
-  // boxes Morgan cannot verify → stop cleanly, surface them to the Lead. Resumable:
-  // human runs the live test, posts approval, ticks the box, Lead re-launches review.
-  if (v.verdict === 'REQUIRED_CHANGES' && onlyHumanGateLines(samAcceptanceItems, v.items)) {
-    log(`Ready pending human: only human-gate items remain (${v.items.length})`)
-    await updateStatus('Pending Human')   // best-effort; no-ops if the option is unconfigured
-    return finish(STATUS['ready-pending-human'], { pr, issue, round, humanGateItems: v.items, trace, decisionLog })
+  // Commit hygiene — squash the branch to a few LOGICAL commits BEFORE handoff, because
+  // some projects merge with merge commits and every agent round-fix otherwise lands verbatim on
+  // the base branch. Best-effort: every guard is a silent skip; nothing here may throw or block
+  // the PR-Ready handoff.
+  // Placement (mtime-floor coupling): a squash rewrites the branch head, moving the freshness
+  // floor staleArtifactBlockers compares against (artifactFloorIso). Safe here because
+  // only the handoff of an LGTM calls it, never the ready-pending-human one; and a post-'ready' entryStage='review' resume is safe because
+  // callMorganGuarded consumes v.artifactProofs from the CURRENT round's verdict — proofs are
+  // minted after the new head, and one predating it is the defect the gate exists to catch.
+  // -> the replay outcome of a valid record (#831: it stands, so nothing is squashed or replayed), else null.
+  const squashBeforeHandoff = async () => {
+    if (!squashEnabled) return null
+    let headReferenceName, commitCount
+    if (simulate) {
+      if (simulate.probes?.squashCommits === undefined) return null
+      commitCount = simulate.probes?.squashCommits
+      const hrFx = simulate.probes?.headRefName
+      headReferenceName = hrFx ?? `${expectedBranchName}`
+    } else {
+      const st = await prState('squash', round)
+      if (!st || typeof st.commitCount !== 'number') { log('squashBeforeHandoff: scan failed, skipping'); return null }
+      headReferenceName = st.headRefName            // REUSE the provided field — never rebuild it
+      commitCount = st.commitCount
+    }
+    if (!headReferenceName || commitCount <= squashMaxCommits) return null
+    const recorded = !simulate && frozenListHeld ? await recordedReplay() : null
+    if (recorded) return recorded
+    trace.push(`commit-squashed:${pr}`)
+    if (simulate) return null
+    await callAgentSafe(
+      'nick',
+      `Pre-handoff commit-hygiene squash for PR #${pr} (issue #${issue}) — this repo merges with merge commits, so a branch with more than ${squashMaxCommits} commits lands ALL of them verbatim on ${baseBranch}. Squash it to 2-3 LOGICAL commits before handoff:\n` +
+      `1. cd "${worktreePath}"; git fetch origin ${baseBranch}.\n` +
+      `2. ABORT (do nothing, report skipped) if ANY of: \`git rev-parse --abbrev-ref HEAD\` != \`${headReferenceName}\`; \`git status --porcelain\` is non-empty; \`git rev-list --merges --count $(git merge-base HEAD origin/${baseBranch})..HEAD\` != 0.\n` +
+      `3. OLD=$(git rev-parse HEAD); MB=$(git merge-base HEAD origin/${baseBranch}).\n` +
+      `4. git reset --soft "$MB", then create 2-3 Conventional-Commits commits (per the project specifics, if any) splitting the work LOGICALLY — never one commit per review round.\n` +
+      `5. Tree-identity proof (mandatory): \`git diff "$OLD" HEAD --stat\` must print NOTHING. If it prints anything: \`git reset --hard "$OLD"\`, push nothing, report squashed:false with the diff.\n` +
+      `6. git push --force-with-lease origin "${headReferenceName}".\n` +
+      `7. Post ONE comment on PR #${pr}, prefixed with \`${reviewVerdictMarker}\` as its own first line, replacing \`<HEAD_SHA>\` with the NEW head (\`git rev-parse HEAD\` after the push, full 40-hex): it re-attests the review onto the squashed head. State the old and new head SHAs and that \`git diff <old> <new>\` is empty (the LGTM still holds). Start the comment body, right after the marker line, with the line \`✅ **Ready to merge** (re-attested on the squashed head)\` (the merge gate reads the verdict from that line).\n` +
+      `Never use bare --force. Never push to ${baseBranch}/main. Never merge this PR yourself — merging is an external gesture handled outside the pipeline. Never throw — the handoff must complete either way.`,
+      { agentType: 'Nick', label: `nick-squash-${issue}-${pr}`, model: 'sonnet' },
+      round,
+    )
+    return null
+  }
+  // Mergeability recheck (#162, absorbs #91/#119) — GitHub's live mergeable state can drift to
+  // CONFLICTING between Morgan's plan/diff-based LGTM and this terminal handoff (e.g. a sibling PR
+  // merged mid-flight), which would otherwise report a false-positive `ready`. Fail-open on any
+  // ambiguity: only an exact `mergeable === 'CONFLICTING'` escalates — `MERGEABLE`, `UNKNOWN` (GitHub
+  // still computing, not a conflict), and a `null` (tool-failure) result all fall through unchanged.
+  let openBoxesRead = null  // open acceptance boxes of the PR body, from the merge-state read (#405)
+  let tickedRead = [] // #824: the ids of the boxes the same read saw ticked
+  const checkMergeState = async () => {
+    if (simulate) {
+      openBoxesRead = openAcceptanceBoxCount(simBody() ?? '')
+      return simulate.probes?.mergeState
+    }
+    const st = await prState('merge', round)
+    openBoxesRead = Number.isInteger(st?.acceptanceOpen) ? st.acceptanceOpen : null
+    mergeReadAt = typeof st?.now === 'string' && st.now !== '' ? st.now : null
+    tickedRead = Array.isArray(st?.acceptanceChecked) ? st.acceptanceChecked : []
+    return (st && typeof st.mergeable === 'string') ? { mergeable: st.mergeable, mergeStateStatus: st.mergeStateStatus } : null
+  }
+  // The end of the review on `verdict` (LGTM, or what is left after the last round) -> { next: verdict } | { done: result }
+  const handOff = async (verdict) => {
+    handoffRuns++
+    let recorded = null
+    if (verdict.verdict === 'LGTM') {
+      const mergeState = await checkMergeState()
+      if (mergeState?.mergeable === 'CONFLICTING') {
+        trace.push(`mergeable-conflicting:${mergeState.mergeStateStatus || 'DIRTY'}`)
+        log(`Mergeability recheck: PR #${pr} reports mergeable=CONFLICTING (mergeStateStatus=${mergeState.mergeStateStatus}) despite LGTM — escalating instead of a false-positive ready (#91/#119)`)
+        await updateStatus('Blocked')
+        return { done: await finish(STATUS['escalate'], { reason: 'mergeable-conflicting', pr, issue, round, mergeStateStatus: mergeState.mergeStateStatus || null, trace, decisionLog }) }
+      }
+      if (!afterNoChange) recorded = await squashBeforeHandoff()
+    }
+
+    const replayed = verdict.verdict === 'LGTM' && !simulate ? recorded ?? await replayProofs() : null
+    if (replayed?.reason) return afterReplayRefusal(replayed, verdict)
+    // #824: the LGTM a review relaunch started from never saw the human gates: an unticked one is still pending
+    const openGates = verdict.resumed ? (samAcceptanceItems || []).filter((item) => item.humanGate && !tickedRead.includes(item.id)).map((item) => renderLine(item)) : []
+    if (openGates.length > 0) return { done: await finishPendingHuman(openGates, replayed) }
+
+    // boxesOpen (#405): an LGTM on a run with no acceptance items while the body still holds open boxes; the status stays ready.
+    const noIdsOpen = verdict.verdict === 'LGTM' && !samAcceptanceItems && openBoxesRead > 0 ? openBoxesRead : 0
+    if (noIdsOpen > 0) {
+      trace.push('boxes-open:no-ids:' + noIdsOpen)
+      log('PR #' + pr + ' is ready with ' + noIdsOpen + ' open acceptance box(es) and no ids in this run (#405)')
+    }
+    const boxesOpen = noIdsOpen > 0 ? { count: noIdsOpen, reason: 'no-ids', hint: 'The run held no acceptance ids: relaunch the review with a planText that carries the <!-- ac:N --> lines, or tick the boxes by hand after the proofs (a pull request with no frozen list is not replayed at merge).' } : null
+    await updateStatus(verdict.verdict === 'LGTM' ? 'PR Ready' : 'Blocked')
+    return { done: await finish(verdict.verdict === 'LGTM' ? STATUS['ready'] : STATUS['escalate'], {
+      pr,
+      branch: nick?.branch ?? verifiedBranch ?? expectedBranchName,
+      rounds: round,
+      finalVerdict: verdict.verdict,
+      issue,
+      worktreeBehind: behind ?? null,
+      planStaleFiles,
+      planTargetsChecked,
+      subIssuesUncovered,
+      trace,
+      decisionLog,
+      prBodyPreview,
+      guardProbeResult,
+      acceptanceSpliceProbe,
+      preflightPromptPreview,
+      preflightFixPromptPreview,
+      ...(boxesOpen ? { boxesOpen } : {}),
+      ...(replayed ? { replay: replayed.replay } : {}),
+    }) }
   }
 
-  while (v.verdict !== 'LGTM' && round < 3) {
+  // One loop: a verdict that ends the review is handed off, and a red replay of the handoff feeds a new round (#824)
+  for (;;) {
+    if (isHumanOnly(v) || v.verdict === 'LGTM' || round >= 3) {
+      const handed = await (isHumanOnly(v) ? readyPendingHuman(v) : handOff(v))
+      if (!handed.next) return handed.done
+      v = handed.next
+      continue
+    }
     if (gate('review', v.verdict)) {
       const planReference = await planReferenceFor(samPlan)
-      return finish(STATUS['needs-revision'], { round, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), ...(v.tickReason ? { tickReason: v.tickReason } : {}), ...(v.tickDetail ? { tickDetail: v.tickDetail } : {}), trace })
+      const paused = { round, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), trace }
+      if (v.replayOf) return finish(STATUS['needs-revision'], { reason: 'replay-red', ...paused, ...gatesOf(v.replayOf) })
+      return finish(STATUS['needs-revision'], paused)
     }
-    previousRoundItems = v.items || []
+    const replayOf = v.replayOf // set for a round fed by a red replay: its items are the boxes, not a review
+    previousRoundItems = replayOf ? null : v.items || []
+    afterNoChange = false
     round++
     // #141 — each extra review round gets its own progress box (`Review 2`, …) holding that round's fix, preflight and review.
     const roundPhase = `${PHASE_TITLES.review} ${round + 1}`
@@ -5264,19 +6043,39 @@ if (after('review', entryStage)) {
       planAmendRounds++
       trace.push(`plan-amend-round:${round}`)
       log(`Round ${round}: routing ${planRoutes.length} plan-defect item(s) to Sam for a plan amendment (amend round ${planAmendRounds}/${maxPlanAmendRounds})`)
-      const samAmend = await callAgentSafe(
-        'sam',
-        samScoutPrompt({ reviewFixBlock: composeReviewFixBlock(planRoutes) }),
-        { agentType: 'Sam', phase: roundPhase, schema: SAM, label: `scout-amend-${issue}-r${round}`, model: scoutModel },
-        round,
-      )
-      if (isAgentDeath(samAmend)) {
-        return finish(STATUS['plan-died'], { issue, planPath, trace })
-      }
-      if (samAmend.decision === 'NO-GO') {
-        log(`Sam (plan amendment): NO-GO — ${samAmend.rationale || 'see report'}`)
-        await updateStatus('Blocked')
-        return finish(STATUS['no-go'], { reason: samAmend.rationale, plan: samAmend.plan, trace })
+      // #752: an amended checklist the script refuses (the plan contract, a human gate carrying a command, a bad proof line) goes
+      // back to Sam with the refusals, up to maxPlanAttempts attempts; only then does the run escalate. The amendment feeds the
+      // checks and the sync below, never anything else.
+      let samAmend = null
+      let amendEntries = null
+      let amendIssues = []
+      let amendBound = null
+      let amendFix = ''
+      const amendOptions = { agentType: 'Sam', phase: roundPhase, schema: SAM, label: `scout-amend-${issue}-r${round}`, model: scoutModel }
+      for (let amendAttempt = 1; amendAttempt <= maxPlanAttempts; amendAttempt++) {
+        samAmend = await callAgentSafe(
+          'sam',
+          samScoutPrompt({ reviewFixBlock: composeReviewFixBlock(planRoutes), fixBlock: amendFix }),
+          amendAttempt === 1 ? amendOptions : { ...amendOptions, label: `scout-amend-${issue}-r${round}-${amendAttempt}` },
+          amendAttempt === 1 ? round : `${round}.${amendAttempt}`,
+        )
+        if (isAgentDeath(samAmend)) {
+          return finish(STATUS['plan-died'], { issue, planPath, trace })
+        }
+        if (samAmend.decision === 'NO-GO') {
+          log(`Sam (plan amendment): NO-GO — ${samAmend.rationale || 'see report'}`)
+          await updateStatus('Blocked')
+          return finish(STATUS['no-go'], { reason: samAmend.rationale, plan: samAmend.plan, trace })
+        }
+        // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
+        amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
+        amendIssues = amendEntries ? itemEntryIssues(amendEntries) : []
+        amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(withContract(numberItems(amendEntries), amendEntries), amendEntries, samAmend.plan) : null
+        if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
+        if (amendIssues.length === 0 || amendAttempt >= maxPlanAttempts) break
+        trace.push(`plan-amend-refused:${round}:${amendAttempt}`)
+        log(`Round ${round}: the amended acceptance items are refused by the script (attempt ${amendAttempt}) — looping back to Sam`)
+        amendFix = `\n\nTHE SCRIPT REFUSED YOUR AMENDED ACCEPTANCE ITEMS (attempt ${amendAttempt}) — fix ALL of these before resubmitting:\n${amendIssues.map((issueText) => `- ${issueText}`).join('\n')}`
       }
       samPlan = appendLanesLine(samAmend.plan, lanesDevelopment)
       resetPlanReference()
@@ -5284,17 +6083,18 @@ if (after('review', entryStage)) {
       // The amendment renumbers the boxes (an id is a position): the blockers of the rounds before it are not the same
       // boxes as the ones after it, so the history that reviewProgress compares is dropped.
       previousRoundItems = null
-      // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
-      const amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
-      const amendIssues = amendEntries ? validateAcceptanceItems(amendEntries) : []
-      const amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(numberItems(amendEntries), amendEntries, samAmend.plan) : null
-      if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
-      if (amendBound && amendIssues.length === 0) {
+      // #753: the list changes only through a new plan. With a list in hand (published, or rebuilt from the plan) the amended items
+      // are ignored: the amendment is for the plan text and the code. A run with no list at all keeps the legacy behaviour.
+      const listKept = samAcceptanceItems !== null
+      if (amendBound && amendIssues.length === 0 && listKept) {
+        trace.push(`plan-amend-list-kept:${round}`)
+        log(`Round ${round}: the amendment's acceptance items are ignored: the list changes only through a new plan`)
+      } else if (amendBound && amendIssues.length === 0) {
         samAcceptanceItems = r2ItemText === null ? amendBound : withR2Item(amendBound, r2ItemText)
         acceptanceBlock = renderChecklist(samAcceptanceItems)
       }
       if (amendIssues.length > 0) log(`Round ${round}: the amended acceptance items are refused by the script (${amendIssues.join(' | ')}) — not synced`)
-      const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(amendEntries ? acceptanceBlock : samAmend.acceptanceChecklist, round)
+      const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(amendEntries || listKept ? acceptanceBlock : samAmend.acceptanceChecklist, round)
       if (!acceptanceSynced) {
         await updateStatus('Blocked')
         return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round, trace })
@@ -5314,11 +6114,17 @@ if (after('review', entryStage)) {
       trace.push(`nick-skipped-plan-only:${round}`)
       log(`Round ${round}: every remaining blocker routed to the plan amendment — skipping Nick and the no-op gate this round`)
     } else {
+      // before the 'before' signature: the untick of a redraft must not read as Nick's change
+      const redraftStop = await redraftBeforeNick({ pr, round })
+      if (redraftStop) return redraftStop
       // --- no-op gate (backport plugin 44c3a02/2648079; widened to SHA+body, issue #97) ---
       const before = await prSignature('before', round)
+      const fixTask = replayOf
+        ? `The proof replay of the frozen acceptance list is red on PR #${pr}: change the code so that each box listed below gives its expected exit code, while staying faithful to the plan below. Never edit a box, its command or the acceptance block; when no code change can make a box pass, change nothing and say why. Then`
+        : `Read Morgan's review on PR #${pr} (gh pr view ${pr}${prFlag} --comments), address every REQUIRED_CHANGES item${planRouted ? ' listed below (the other blockers on this PR are handled by a plan amendment — do NOT touch them)' : ''} while staying faithful to the plan below,`
       const nickFixRound = await callAgentSafe(
         'nick',
-        `Work in the shared worktree "${worktreePath}". Read Morgan's review on PR #${pr} (gh pr view ${pr}${prFlag} --comments), address every REQUIRED_CHANGES item${planRouted ? ' listed below (the other blockers on this PR are handled by a plan amendment — do NOT touch them)' : ''} while staying faithful to the plan below, re-run the green bar (\`${buildCommand}\` + \`${testCommand}\`, format modified files via \`${formatCommand}\`), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,
+        `Work in the shared worktree "${worktreePath}". ${fixTask} re-run the green bar (\`${buildCommand}\` + \`${testCommand}\`, format modified files via \`${formatCommand}\`), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted || replayOf ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,
         { agentType: 'Nick', phase: roundPhase, label: `nick-pr-${issue}-${pr}`, model: 'sonnet' },
         round,
       )
@@ -5326,6 +6132,13 @@ if (after('review', entryStage)) {
         return finish(STATUS['dev-died'], { pr, issue, round, trace })
       }
       const afterBody = await prSignature('after', round)
+      if (afterBody.sha === before.sha && afterBody.body === before.body && replayOf) {
+        // #824: no nick-no-op: the same head is replayed once more, and the script judges a box that is still red
+        trace.push(`replay-no-change:${round}`)
+        v = replayOf
+        afterNoChange = true
+        continue
+      }
       if (afterBody.sha === before.sha && afterBody.body === before.body) {
         const red = redChecks(nickItems, config.ciChecks)
         log(`Round ${round}: Nick no-op — SHA+body unchanged (${afterBody.sha})${red.length > 0 ? `, red check(s): ${red.map((entry) => entry.check).join(', ')}` : ''}. Escalating without re-review.`)
@@ -5373,25 +6186,18 @@ if (after('review', entryStage)) {
 
     await recordDecision(round, v.verdict, v.items)
 
-    // Proven-but-untickable terminal outcome (issue #228) — BEFORE the human-gate branch.
-    const parkedN = await reviewParkedTerminal(v, round)
-    if (parkedN) return parkedN
+    // Wording-only blockers (#107) — BEFORE the human-gate branch.
+    const wordingN = await wordingOnlyStop(v, round)
+    if (wordingN) return wordingN
 
-    // Human-only terminal outcome: the only remaining blockers are human-gate
-    // boxes Morgan cannot verify → stop cleanly, surface them to the Lead. Resumable:
-    // human runs the live test, posts approval, ticks the box, Lead re-launches review.
-    if (v.verdict === 'REQUIRED_CHANGES' && onlyHumanGateLines(samAcceptanceItems, v.items)) {
-      log(`Ready pending human: only human-gate items remain (${v.items.length})`)
-      await updateStatus('Pending Human')   // best-effort; no-ops if the option is unconfigured
-      return finish(STATUS['ready-pending-human'], { pr, issue, round, humanGateItems: v.items, trace, decisionLog })
-    }
+    if (isHumanOnly(v)) continue
 
     // Plan-defect-persists escalation (issue #97, S13) — evaluated BEFORE the no-progress check, and
     // ONLY when maxPlanAmendRounds > 0 (the shipped default 0 leaves the no-progress check bit-for-
     // bit unchanged). Budget exhausted (planAmendRounds >= maxPlanAmendRounds) AND the FRESH
     // verdict still classifies at least one item as a plan defect => the amendment did not fix
     // the plan; escalate NAMED as a plan defect, never mislabelled as Nick failing twice.
-    if (maxPlanAmendRounds > 0 && planAmendRounds >= maxPlanAmendRounds && v.verdict === 'REQUIRED_CHANGES') {
+    if (!replayOf && maxPlanAmendRounds > 0 && planAmendRounds >= maxPlanAmendRounds && v.verdict === 'REQUIRED_CHANGES') {
       const { planRoutes: freshPlanRoutes } = classifyBlockers(v.items, v.itemOwners, samAcceptanceItems)
       if (freshPlanRoutes.length > 0) {
         log(`Plan-defect-persists: round ${round} still classifies ${freshPlanRoutes.length} item(s) as plan defect(s) after ${planAmendRounds} amendment round(s) — escalating`)
@@ -5417,99 +6223,4 @@ if (after('review', entryStage)) {
     }
   }
 
-  // Commit hygiene — squash the branch to a few LOGICAL commits BEFORE handoff, because
-  // some projects merge with merge commits and every agent round-fix otherwise lands verbatim on
-  // the base branch. Best-effort: every guard is a silent skip; nothing here may throw or block
-  // the PR-Ready handoff.
-  // Placement (mtime-floor coupling): a squash rewrites the branch head, moving the freshness
-  // floor staleArtifactBlockers compares against (artifactFloorIso). Safe here because both
-  // ready-pending-human returns are upstream of this call site, so the squash fires ONLY on the
-  // terminal status:'ready' path; and a post-'ready' entryStage='review' resume is safe because
-  // callMorganGuarded consumes v.artifactProofs from the CURRENT round's verdict — proofs are
-  // minted after the new head, and one predating it is the defect the gate exists to catch.
-  const squashBeforeHandoff = async () => {
-    if (!squashEnabled) return
-    let headReferenceName, commitCount
-    if (simulate) {
-      if (simulate.probes?.squashCommits === undefined) return
-      commitCount = simulate.probes?.squashCommits
-      const hrFx = simulate.probes?.headRefName
-      headReferenceName = hrFx ?? `${expectedBranchName}`
-    } else {
-      const st = await prState('squash', round)
-      if (!st || typeof st.commitCount !== 'number') { log('squashBeforeHandoff: scan failed, skipping'); return }
-      headReferenceName = st.headRefName            // REUSE the provided field — never rebuild it
-      commitCount = st.commitCount
-    }
-    if (!headReferenceName || commitCount <= squashMaxCommits) return
-    trace.push(`commit-squashed:${pr}`)
-    if (simulate) return
-    await callAgentSafe(
-      'nick',
-      `Pre-handoff commit-hygiene squash for PR #${pr} (issue #${issue}) — this repo merges with merge commits, so a branch with more than ${squashMaxCommits} commits lands ALL of them verbatim on ${baseBranch}. Squash it to 2-3 LOGICAL commits before handoff:\n` +
-      `1. cd "${worktreePath}"; git fetch origin ${baseBranch}.\n` +
-      `2. ABORT (do nothing, report skipped) if ANY of: \`git rev-parse --abbrev-ref HEAD\` != \`${headReferenceName}\`; \`git status --porcelain\` is non-empty; \`git rev-list --merges --count $(git merge-base HEAD origin/${baseBranch})..HEAD\` != 0.\n` +
-      `3. OLD=$(git rev-parse HEAD); MB=$(git merge-base HEAD origin/${baseBranch}).\n` +
-      `4. git reset --soft "$MB", then create 2-3 Conventional-Commits commits (per the project specifics, if any) splitting the work LOGICALLY — never one commit per review round.\n` +
-      `5. Tree-identity proof (mandatory): \`git diff "$OLD" HEAD --stat\` must print NOTHING. If it prints anything: \`git reset --hard "$OLD"\`, push nothing, report squashed:false with the diff.\n` +
-      `6. git push --force-with-lease origin "${headReferenceName}".\n` +
-      `7. Post ONE comment on PR #${pr}, prefixed with \`${reviewVerdictMarker}\` as its own first line, replacing \`<HEAD_SHA>\` with the NEW head (\`git rev-parse HEAD\` after the push, full 40-hex): it re-attests the review onto the squashed head. State the old and new head SHAs and that \`git diff <old> <new>\` is empty (the LGTM still holds).\n` +
-      `Never use bare --force. Never push to ${baseBranch}/main. Never merge this PR yourself — merging is an external gesture handled outside the pipeline. Never throw — the handoff must complete either way.`,
-      { agentType: 'Nick', label: `nick-squash-${issue}-${pr}`, model: 'sonnet' },
-      round,
-    )
-  }
-  // Mergeability recheck (#162, absorbs #91/#119) — GitHub's live mergeable state can drift to
-  // CONFLICTING between Morgan's plan/diff-based LGTM and this terminal handoff (e.g. a sibling PR
-  // merged mid-flight), which would otherwise report a false-positive `ready`. Fail-open on any
-  // ambiguity: only an exact `mergeable === 'CONFLICTING'` escalates — `MERGEABLE`, `UNKNOWN` (GitHub
-  // still computing, not a conflict), and a `null` (tool-failure) result all fall through unchanged.
-  let openBoxesRead = null  // open acceptance boxes of the PR body, from the merge-state read (#405)
-  const checkMergeState = async () => {
-    if (simulate) {
-      openBoxesRead = openAcceptanceBoxCount(simBody() ?? '')
-      return simulate.probes?.mergeState
-    }
-    const st = await prState('merge', round)
-    openBoxesRead = Number.isInteger(st?.acceptanceOpen) ? st.acceptanceOpen : null
-    return (st && typeof st.mergeable === 'string') ? { mergeable: st.mergeable, mergeStateStatus: st.mergeStateStatus } : null
-  }
-  if (v.verdict === 'LGTM') {
-    const mergeState = await checkMergeState()
-    if (mergeState?.mergeable === 'CONFLICTING') {
-      trace.push(`mergeable-conflicting:${mergeState.mergeStateStatus || 'DIRTY'}`)
-      log(`Mergeability recheck: PR #${pr} reports mergeable=CONFLICTING (mergeStateStatus=${mergeState.mergeStateStatus}) despite LGTM — escalating instead of a false-positive ready (#91/#119)`)
-      await updateStatus('Blocked')
-      return finish(STATUS['escalate'], { reason: 'mergeable-conflicting', pr, issue, round, mergeStateStatus: mergeState.mergeStateStatus || null, trace, decisionLog })
-    }
-    await squashBeforeHandoff()
-  }
-
-  // boxesOpen (#405): an LGTM on a run with no acceptance items while the body still holds open boxes; the status stays ready.
-  const noIdsOpen = v.verdict === 'LGTM' && !samAcceptanceItems && openBoxesRead > 0 ? openBoxesRead : 0
-  if (noIdsOpen > 0) {
-    trace.push('boxes-open:no-ids:' + noIdsOpen)
-    log('PR #' + pr + ' is ready with ' + noIdsOpen + ' open acceptance box(es) and no ids in this run (#405)')
-  }
-  const boxesOpen = noIdsOpen > 0 ? { count: noIdsOpen, reason: 'no-ids', hint: 'The run held no acceptance ids, so no box was ticked: relaunch the review with a planText that carries the <!-- ac:N --> lines, or tick the boxes by hand after the proofs.' } : null
-  await updateStatus(v.verdict === 'LGTM' ? 'PR Ready' : 'Blocked')
-  return finish(v.verdict === 'LGTM' ? STATUS['ready'] : STATUS['escalate'], {
-    pr,
-    branch: nick?.branch ?? verifiedBranch ?? expectedBranchName,
-    rounds: round,
-    finalVerdict: v.verdict,
-    issue,
-    worktreeBehind: behind ?? null,
-    planStaleFiles,
-    planTargetsChecked,
-    subIssuesUncovered,
-    trace,
-    decisionLog,
-    prBodyPreview,
-    guardProbeResult,
-    acceptanceSpliceProbe,
-    preflightPromptPreview,
-    preflightFixPromptPreview,
-    ...(boxesOpen ? { boxesOpen } : {}),
-  })
 }

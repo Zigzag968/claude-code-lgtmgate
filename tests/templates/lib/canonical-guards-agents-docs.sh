@@ -477,3 +477,75 @@ elif [ "${SR_PLANTED:-0}" != "1" ]; then
 else
   pass "standing-rules: each rule defined once and interpolated once in the engine, once in agents/sam.md; a planted removal is reported"
 fi
+
+
+# =============================================================================
+# Invariant 39 — worktree-remedy
+# =============================================================================
+# #728: one remedy for worktree-git-dir-not-writable. It lives in the `Fix` column of the consumer-reference row; the engine
+# message, MAINTAINING.md and skills/deliver/SKILL.md point at it with a literal.
+# FAIL naming the problems: a stale remedy literal in the tracked tree (this lib excluded, it spells them), a place
+# that lost the pointer, or a row without the single remedy. Self-proof: a planted file with one stale literal must be
+# reported by the same function.
+worktree_remedy_stale() {
+  local lit f
+  for f in "$@"; do
+    for lit in 'run only that command outside the sandbox' 'runs only that command outside the sandbox' \
+               'give agent sessions write access' 'from a session started outside the repository, or run' \
+               'alone outside the sandbox'; do
+      grep -qF -- "$lit" "$f" 2>/dev/null && echo "stale literal [$lit] in $f"
+    done
+  done
+}
+worktree_remedy_missing() {
+  local ptr='docs/consumer-reference.md, Run reasons, worktree-git-dir-not-writable' f
+  for f in workflows/deliver-pipeline.js MAINTAINING.md skills/deliver/SKILL.md; do
+    grep -qF -- "$ptr" "$f" 2>/dev/null || echo "pointer missing in $f"
+  done
+  grep -F 'worktree-git-dir-not-writable' docs/consumer-reference.md | grep -F 'from the main checkout, never from a linked worktree' | grep -qF 'running only that command outside the sandbox' \
+    || echo "consumer-reference row lacks the single remedy"
+}
+WR_BAD="$(git ls-files | grep -v -F -e 'tests/templates/lib/canonical-guards-agents-docs.sh' -e 'fixtures/' | while IFS= read -r wr_file; do worktree_remedy_stale "$wr_file"; done; worktree_remedy_missing)"
+WR_PLANT="$(mktemp "${TMPDIR:-/tmp}/worktree-remedy-plant.XXXXXX")"
+printf 'give agent sessions write access to gitDir\n' > "$WR_PLANT"
+WR_PLANTED=$(worktree_remedy_stale "$WR_PLANT" | grep -c 'give agent sessions write access' || true)
+rm -f "$WR_PLANT"
+if [ -n "$WR_BAD" ]; then
+  fail "worktree-remedy" "$WR_BAD"
+elif [ "${WR_PLANTED:-0}" != "1" ]; then
+  fail "worktree-remedy" "a planted stale literal was not reported"
+else
+  pass "worktree-remedy: one remedy in the consumer-reference row, pointers in the engine, MAINTAINING.md and the deliver skill, no stale literal; a planted stale literal is reported"
+fi
+
+# =============================================================================
+# Invariant 40 — init-scaffold-keep
+# =============================================================================
+# #698: /lgtmgate:init scaffolds VISION.md, ARCHITECTURE.md and docs/codemap.md from three templates and never overwrites a
+# present one, in any mode (complete and re-init alike). init is a prose runbook: the guard proves its text and the templates.
+# FAIL naming the problems: a file name missing from the skill, a template missing, or the keep sentence missing.
+# Self-proof: a planted copy of the skill without the keep sentence must be reported exactly once.
+INIT_SKILL="${INIT_SKILL_FILE:-skills/init/SKILL.md}"
+init_scaffold_problems() {
+  local skill="$1" lit t
+  for lit in 'VISION.md' 'ARCHITECTURE.md' 'codemap.md'; do
+    grep -qF -- "$lit" "$skill" 2>/dev/null || echo "skill does not name $lit"
+  done
+  for t in vision architecture codemap; do
+    [ -f "templates/$t.template.md" ] || echo "template missing: templates/$t.template.md"
+  done
+  grep -qF -- 'Init never overwrites a present VISION.md, ARCHITECTURE.md or docs/codemap.md, in any mode (complete and re-init alike)' "$skill" 2>/dev/null \
+    || echo "keep sentence missing in $skill"
+}
+IS_BAD="$(init_scaffold_problems "$INIT_SKILL")"
+IS_PLANT="$(mktemp "${TMPDIR:-/tmp}/init-scaffold-plant.XXXXXX")"
+grep -vF 'Init never overwrites a present' "$INIT_SKILL" > "$IS_PLANT" 2>/dev/null || true
+IS_PLANTED=$(init_scaffold_problems "$IS_PLANT" | grep -c 'keep sentence missing' || true)
+rm -f "$IS_PLANT"
+if [ -n "$IS_BAD" ]; then
+  fail "init-scaffold-keep" "$IS_BAD"
+elif [ "${IS_PLANTED:-0}" != "1" ]; then
+  fail "init-scaffold-keep" "a planted skill without the keep sentence was not reported"
+else
+  pass "init-scaffold-keep: init names the three direction docs, ships their templates and keeps a present file in every mode; a planted skill without the keep sentence is reported"
+fi

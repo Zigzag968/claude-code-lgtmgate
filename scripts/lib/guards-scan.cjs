@@ -156,6 +156,61 @@ function jobRunText(yml, job) {
   return ymlRunText(lines.slice(start, end).join('\n'))
 }
 
+// Lines of one job block (same boundary as jobRunText), or null when the job does not exist.
+function jobLines(yml, job) {
+  const lines = yml.split('\n')
+  const start = lines.findIndex((l) => new RegExp(`^  ${job}:\\s*$`).test(l))
+  if (start < 0) return null
+  let end = lines.length
+  for (let index = start + 1; index < lines.length; index++) {
+    if (/^  [A-Za-z0-9_-]+:\s*$/.test(lines[index])) { end = index; break }
+  }
+  return lines.slice(start + 1, end)
+}
+
+// Job names a job `needs:` (4-space key): flow list `[a, b]`, a single name, or a block list of `- a` lines.
+function jobNeeds(yml, job) {
+  const lines = jobLines(yml, job)
+  if (!lines) return []
+  const names = []
+  for (let index = 0; index < lines.length; index++) {
+    const m = /^    needs:\s*(.*?)\s*(?:#.*)?$/.exec(lines[index])
+    if (!m) continue
+    const value = m[1]
+    if (value.startsWith('[')) {
+      value.replace(/^\[|\]$/g, '').split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean).forEach((s) => names.push(s))
+    } else if (value) {
+      names.push(value.replace(/^["']|["']$/g, ''))
+    } else {
+      for (index++; index < lines.length; index++) {
+        const item = /^      -\s+(.+?)\s*(?:#.*)?$/.exec(lines[index])
+        if (!item) break
+        names.push(item[1].replace(/^["']|["']$/g, ''))
+      }
+    }
+    break
+  }
+  return names
+}
+
+// Run text of the guards job plus every job it needs; jobs (other than guards and smoke-install) the guards job does not need.
+function gatedRunText(yml) { return [jobRunText(yml, 'guards'), ...jobNeeds(yml, 'guards').map((n) => jobRunText(yml, n))].join('\n') }
+function looseJobs(yml) { const needed = jobNeeds(yml, 'guards'); return jobNames(yml).filter((n) => n !== 'guards' && n !== 'smoke-install' && !needed.includes(n)) }
+
+// Every 2-space key under `jobs:`.
+function jobNames(yml) {
+  const lines = yml.split('\n')
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l))
+  if (start < 0) return []
+  const names = []
+  for (let index = start + 1; index < lines.length; index++) {
+    if (/^\S/.test(lines[index]) && !/^#/.test(lines[index])) break
+    const m = /^  ([A-Za-z0-9_-]+):\s*$/.exec(lines[index])
+    if (m) names.push(m[1])
+  }
+  return names
+}
+
 // semver 2.0.0 precedence (section 11): build metadata ignored, a prerelease sorts below its release,
 // numeric identifiers compare as numbers and sort below alphanumeric ones, more identifiers win a tie.
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
@@ -251,6 +306,10 @@ module.exports = {
   parserMarkerErrors,
   ymlRunText,
   jobRunText,
+  jobNeeds,
+  jobNames,
+  gatedRunText,
+  looseJobs,
   SEMVER,
   parseSemver,
   cmp,

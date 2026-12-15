@@ -34,8 +34,9 @@ to `type:bug` automatically, so you never need to learn that taxonomy just to fi
 - [`gh` (GitHub CLI)](https://cli.github.com/), authenticated (`gh auth login`) — most of the
   plugin's hooks and scripts shell out to it.
 - [`jq`](https://jqlang.github.io/jq/) — required by `hooks/block-merge-unchecked.sh` and
-  `hooks/deny-destructive-git.sh` (PreToolUse gates on every Bash call); both fail closed
-  (exit 2) if `jq` is missing.
+  `hooks/deny-destructive-git.sh` (PreToolUse gates on every Bash call); if `jq` is missing, the
+  merge hook fails closed (exit 2) for a merge command only, and `deny-destructive-git.sh` refuses
+  every command of a pipeline session.
 - Node.js (no external npm packages — the JS side is stdlib-only).
 - Python 3.9+ (no external pip packages — the `backlog` plugin is stdlib-only).
 - Bash.
@@ -70,7 +71,7 @@ node scripts/audit.cjs --check               # size, naming and lint ratchet (al
 bash tests/scripts/test-audit.sh                   # audit regression test
 git config core.hooksPath .githooks          # opt-in: pre-commit runs the same checks as CI
 bash tests/templates/test-canonical-guards.sh      # this repo's own release/structure guard net
-FLOW_SUITE_STRICT=1 node scripts/run-flow-suite.cjs   # offline simulation of the pipeline workflow (strict = CI mode)
+node scripts/run-flow-suite.cjs   # offline simulation of the pipeline workflow (exit 1 on a failed case; --report-only for a report-only run)
 bash tests/templates/test-provision-worktree.sh    # worktree provisioning guard
 bash tests/hooks/test-Stop-supervise-runs.sh       # stale-run watchdog regression test
 bash tests/scripts/test-verify-workflow-launch.sh  # workflow-launch verification regression test

@@ -2,6 +2,8 @@
 # positive, #195, #213 and fail-closed cases (sourced by tests/scripts/test-capture-incident.sh, never executed).
 # ---- positive: a relaunched run ---------------------------------------------------------------
 
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 newrun base
 cap "$RUN" 181 t --out "$OUTD"
 if expect_ok "relaunch base"; then

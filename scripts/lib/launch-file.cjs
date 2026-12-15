@@ -1,11 +1,14 @@
 'use strict'
 
 // The launch file of a run (#520, #553, #580): a copy of workflows/deliver-pipeline.js whose `meta` literal differs from the
-// engine so the run list and the progress panel tell two runs apart. Three labels, one per `meta` field (read from the Claude
-// Code 2.1.303 bundle and the SDK Workflow reference, confirmed live by the human gate of #580):
-//   meta.name         `#<N> - <issue name>`  run list, task-panel row
-//   meta.title        `#<N> - lgtmgate`      progress panel title
-//   meta.description  `<issue name>`         progress panel description
+// engine so two runs can be told apart. Three labels, one per `meta` field:
+//   meta.name         `#<N> - <issue name>`
+//   meta.title        `#<N> - lgtmgate`
+//   meta.description  `<issue name>`
+// Measured in #605 (Claude Code 2.1.317):
+// for a launch by path the title of the run card is the file name without `.js` (here `issue-<N>-<sha12>`), not `meta.name`,
+// and for a plugin launch by name it is `lgtmgate:deliver-pipeline`. The Background tasks pane shows the same title. The
+// second line of the card is `meta.description`; `meta.title` does not appear on the card.
 // The issue name is the given title; without one it is the first line of the brief (a leading `Issue <n>:` / `#<n>:` is
 // dropped), cut at 80 bytes in the name and at a word boundary with an ellipsis in the description. With neither, the name
 // reads `#<N>` and the description `#<N>` (the runtime requires a non-empty description). The meta block declares no phases (#462): the progress view lists them in run order. The PR number is not shown.

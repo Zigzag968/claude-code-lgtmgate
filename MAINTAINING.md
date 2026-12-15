@@ -6,7 +6,7 @@ the trust model of the delivery channel it ships through. Linked from `README.md
 ## 1. Dev loop (`--plugin-dir`)
 
 Edit `workflows/deliver-pipeline.js` (or any component) in a worktree, never on `main` directly.
-Create that worktree with `claude -w issue-<N>` from the main checkout (WorktreeCreate hook, `hooks/worktree-create.sh`; never from a linked worktree); without the hook installed, use the `git worktree add` fallback of `skills/deliver/SKILL.md` section 3 (see there, not repeated here).
+Create that worktree with `claude -w issue-<N>` from the main checkout (WorktreeCreate hook, `hooks/worktree-create.sh`; never from a linked worktree); for the case without the hook, see `docs/consumer-reference.md, Run reasons, worktree-git-dir-not-writable`.
 Local pre-check: `git config core.hooksPath .githooks` runs `tests/templates/test-canonical-guards.sh`
 on every commit (a local pre-check only — see §5 Enforcement below for why it is not the real
 gate).
@@ -47,10 +47,8 @@ loop. §4 (Release) governs what IS committed.
 
 From Claude Code 2.1.323 the sandbox refuses `git worktree add`, `move` and `remove`, and writes
 under `.git/worktrees/`, when the session's starting directory is the repository or one of its linked
-worktrees. Create the worktree from a session whose starting directory is outside the repository, or
-with one Bash call that runs only that command outside the sandbox, then drive the run from the
-worktree. Never create a worktree from a linked worktree. The engine reports the case as
-`worktree-git-dir-not-writable` (see `docs/consumer-reference.md`, Run reasons).
+worktrees. The remedy is the one in `docs/consumer-reference.md, Run reasons, worktree-git-dir-not-writable`.
+The engine reports the case as `worktree-git-dir-not-writable`.
 
 ## 2. Names, S2→S4 window
 
@@ -138,7 +136,7 @@ to consult — no separate file to keep in sync.
 
 **`config.preflight.envNote` is TRUSTED-OPERATOR input, injected unescaped ahead of the hard
 preflight checks** — same exposure class as `commands.test` / `regressionGuard.baselineCmd` (see
-README.md's "How it stays generic" trust warning for the full enumeration). A PR touching only
+the trust warning in `docs/configuration.md` for the full enumeration). A PR touching only
 `pipeline.config.json` is a code-review surface, not inert data.
 
 **Enforcement is mechanical since the public switch (2026-09-29).** `.github/workflows/guards.yml`
@@ -154,7 +152,7 @@ and rulesets were unavailable on the free private plan; see git history of this 
 state.)
 
 **Publishing (human decision, 2026-08-23, route confirmed 2026-09-12): merging the publish PR
-is the human-only gesture — never an agent, never the unattended nightly runner.** A commit
+is the human-only gesture — never an agent, never an unattended runner.** A commit
 cannot carry its own SHA, so publishing moves `.claude-plugin/marketplace.json`'s `lgtmgate`
 entry's `source.sha` forward to the just-merged release commit via a **separate, one-line PR**,
 never a raw push to `main`:
@@ -411,10 +409,12 @@ then `claude plugin install lgtmgate@zigzag-plugins`.
 - `bash scripts/consumer-defects.sh` counts them per release (read-only, REST only): one line per window between two tags with the issues created, still open and the date of the last one, then `[consumer-defects] total=<n> open=<k> last=<date>`; exit 2 when the listing cannot be read.
 - Release criterion: zero new `found-by:consumer` issue created during the freeze window, that is, once the candidate is tagged (`v<x.y.z>-rc.<n>`), the `unreleased` window of the script has `created=0` when the candidate is promoted. A new one reopens the freeze after its fix.
 
+- Any real end-to-end trial that needs artificial issues or data runs on the `lgtmgate-canary` repository, never on the plugin repository.
+
 ### Canary re-initialised from scratch before every release candidate
 
 - Before every release candidate, the canary repository is re-initialised from scratch (Scenario B below): a fresh clone at the scenario B folder, no copy of the previous config, `/lgtmgate:init` run in it (commands: `docs/canary-kit.md`).
-- Scenario A (update): runs in the canary checkout the maintainer opened once, never a fresh clone; an existing committed configuration and a newly installed plugin version. After the plugin update, check the loaded version with `scripts/plugin-versions.sh` and start a new session; on a `LOADED-CACHE` line, run `claude plugin update lgtmgate@zigzag-plugins-beta --scope local` in the root checkout.
+- Scenario A (update): runs in the canary checkout the maintainer opened once, never a fresh clone; an existing committed configuration and a newly installed plugin version. After the plugin update, check the loaded version with `scripts/plugin-versions.sh` and start a new session; on a `LOADED-ROOT` or `LOADED-CACHE` line, run the printed update in the root checkout, restart, then recheck.
 - Scenario B (fresh install): runs in a dedicated folder already trusted, emptied and cloned again at the same path for each release; no configuration; the committed configuration is deleted before `/lgtmgate:init`. A then B are run in that order, without asking which one a consumer is in.
 - Trust gesture: a human accepts the `Workspace not trusted` prompt once for a never-opened folder; a fresh clone anywhere else than the two fixed locations needs it (see `docs/canary-kit.md`).
 - Findings of the 1.6.0-beta.9 canary: scenario B ran on a branch with the base overridden; the stable plugin is disabled at the local scope before `/lgtmgate:init`; the friction `1 userConfig option not yet set` appears during init. Init answers: `docs/canary-kit.md`.
@@ -429,4 +429,4 @@ then `claude plugin install lgtmgate@zigzag-plugins`.
 - Then read the record. One JSON line per window; done when `morganOnly`, `hasSuccess` and `hasFailure` are true and `distinctKeys` is at least 3. Run it from a script file (a shell may error on an unmatched glob):
   `jq -s -c 'group_by(.nonce) | .[] | {nonce: .[0].nonce, entries: length, distinctKeys: (map(.key) | unique | length), agentTypes: (map(.agent_type) | unique), morganOnly: all(.[]; .agent_type | ascii_downcase | . == "lgtmgate:morgan"), hasSuccess: any(.[]; .event == "post" and .exit == 0), hasFailure: any(.[]; .event == "failure" and .exit != 0)}' "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}"/data/lgtmgate-*/review-attest-*.jsonl`
 - The agent also reports, without a gate: the `reviewKeys` of the window-end probe, the `forgeable` value of the window-start probe against the sandbox state of the run (a window-start sample), the absence of a "failed to initialize" sandbox message, and whether a box line run in the background or moved there at its timeout left an entry (the moved case is DEBT(#640)).
-- The record directory is never pruned (#635): an older window satisfies the command too; run the round after the last hook change and say so.
+- Records older than 30 days are pruned by the hook at each append (#635): a window older than that no longer satisfies the command; the canary round reads only fresh files.

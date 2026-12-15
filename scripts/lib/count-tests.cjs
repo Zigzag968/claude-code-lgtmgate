@@ -4,6 +4,7 @@
 // The canonical guard net (tests/templates/test-canonical-guards.sh) is NOT counted: it runs scripts/guards.cjs, which would recurse.
 
 const { spawnSync } = require('child_process')
+const { cleanGitEnvironment } = require('./git-env.cjs')
 
 // pattern: first group = passed count; second group (when present) must equal the first. needsOk: the stream must also hold a line starting with OK.
 const SUITES = [
@@ -25,13 +26,18 @@ function parse(suite, result) {
   return { count: Number(match[1]) }
 }
 
+// suiteEnvironment(environment) -> the child env of a suite: the repo-scoped git variables dropped, no bytecode files.
+function suiteEnvironment(environment = process.env) {
+  return { ...cleanGitEnvironment(environment), PYTHONDONTWRITEBYTECODE: '1' }
+}
+
 // countAll(root) -> { counts: { <label>: n }, total }; throws Error('<label>: <reason>') on the first suite that fails.
 function countAll(root) {
   const counts = {}
   let total = 0
   for (const suite of SUITES) {
     const [command, ...rest] = suite.argv
-    const ran = spawnSync(command, rest, { cwd: root, encoding: 'utf8', timeout: 300000, maxBuffer: 1 << 26, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
+    const ran = spawnSync(command, rest, { cwd: root, encoding: 'utf8', timeout: 300000, maxBuffer: 1 << 26, env: suiteEnvironment() })
     const parsed = parse(suite, { status: ran.error ? null : ran.status, stdout: ran.stdout, stderr: ran.stderr })
     if (parsed.error) throw new Error(`${suite.label}: ${parsed.error}`)
     counts[suite.label] = parsed.count
@@ -40,9 +46,23 @@ function countAll(root) {
   return { counts, total }
 }
 
+// recountReadme(readme, counts) -> the README text with the claim sentence and each suite's count rewritten. The same two patterns
+// readme-contract.cjs:countProblems reads, so the rewrite and the check cannot drift. A README without the claim sentence is returned as is.
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+function recountReadme(readme, counts) {
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
+  let text = readme.replace(/(\d+) offline test cases across (\d+) suites/, `${total} offline test cases across ${SUITES.length} suites`)
+  for (const suite of SUITES) {
+    text = text.replace(new RegExp('(`' + escapeRegex(suite.label) + '` \\()(\\d+)'), (_, head) => `${head}${counts[suite.label]}`)
+  }
+  return text
+}
+
 // The Shields endpoint payload: the three required fields plus the optional color.
 function endpointJson(total) {
   return { schemaVersion: 1, label: 'tests', message: `${total} offline`, color: 'brightgreen' }
 }
 
-module.exports = { SUITES, parse, countAll, endpointJson }
+module.exports = { SUITES, parse, countAll, endpointJson, suiteEnvironment, recountReadme }

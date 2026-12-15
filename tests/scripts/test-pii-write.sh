@@ -3,6 +3,8 @@
 # pattern of the repository's .pii-patterns with failed/pii-refused:<name> and write nothing; the same ops write a clean text;
 # a repository without the file writes exactly as before. Offline: a fake `gh` on PATH logs its calls.
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PW="$ROOT/scripts/runtime/pr-write.sh"
 GUARD="$ROOT/scripts/runtime/pii-guard.sh"
@@ -99,12 +101,7 @@ BAD="$AREA/bad"; mkdir -p "$BAD"; printf 'good :: zzz\n(unclosed\n' > "$BAD/.pii
 out="$(printf 'x\n' | bash "$GUARD" check --dir "$BAD")"; rc=$?
 [ "$rc" = 1 ] && [ "$out" = "pii-refused:line-2-invalid-pattern" ] && ok=1 || ok=0; check "lib: invalid regex fails closed ($out)" "$ok"
 
-# lead-merge.sh checks the tick body before the PATCH (both live in scripts/lib/tick-gates.sh, sourced by lead-merge.sh)
-TG="$ROOT/scripts/lib/tick-gates.sh"
-pl="$(grep -n 'runtime/pii-guard.sh' "$TG" | head -1 | cut -d: -f1)"
-pp="$(grep -n 'api -X PATCH "repos/$REPO/pulls/$PR"' "$TG" | head -1 | cut -d: -f1)"
-[ -n "$pl" ] && [ -n "$pp" ] && [ "$pl" -lt "$pp" ] && ok=1 || ok=0; check "lead-merge.sh calls pii-guard.sh before the tick PATCH (lines $pl < $pp)" "$ok"
-grep -qE '^\. "\$SCRIPT_DIR/lib/tick-gates\.sh"' "$ROOT/scripts/lead-merge.sh" && ok=1 || ok=0; check "lead-merge.sh sources lib/tick-gates.sh" "$ok"
+# the pii-guard check of the body and comment writes of lead-merge.sh is proven by behaviour: tests/scripts/test-proof-replay.sh refusals
 
 echo "[test-pii-write] status=$([ "$fail" -eq 0 ] && echo ok || echo fail) passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

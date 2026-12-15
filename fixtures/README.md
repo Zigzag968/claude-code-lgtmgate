@@ -29,7 +29,9 @@ before it is committed, and the `no-private-refs` invariant scans the whole trac
 ```
 
 `expect` keys: `status` (required), `reason` (exact), `trace` (PREFIX match on `result.trace`), `logsInclude`
-(substrings of the log), `throws` (the run must throw an error containing it, instead of `status`) and two opt-in
+(substrings of the log), `throws` (the run must throw an error containing it, instead of `status`; no `agent()` call is
+allowed before it, unless the fixture also sets `callLabelsAbsent`: a refusal after reads, where calls are allowed, none may
+start with a listed prefix and an unanswered one fails the fixture) and two opt-in
 exactness keys that change no fixture that does not set them: `traceExact: true` (the trace must have exactly as many
 entries as `trace`) and `callLabels` (the ordered labels of the `agent()` calls, exact equality). Two more opt-in keys:
 `phases` (the ordered `phase()` titles of the run, exact equality) and `callLabelsAbsent` (a non-empty list of label
@@ -63,7 +65,7 @@ A bug in a pure function of the engine has no `agent()` call to replay. A functi
 - `calls` is keyed by the `label` of each `agent()` call. A migrated probe (#82: provision, provision
   freshness, review-phase behind-count) is keyed `probe-<issue>-<parser>-<label>-r<round>` and answered
   `{ line, verify }`: `line` built with `require('./templates/probe-run.cjs').probeLine(parser, { stdout, exit })`,
-  `verify` = `VERIFY ok line=<line>`. A string answers a schema-less call
+  `verify` = `VERIFY ok linesha=<sha256 of the line>` (what `probe-run.cjs --verify` prints since #699; a hand-edited `line` needs its digest recomputed, `publish-fixture.cjs` does it) or the former `VERIFY ok line=<line>`, still accepted. A string answers a schema-less call
   (the engine's own parser runs on it), an object answers a schema call. An array is consumed
   in call order (one entry per round).
 - Probe fixtures need `args.pluginRoot` (any absolute string, e.g. `/plugin`) or `config.probeRunPath`; without it
