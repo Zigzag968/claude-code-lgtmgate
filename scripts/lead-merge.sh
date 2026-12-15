@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Lead merge gesture (#74): scripts/lead-merge.sh <pr> [-R owner/repo] [--cleanup]
 # Run from a checkout of the PR head branch. Steps, each exit code checked:
+#   0. dependency update (#787, scripts/lib/dependency-update.sh): a pull request by the Dependabot app account (user type Bot, login
+#      dependabot[bot], read from the PR) whose commits are all by that account (this script's own commits aside) skips steps 1, 1a, 1a2,
+#      1a3, 1b, 1b2, 1b2b and the proof replay (no acceptance block, review marker or frozen list); every other step runs, and the checks on
+#      the pushed head must all be green. Any other pull request is judged as before. Refusals: `FAIL: dependency-update`.
 #   1. acceptance checklist via scripts/lib/acceptance-check.sh (same lib as the merge hook):
 #      any `- [ ]` between the acceptance markers, or missing markers, refuses. For a linked PR (1a2) the open id boxes are left
 #      to the proof replay; an open box with no `<!-- ac:N -->` id still refuses (no list entry replays it).
@@ -109,6 +113,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/post-merge-cleanup.sh"
 # shellcheck source=lib/post-merge-install.sh
 . "$SCRIPT_DIR/lib/post-merge-install.sh"
+# shellcheck source=lib/dependency-update.sh
+. "$SCRIPT_DIR/lib/dependency-update.sh"
 
 MANIFEST=".claude-plugin/plugin.json"
 WORKFLOW="workflows/deliver-pipeline.js"
@@ -137,12 +143,16 @@ if [ -z "$REPO" ]; then
 fi
 [ -n "$REPO" ] || die "cannot resolve the repo (pass -R owner/repo)"
 
+# --- 0. dependency update (#787) ---------------------------------------------------
+# Rule: scripts/lib/dependency-update.sh. LM_DEP=1 only for the Dependabot account; the commits are judged once the base is fetched.
+lm_dep_detect
+
 # --- 1. acceptance checklist -------------------------------------------------
 acceptance_read_pr_body "$PR" "$REPO" || die "cannot read PR #$PR body (or it holds a NUL byte); nothing bumped, nothing merged"
 # header_issue_refs <keyword alternation>: `#N` references in the body's header block (the issue closing, step 8)
 header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
 rc=0
-printf '%s\n' "$body" | acceptance_check_body || rc=$?
+[ "$LM_DEP" -eq 1 ] || { printf '%s\n' "$body" | acceptance_check_body || rc=$?; }
 # open boxes (rc 1) of a linked PR are settled by the proof replay: that refusal waits for the link (step 1a2)
 [ "$rc" -le 1 ] || die "PR #$PR acceptance gate failed (rc=$rc); nothing bumped, nothing merged"
 
@@ -157,8 +167,13 @@ git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/head
 # The latest review verdict must name the PR head as it is NOW (before this script adds its own merge-from-base and bump commits); runs before the
 # exceptions and every merge/push. The comments read here are the snapshot of the verdict of step 1a2.
 lm_tmp="$(mktemp -d "${TMPDIR:-/tmp}/lead-merge.XXXXXX")"
-gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 pr_head="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" || die "cannot read the head sha of PR #$PR"
+if [ "$LM_DEP" -eq 1 ]; then
+  # a dependency update has no review marker, frozen list, exception, R2 waiver or parent close (#787): its commits are judged instead
+  LM_ISSUE=""; export lm_tips=""
+  lm_dep_commits "$pr_head"
+else
+gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 lm_gate_review_fresh "$pr_head"
 
 # --- 1a2. verdict and frozen list (#755) ----
@@ -184,6 +199,7 @@ lm_gate_r2_waivers "$body" "$pr_head" "$lm_tmp"
 # --- 1b2b. no closing keyword on an issue with open sub-issues (#656) ----------
 # Rule: scripts/lib/merge-gates.sh (lm_gate_parent_close).
 lm_gate_parent_close "$body" "$pr_head" "$lm_tmp"
+fi
 
 # --- 1b3. self-reference (#455) ---
 # Rule: scripts/lib/merge-gates.sh (lm_gate_self_reference).
@@ -524,6 +540,12 @@ else
   else
     gh pr checks "$PR" -R "$REPO" --watch --fail-fast || die "CI checks failed; not merging"
   fi
+fi
+
+# --- 6b. dependency update (#787): the proof is CI on the pushed head; `--watch` can return before a late or pending row ---
+if [ "$LM_DEP" -eq 1 ] && [ "$mode" = "required-checks" ]; then
+  dep_rows="$(gh pr checks "$PR" -R "$REPO" $req 2>&1 || true)"
+  lm_dep_rows_green "$dep_rows" || lm_dep_refuse "checks on the pushed head are not all green"
 fi
 
 # --- 7. merge ------------------------------------------------------------------
