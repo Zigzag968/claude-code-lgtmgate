@@ -1282,6 +1282,14 @@ function planLacksItems(plan, items) {
   const text = String(plan ?? '')
   return items.filter((item) => !text.includes(renderLine(item)) && !text.includes(renderLine(item, true, false)) && !text.includes(renderLine(item, false))).map((item) => renderLine(item, true, false))
 }
+// The first line of the plan text that is the box line of id `id` (its `<!-- ac:N -->` comment), trimmed, else null (#777):
+// lets the refusal of planLacksItems name the plan's own line next to the rendered one.
+function planLineForId(plan, id) {
+  for (const line of String(plan ?? '').split('\n')) {
+    if (boxLineId(line) === id) return line.trim()
+  }
+  return null
+}
 // Morgan's `boxes` [{ id, proven, proof }] mapped by id to the rendered items: { boxes: [{ id, text, humanGate, proven,
 // proof }] in item order, unknown: ids no item carries (dropped), missing: the non-gate item ids Morgan returned no box for
 // (whatever the body shows: a tick of the engine at an earlier round, of the Lead or of Morgan herself settles nothing),
@@ -4324,6 +4332,11 @@ if (after('plan', entryStage)) {
             issues: [
               `The returned \`plan\` field is a summary/pointer, not the full plan: ${missingChecklist.length} acceptance checklist line(s) are absent from the \`plan\` field (the artifact on disk is not what is judged). Return the FULL text of the artifact from "${planPath}" in the \`plan\` field, including the acceptance checklist and the Proof log.`,
               ...(samAcceptanceItems ? missingChecklist.map((l) => `Absent from the \`plan\` field (the id comment is optional): ${l}`) : []),
+              ...(samAcceptanceItems ? missingChecklist.flatMap((l) => {
+                const id = boxLineId(l)
+                const own = id === null ? null : planLineForId(sam.plan, id)
+                return own === null ? [] : [`The plan holds a different line for ac:${id}: ${own} — the rendered text is: ${l}. Remedy: make the plan line and acceptanceItems[${id - 1}].text the same string (after an audit split, put the same short or long form in both); see docs/consumer-reference.md (plan-not-conforming)`]
+              }) : []),
             ],
           }
         : await callAgentSafe(
