@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.18', cutFrom: 'b4961c6' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.20', cutFrom: '4687ff7' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3051,15 +3051,18 @@ function sha256Hex(string_) {
 
 // --- probeNotRun:start --- (#478, pure)
 // probe-run's refusal record prints exit -1, the empty-output digest and a `refused:` cmd digest: nothing was executed.
-// A read probe names it command-not-run (retried once by the engine); a gated write keeps cmd-mismatch and is never rerun here.
+// Read or gated write alike, it is named command-not-run, which the engine retries once (nothing ran, so a retry cannot write twice).
 const EMPTY_OUTPUT_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
-function probeNotRun(parsed, want, gated) { return !gated && parsed.exit === -1 && parsed.sha === EMPTY_OUTPUT_SHA256 && parsed.cmd !== want }
+function probeNotRun(parsed, want) { return parsed.exit === -1 && parsed.sha === EMPTY_OUTPUT_SHA256 && parsed.cmd !== want }
 // --- probeNotRun:end ---
 
 // --- probeRetryable:start --- (#678, pure)
-// A read probe whose copy check failed is side-effect free, so it runs once more with a fresh agent; a gated write never does.
+// A read probe whose copy check failed is side-effect free, so it runs once more with a fresh agent. A gated write (#848) runs
+// once more only when nothing ran (command-not-run) or only the copy of its result failed (sha-mismatch, line-mismatch,
+// unparseable-verify; the retry reuses the stored record, so the script never writes twice); never unparseable-line,
+// cmd-mismatch, name-mismatch, agent-death or no-attestation.
 function probeRetryable(reason, gated) {
-  if (gated) return false
+  if (gated) return ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify'].includes(reason)
   return ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify', 'unparseable-line'].includes(reason)
 }
 // --- probeRetryable:end ---
@@ -3173,12 +3176,13 @@ function runStateLines({ merged: mergedValue, epic: epicValue, parallel: paralle
 // The two commands the probe agent runs, in order (#82). Both start with `cd '<worktreePath>' && node '<script>'`
 // (the attest hook accepts that prefix). The script is config.probeRunPath, else the plugin root's
 // scripts/runtime/probe-run.cjs (arg pluginRoot), else the worktree's own copy.
-function probeCommands({ worktreePath: worktreeDirectory, issue: issueNumber, pluginRoot: pluginRootPath, probeRunPath, name, cmd, label, round, noReuse, expectCmd, cmdB64 }) {
+// #848: a gated write carries `--call <id>` on both commands, right after --parser.
+function probeCommands({ worktreePath: worktreeDirectory, issue: issueNumber, pluginRoot: pluginRootPath, probeRunPath, name, cmd, label, round, noReuse, expectCmd, cmdB64, call }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const script = probeRunPath ?? (pluginRootPath ? pluginRootPath + '/scripts/runtime/probe-run.cjs' : worktreeDirectory + '/scripts/runtime/probe-run.cjs')
   const outDirectory = `${worktreeDirectory}/.pipeline/probes/issue-${issueNumber}`
   const head = `cd ${q(worktreeDirectory)} && node ${q(script)} `
-  const common = `--label ${label} --round ${round} --out ${q(outDirectory)} --parser ${name}`
+  const common = `--label ${label} --round ${round} --out ${q(outDirectory)} --parser ${name}${call ? ` --call ${call}` : ''}`
   return {
     // #338: cmdB64 (the caller's base64 of `cmd`) replaces --cmd with one bare token: no nested quoting for a copier to drop
     // #485: the b64 token is NOT last on purpose: the line ends with `--model haiku`, so a stray closing quote lands on a short flag value
@@ -3401,17 +3405,19 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   if (!config.probeRunPath && !pluginRoot) return fail('probe-run-not-found')
   const sent = b64 || gateCommand ? padForBase64(command) : command
   const want = sha256Hex(sent)
+  const call = gateCommand ? sha256Hex(`${label}|${round}|${want}`).slice(0, 12) : undefined // #848: one id per gated write call, the same on its retry
   // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
   // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
-  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
+  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined, call })
   const typedAsGiven = 'without editing or re-quoting them. Each command is one line and nothing follows its last character'
   const asGiven = `from the worktree "${worktreePath}", ${typedAsGiven}`
-  const prompt =
+  const promptFor = (pair) =>
     `Run EXACTLY these two commands once each, in this order, ${asGiven}:\n\n` +
-    `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
+    `1. ${pair.run}\n2. ${pair.verify}\n\n` +
     `The first prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
     `The second prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
     `Never judge or retry; if a command printed no such line, answer "" for that field.`
+  let prompt = promptFor(cmds)
   // #823: numbered 0 so the two probe-run commands keep their places; a retry only reads (the lead command is never rerun)
   const leadPrompt = lead === undefined ? null
     : `Run EXACTLY these three commands once each, in this order (0, 1, 2), ${typedAsGiven}. ` +
@@ -3437,7 +3443,7 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
       return { reason: nv && !nv.ok && nv.reason === 'no-record' ? 'command-not-run' : 'unparseable-line' }
     }
     if (parsed.name !== name) return { reason: 'name-mismatch' }
-    if (probeNotRun(parsed, want, gateCommand)) return { reason: 'command-not-run', stderr: 'expect-cmd-mismatch' }
+    if (probeNotRun(parsed, want)) return { reason: 'command-not-run', stderr: 'expect-cmd-mismatch' }
     if (parsed.cmd !== want) return { reason: 'cmd-mismatch' }
     const verified = parseVerifyLine(result && result.verify)
     if (!verified) return { reason: 'unparseable-verify' }
@@ -3452,11 +3458,17 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     if (verified.line !== String(result.line).trim()) return { reason: 'line-mismatch' }
     return { parsed }
   }
-  // #486/#678: a read probe that ends command-not-run, sha-mismatch, line-mismatch, unparseable-verify or unparseable-line
-  // (a stochastic mis-copy, side-effect free) runs once more with a fresh agent
+  // #486/#678/#848: a probe that ends command-not-run, sha-mismatch, line-mismatch, unparseable-verify (or, for a read,
+  // unparseable-line) runs once more with a fresh agent. A gated write whose result copy failed is retried WITHOUT --no-reuse:
+  // the script then replays only the stored record of THIS call (--call: refuses, runs nothing, when it holds none); after command-not-run it keeps --no-reuse.
   let outcome = await attempt()
   if (probeRetryable(outcome.reason, gateCommand)) {
     log(`probe ${name}/${label}: ${outcome.reason} — running the probe once more with a fresh agent`)
+    // Only a copy-class failure follows a PROBE line printed by this call's own --no-reuse run, so only then may the script
+    // re-print its stored record; after command-not-run no record of this call exists (an earlier launch's must not be served).
+    if (gateCommand && noReuse && outcome.reason !== 'command-not-run') {
+      prompt = promptFor(probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse: false, expectCmd: want, cmdB64: base64Utf8(sent), call }))
+    }
     outcome = await attempt()
   }
   return outcome.reason ? fail(outcome.reason, outcome.stderr) : outcome.parsed

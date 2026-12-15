@@ -28,6 +28,14 @@
 // The digest is compared in lowercase; a malformed one (not 64 hex characters) is a REFUSAL, not a usage error. A write
 // parser (WRITE_PARSERS) with no --expect-cmd at all is refused the same way: a dropped flag never gives an unchecked write.
 // Exec mode only (with --verify: usage).
+// --call <token> (#848, #874): the id of ONE probe call of a gated write, given by the engine (a digest of label, round
+// and expected command digest; the same on the retry of that call, another for another probe). Exec with --call and
+// --no-reuse runs as usual, stores `call` in the record, then retires every OTHER record of this out directory that
+// carries the same call (an earlier launch's record of the same probe, whatever its label). Exec with --call and no
+// --no-reuse is REPLAY-ONLY: it prints the stored record only when that record holds this call and this command, else
+// it writes a refusal record (exit -1) and runs NOTHING, so a record of another call is never reprinted and a gated write
+// never runs twice. --verify with --call accepts only a record that holds this call (else reason=no-record).
+// Without --call every path above is unchanged and records keep their keys.
 // --cmd-b64 <token> (#338): the same command as --cmd, delivered as the standard base64 of its UTF-8 bytes (one bare
 // token, nothing to quote), so a model copying the invocation has no nested single quotes to drop. It replaces --cmd
 // (both together: usage) and REQUIRES --expect-cmd (without it: usage): the script decodes the token, then the record,
@@ -67,8 +75,8 @@ const { spawnSync } = require('child_process')
 const MAX_BYTES = 65536
 const TOKEN = /^[A-Za-z0-9._-]+$/
 const USAGE =
-  "usage: node probe-run.cjs --label L --round N --out /abs/dir --parser NAME [--model M] [--no-reuse] [--expect-cmd SHA256 (required by write parsers)] --cmd '<shell cmd>' | --expect-cmd SHA256 --cmd-b64 TOKEN\n" +
-  '       node probe-run.cjs --verify --label L --round N --out /abs/dir --parser NAME --attest /abs/file.jsonl\n'
+  "usage: node probe-run.cjs --label L --round N --out /abs/dir --parser NAME [--model M] [--no-reuse] [--call TOKEN] [--expect-cmd SHA256 (required by write parsers)] --cmd '<shell cmd>' | --expect-cmd SHA256 --cmd-b64 TOKEN\n" +
+  '       node probe-run.cjs --verify --label L --round N --out /abs/dir --parser NAME [--call TOKEN] --attest /abs/file.jsonl\n'
 
 // #239: the cause of a failed `gh` read, as scripts/runtime/gh-read-class.sh names it. A closed set: a script prints a class,
 // never the stderr text, and a parser keeps one only when it is in the set.
@@ -259,7 +267,7 @@ function cut(buffer) {
   return { text: buffer.subarray(0, MAX_BYTES).toString('utf8'), cut: true }
 }
 
-function buildRecord({ label, cmd, model }) {
+function buildRecord({ label, cmd, model, call }) {
   const r = spawnSync('sh', ['-c', cmd], { maxBuffer: 256 * 1024 * 1024, env: Object.assign({}, process.env, { LGTMGATE_TEMPLATES: path.join(__dirname, '..', '..', 'templates') }) })
   const stdoutCut = cut(r.stdout || Buffer.alloc(0))
   const stderrCut = cut(r.stderr || Buffer.alloc(0))
@@ -272,6 +280,7 @@ function buildRecord({ label, cmd, model }) {
     ts: new Date().toISOString(),
     model: model || null,
     truncated: stdoutCut.cut || stderrCut.cut,
+    ...(call === undefined ? {} : { call }),
   }
 }
 
@@ -286,6 +295,8 @@ function probeLine(parser, record) {
 // (same label and round) count (#83).
 function verifyRecord(parser, record, entries, bind) {
   if (!record) return { ok: false, reason: 'no-record' }
+  // #848/#874: under a call id only a record made by that call counts, whatever its PROBE line says.
+  if (bind && bind.call !== undefined && record.call !== bind.call) return { ok: false, reason: 'no-record' }
   const prefix = `PROBE name=${parser} `
   const mine = (entries || []).filter((entry) => entry && typeof entry.line === 'string' && entry.line.startsWith(prefix) &&
     (!bind || (entry.label === bind.label && entry.round === bind.round)))
@@ -319,7 +330,7 @@ function parseArguments(argv) {
     const k = argv[index]
     if (k === '--verify') out.verify = true
     else if (k === '--no-reuse') out.noReuse = true
-    else if (['--label', '--round', '--out', '--parser', '--model', '--cmd', '--cmd-b64', '--attest', '--expect-cmd'].includes(k) && index + 1 < argv.length) {
+    else if (['--label', '--round', '--out', '--parser', '--model', '--cmd', '--cmd-b64', '--attest', '--expect-cmd', '--call'].includes(k) && index + 1 < argv.length) {
       out[k.slice(2)] = argv[++index]
     } else return null
   }
@@ -341,8 +352,8 @@ function mustRefuse(parser, command, expect) {
 
 // Pure: the record of a command that was NOT run (its copy misses the expected digest, or the digest is missing or
 // malformed). cmd keeps the received text visible but never hashes to the digest that was wanted.
-function refusedRecord({ label, cmd, model }) {
-  return { label, cmd: `refused:${cmd}`, exit: -1, stdout: '', stderr: 'expect-cmd-mismatch', ts: new Date().toISOString(), model: model || null, truncated: false }
+function refusedRecord({ label, cmd, model, call }) {
+  return { label, cmd: `refused:${cmd}`, exit: -1, stdout: '', stderr: 'expect-cmd-mismatch', ts: new Date().toISOString(), model: model || null, truncated: false, ...(call === undefined ? {} : { call }) }
 }
 
 function readRecord(file) {
@@ -355,11 +366,31 @@ function canReuse(record, command) {
   return !!record && record.cmd === command && record.exit === 0
 }
 
+// Pure: is the stored record the result of THIS call (#848)? Whatever its exit: it is this call's own result.
+function ownCall(record, command, call) {
+  return !!record && record.call === call && record.cmd === command
+}
+
+// #848: after a write under --call, drop every other record of this out directory made by the same call (an earlier
+// launch's record of the same probe under another label). Unreadable files are skipped.
+function retireCall(out, keep, call) {
+  let names = []
+  try { names = fs.readdirSync(out) } catch (_) { return }
+  for (const entry of names) {
+    const full = path.join(out, entry)
+    if (full === keep || !/-r\d+\.json$/.test(entry)) continue
+    const other = readRecord(full)
+    if (other && other.call === call) {
+      try { fs.unlinkSync(full) } catch (_) { /* already gone */ }
+    }
+  }
+}
+
 function main() {
   const a = parseArguments(process.argv.slice(2))
   const common = a && a.label && a.parser && a.out && a.round !== undefined &&
     TOKEN.test(a.label) && TOKEN.test(a.parser) && /^\d+$/.test(a.round) && path.isAbsolute(a.out)
-  const bad = !common || (a.verify
+  const bad = !common || (a.call !== undefined && !TOKEN.test(a.call)) || (a.verify
     ? (!a.attest || !path.isAbsolute(a.attest) || a.cmd !== undefined || a['cmd-b64'] !== undefined || a.noReuse || a['expect-cmd'] !== undefined)
     : (a['cmd-b64'] !== undefined
       ? (a.cmd !== undefined || a['expect-cmd'] === undefined)
@@ -372,18 +403,23 @@ function main() {
   if (a['cmd-b64'] !== undefined) a.cmd = Buffer.from(a['cmd-b64'], 'base64').toString('utf8')
   const file = path.join(a.out, `${a.label}-r${Number(a.round)}.json`)
   if (a.verify) {
-    const v = verifyRecord(a.parser, readRecord(file), readJsonl(a.attest), { label: a.label, round: Number(a.round) })
+    const v = verifyRecord(a.parser, readRecord(file), readJsonl(a.attest), { label: a.label, round: Number(a.round), call: a.call })
     process.stdout.write((v.ok ? `VERIFY ok linesha=${sha256(v.line)}` : `VERIFY fail reason=${v.reason}`) + '\n')
     process.exit(0)
   }
   let record = readRecord(file)
   const refuse = mustRefuse(a.parser, a.cmd, a['expect-cmd'])
-  if (refuse || a.noReuse || !canReuse(record, a.cmd)) {
-    record = refuse ? refusedRecord({ label: a.label, cmd: a.cmd, model: a.model }) : buildRecord({ label: a.label, cmd: a.cmd, model: a.model })
+  // #848: with --call and no --no-reuse the invocation is replay-only: it never executes.
+  const replayOnly = a.call !== undefined && !a.noReuse
+  const reuse = replayOnly ? ownCall(record, a.cmd, a.call) : !a.noReuse && canReuse(record, a.cmd)
+  if (refuse || !reuse) {
+    const fields = { label: a.label, cmd: a.cmd, model: a.model, call: a.call }
+    record = refuse || replayOnly ? refusedRecord(fields) : buildRecord(fields)
     fs.mkdirSync(a.out, { recursive: true })
     const temporary = `${file}.${process.pid}.tmp`
     fs.writeFileSync(temporary, JSON.stringify(record))
     fs.renameSync(temporary, file)
+    if (a.call !== undefined && a.noReuse) retireCall(a.out, file, a.call)
   }
   process.stdout.write(probeLine(a.parser, record) + '\n')
   process.exit(0)
@@ -391,4 +427,4 @@ function main() {
 
 if (require.main === module) main()
 
-module.exports = { PARSERS, canReuse, buildRecord, probeLine, verifyRecord, mustRefuse, refusedRecord }
+module.exports = { PARSERS, canReuse, ownCall, buildRecord, probeLine, verifyRecord, mustRefuse, refusedRecord }
