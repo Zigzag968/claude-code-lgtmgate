@@ -2,7 +2,7 @@
 # Lead merge gesture (#74): scripts/lead-merge.sh <pr> [-R owner/repo] [--cleanup]
 # Run from a checkout of the PR head branch. Steps, each exit code checked:
 #   0. dependency update (#787, scripts/lib/dependency-update.sh): a pull request by the Dependabot app account (user type Bot, login
-#      dependabot[bot], read from the PR) whose commits are all by that account (this script's own commits aside) skips steps 1, 1a, 1a2,
+#      dependabot[bot], read from the PR) whose commits are all by that account (no script commit at start: a resume after a partial stop is refused) skips steps 1, 1a, 1a2,
 #      1a3, 1b, 1b2, 1b2b and the proof replay (no acceptance block, review marker or frozen list); every other step runs, and the checks on
 #      the pushed head must all be green. Any other pull request is judged as before. Refusals: `FAIL: dependency-update`.
 #   1. acceptance checklist via scripts/lib/acceptance-check.sh (same lib as the merge hook):
@@ -95,6 +95,8 @@
 #   This script bumps, never the PR.
 # Env: LEAD_MERGE_POLL_MAX (default 30), LEAD_MERGE_REQUIRED_POLL_MAX (default 180), LEAD_MERGE_POLL_SLEEP seconds (default 10).
 set -euo pipefail
+# #787 review 3: isolate every python3 call (here and in the sourced libs) from a json.py at the tree root; -I ignores PYTHON* env and cwd.
+python3() { command python3 -I "$@"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/acceptance-check.sh

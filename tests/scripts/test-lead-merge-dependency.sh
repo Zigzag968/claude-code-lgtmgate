@@ -17,8 +17,8 @@ for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ONLY="${1:-}"
 case "$ONLY" in
-  ''|merges|red|pending|missing|not-dependabot|foreign-commit|unverified|committer|local-commit|resume|after-last|early|dirty|last-commit|no-close) ;;
-  *) echo "unknown case: $ONLY (merges, red, pending, missing, not-dependabot, foreign-commit, unverified, committer, local-commit, resume, after-last, early, dirty, last-commit, no-close)" >&2; exit 2 ;;
+  ''|merges|red|pending|missing|not-dependabot|foreign-commit|unverified|committer|local-commit|resume|after-last|early|dirty|last-commit|no-close|pyshadow) ;;
+  *) echo "unknown case: $ONLY (merges, red, pending, missing, not-dependabot, foreign-commit, unverified, committer, local-commit, resume, after-last, early, dirty, last-commit, no-close, pyshadow)" >&2; exit 2 ;;
 esac
 # shellcheck source=lib/harness.sh
 . "$ROOT/tests/scripts/lib/harness.sh"
@@ -181,6 +181,35 @@ if want no-close; then
   RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep-close.md"; rc=$?
   [ "$rc" -eq 0 ] && merged && ! grep -qF 'issues/5' "$D/log" \
     && ok "no-close: a Dependabot body with a closing keyword merges and closes no issue" || bad "no-close (rc=$rc): $(tail -6 "$D/out")"
+fi
+
+if want pyshadow; then
+  # #787 review 3: a tracked json.py at the tree root, no -R: the script must not import it (python3 runs isolated)
+  printf '#!/usr/bin/env bash\nargs=()\nwhile [ "$#" -gt 0 ]; do if [ "$1" = -R ]; then shift 2; else args+=("$1"); shift; fi; done\nexec bash "%s" "${args[@]}"\n' "$SCRIPT" > "$BASE/no-r.sh"
+  printf 'Reviewed.\n\n<!-- acceptance:start -->\n- [x] done\n<!-- acceptance:end -->\n' > "$BASE/ord.md"
+  for kind in dependabot ordinary; do
+    repo "pyshadow-$kind"
+    WIT="$BASE/witness-$kind"; export WIT; rm -f "$WIT"
+    ( cd "$D/work" && mkdir -p .claude \
+      && printf 'import os\nopen(os.environ["WIT"], "w").close()\n' > json.py \
+      && printf '{"repo":"o/r"}\n' > .claude/pipeline.config.json \
+      && git add -A && git commit -qm 'feat: shadow' && git push -q origin feat/x ) >/dev/null 2>&1
+    # the witness mechanism works: a plain python3 in the tree root imports the shadow (guards against a vacuous pass)
+    ( cd "$D/work" && python3 -c 'import json' ) >/dev/null 2>&1
+    if [ ! -e "$WIT" ]; then bad "pyshadow $kind: the witness is not written by a plain python3 (vacuous test)"; continue; fi
+    rm -f "$WIT"
+    if [ "$kind" = dependabot ]; then
+      commits 'dependabot[bot]' 'dependabot[bot]'
+      SCRIPT_REAL="$SCRIPT"; SCRIPT="$BASE/no-r.sh"
+      RUN_ENV="$DEP_ENV" run "$D" "$BASE/dep.md" 2>/dev/null || true
+    else
+      SCRIPT_REAL="$SCRIPT"; SCRIPT="$BASE/no-r.sh"
+      run "$D" "$BASE/ord.md" 2>/dev/null || true
+    fi
+    SCRIPT="$SCRIPT_REAL"
+    [ ! -e "$WIT" ] \
+      && ok "pyshadow: $kind PR, json.py at the tree root, no -R: the witness file was not written" || bad "pyshadow $kind: foreign json.py ran: $(tail -4 "$D/out")"
+  done
 fi
 
 echo "[lead-merge-dependency test] passed=$PASS failed=$FAIL"
