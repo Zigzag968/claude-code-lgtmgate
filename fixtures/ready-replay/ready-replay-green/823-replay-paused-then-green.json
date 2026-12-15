@@ -117,7 +117,7 @@
     "promptIncludes": {
       "label": "probe-123-lines-ready-replay-r2",
       "includes": [
-        "lgtmgate-ready-replay 42 --dir '/wt/root/issue-123' --slice 540 --token '2026-10-04T12:00:00Z.2'"
+        "lgtmgate-ready-replay 42 --dir '/wt/root/issue-123' --slice 540 --token '2026-10-04T12:00:00Z.2' --engine-version '@@ENGINE_VERSION@@'"
       ]
     }
   }

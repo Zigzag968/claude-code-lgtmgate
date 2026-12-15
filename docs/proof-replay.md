@@ -59,6 +59,8 @@ Any doubt, an unreadable input included, replays. The refusal names are in [cons
 
 When a human gate is unticked at the start, the verdict and the gates are not checked, and the pull request stays in draft.
 
+The engine passes its own plugin version as `--engine-version`; a script of another version refuses with `replay-version-mismatch` before any read or write, and the final line of a green run ends with `(script <version>)` (#889).
+
 In its record, `sha` is the pull request head, `base` is the base tip merged with it and `tree` is the tree of that merge, so `scripts/lead-merge.sh` reads it by the rules above.
 
 Exit codes: 0 green; 1 a refusal (a proof or a pre-check); 3 the environment or a failed write; 4 a slice ended, run the same call again. The names are in [consumer-reference.md](consumer-reference.md) (Ready replay, Proof replay refusals).
