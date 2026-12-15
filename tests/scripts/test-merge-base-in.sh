@@ -5,6 +5,8 @@
 # Usage: bash tests/scripts/test-merge-base-in.sh [case]. With no argument every case runs. An unknown case fails.
 # Offline, bash 3.2 compatible. Trailer: [test-merge-base-in] passed=<n> failed=<n>
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/merge-base-in-test.XXXXXX")"
 BASE="$(cd "$BASE" && pwd -P)"
