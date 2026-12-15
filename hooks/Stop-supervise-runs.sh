@@ -46,8 +46,10 @@
 # error. A resolved transcript dir is cached in a `.transcriptdir` sidecar so
 # the `find` under ~/.claude/projects (measured ~0.43s for a full miss
 # across 181 session dirs, 2026-09-27) is only paid once per run, not once
-# per Stop. A `.contam-nudged` sidecar rate-limits re-nudging the SAME run's
-# contamination finding, mirroring `.nudged` above. Remove this wiring once
+# per Stop (the cache is used only while its dir name equals the state's
+# current runId). A `.contam-nudged` sidecar records the runId it rate-limits
+# and so rate-limits re-nudging the SAME run's contamination finding only,
+# mirroring `.nudged` above. Remove this wiring once
 # claude-code#96640/#95369 ship a fix upstream (mirrors the removal note in
 # scripts/verify-workflow-launch.sh itself).
 set -uo pipefail
@@ -93,7 +95,7 @@ resolve_transcript_dir() {
   if [ -s "$cache" ]; then
     local cached
     cached="$(cat "$cache" 2>/dev/null || true)"
-    if [ -n "$cached" ] && [ -d "$cached" ]; then
+    if [ -n "$cached" ] && [ -d "$cached" ] && [ "${cached##*/}" = "$run_id" ]; then
       printf '%s' "$cached"
       return 0
     fi
@@ -145,9 +147,10 @@ while IFS= read -r -d '' state_file; do
           contam_marker="${state_file}.contam-nudged"
           contam_marker_mtime="$(file_mtime "$contam_marker" 2>/dev/null || echo 0)"
           contam_marker_age=$((now - contam_marker_mtime))
-          if [ ! -f "$contam_marker" ] || [ "$contam_marker_age" -gt "$STALE_SECONDS" ]; then
+          if [ ! -f "$contam_marker" ] || [ "$contam_marker_age" -gt "$STALE_SECONDS" ] \
+            || [ "$(cat "$contam_marker" 2>/dev/null)" != "$run_id" ]; then
             any_fresh_contam=1
-            : > "$contam_marker" 2>/dev/null || true
+            printf '%s' "$run_id" > "$contam_marker" 2>/dev/null || true
           fi
         fi
       fi
