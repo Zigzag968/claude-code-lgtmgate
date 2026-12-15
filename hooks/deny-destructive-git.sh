@@ -40,9 +40,20 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib-worktree-root.sh" 2>/dev/null \
   || deny "hooks/lib-worktree-root.sh is missing or unreadable — fail-closed (the pipeline-session gate cannot run)."
 in_pipeline_session || exit 0
 
-command -v jq >/dev/null 2>&1 || deny "jq is required to inspect tool_input but is not on PATH — fail-closed (a command that could not be checked is never silently allowed). Install jq: https://jqlang.github.io/jq/."
-
 input="$(cat)"
+
+# Without jq (#800) the command cannot be parsed, but one that cannot be a guarded command must
+# still run: pass it unless the raw input names git, gh or rm as a word, or carries a sandbox
+# bypass. A coarse fail-closed filter (a harmless `git status` is refused until jq is installed);
+# `\uXXXX`-escaped words are not decoded. JSON \n \r \t escapes become separators first.
+if ! command -v jq >/dev/null 2>&1; then
+  raw="$(printf '%s' "$input" | sed -E 's/\\[nrt]/ /g')"
+  if printf '%s' "$raw" | grep -qE '(^|[^[:alnum:]_-])(git|gh|rm)([^[:alnum:]_-]|$)|"dangerouslyDisableSandbox"[[:space:]]*:[[:space:]]*true'; then
+    deny "jq is required to inspect a command that names git, gh or rm (or sets dangerouslyDisableSandbox to true) but jq is not on PATH — fail-closed (a command that could not be checked is never silently allowed). Install jq: https://jqlang.github.io/jq/. See docs/consumer-reference.md (Hook messages)."
+  fi
+  exit 0
+fi
+
 cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
 
 # Sandbox bypass (#868): a pipeline agent (agent_type prefixed `lgtmgate:`, case-sensitive) never
