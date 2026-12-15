@@ -884,9 +884,22 @@ function tickAcceptanceBlock(body, rendered, tickIds, keepIds) {
 // byte length AND still carry both acceptance-block markers. Scoped to the acceptance block
 // (the actual content lost in the #87 incident), not the decision-log markers the workflow
 // itself owns and always regenerates correctly.
+// UTF-8 byte length in pure JS (no Buffer: the workflow copy has none). A lone surrogate
+// encodes as U+FFFD (3 bytes). preLength is `wc -c` (bytes), so both sides are bytes.
+function utf8ByteLength(s) {
+  let n = 0
+  for (const ch of s) {
+    const c = ch.codePointAt(0)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c < 0x10000 || (c >= 0xd800 && c <= 0xdfff)) n += 3
+    else n += 4
+  }
+  return n
+}
 function bodyWriteGuardOk(preLength, newBody) {
   const b = String(newBody ?? '')
-  if (!(b.length >= preLength * 0.9)) return false
+  if (!(utf8ByteLength(b) >= preLength * 0.9)) return false
   if (!b.includes('<!-- acceptance:start -->')) return false
   if (!b.includes('<!-- acceptance:end -->')) return false
   return true
