@@ -163,6 +163,52 @@ node "$PR" --verify --label nr --round 0 --out "$NR" --parser lines --no-reuse -
 [ "$?" -eq 2 ] && ok=1 || ok=0
 check "--no-reuse with --verify exits 2" "$ok"
 
+# --call (#848, #874): a gated write is replayed, retired and verified only against a record made under its own call id
+CD="$WORK/call"; CCMD="printf '%s\\n' \"\$(cat $WORK/call-prefix)\""
+printf 'first/' > "$WORK/call-prefix"
+node "$PR" --label cl --round 0 --out "$CD" --parser lines --call c0ffee000001 --no-reuse --cmd "$CCMD" >/dev/null
+printf 'second/' > "$WORK/call-prefix"
+CR="$(node "$PR" --label cl --round 0 --out "$CD" --parser lines --call c0ffee000001 --cmd "$CCMD")"
+case "$CR" in *'"first/"'*) ok=1 ;; *) ok=0 ;; esac
+CR2="$(node "$PR" --label cl --round 0 --out "$CD" --parser lines --call c0ffee000002 --cmd "$CCMD")"
+case "$CR2" in "PROBE name=lines exit=-1 "*) [ "$ok" = 1 ] && ok=1 ;; *) ok=0 ;; esac
+check "[874] --call replay prints the record of its own call and does not re-run the command" "$ok"
+
+RT="$WORK/retire"; RCM="printf 'stale-earlier-launch\\n'"
+node "$PR" --label L --round 0 --out "$RT" --parser lines --call c0ffee000003 --no-reuse --cmd "$RCM" >/dev/null
+node "$PR" --label X --round 0 --out "$RT" --parser lines --call c0ffee000003 --no-reuse --cmd "$RCM" >/dev/null
+RR="$(node "$PR" --label L --round 0 --out "$RT" --parser lines --call c0ffee000003 --cmd "$RCM")"
+ok=0
+case "$RR" in "PROBE name=lines exit=-1 "*) case "$RR" in *stale-earlier-launch*) ok=0 ;; *) ok=1 ;; esac ;; esac
+[ "$ok" = 1 ] && { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(r.stdout===""?0:1)' "$RT/L-r0.json" || ok=0; }
+check "[874] a first attempt under another label retires the record of an earlier launch, the replay is refused and prints nothing of it" "$ok"
+
+VC="$WORK/vcall"; VCA="$WORK/vcall-attest.jsonl"
+node "$PR" --label vc --round 0 --out "$VC" --parser lines --call c0ffee000004 --no-reuse --cmd "printf 'hi\\n'" >/dev/null
+VCL="$(node "$PR" --label vc --round 0 --out "$VC" --parser lines --call c0ffee000004 --cmd "printf 'hi\\n'")"
+node -e 'console.log(JSON.stringify({agent_id:"a",tool_use_id:"t",kind:"probe",label:"vc",round:0,line:process.argv[1],ts:new Date(Date.now()+5000).toISOString()}))' "$VCL" > "$VCA"
+V1="$(node "$PR" --verify --label vc --round 0 --out "$VC" --parser lines --call c0ffee000004 --attest "$VCA")"
+V2="$(node "$PR" --verify --label vc --round 0 --out "$VC" --parser lines --call c0ffee000005 --attest "$VCA")"
+V3="$(node "$PR" --verify --label vc --round 0 --out "$VC" --parser lines --attest "$VCA")"
+ok=0
+case "$V1" in "VERIFY ok linesha="*) [ "$V2" = "VERIFY fail reason=no-record" ] && case "$V3" in "VERIFY ok "*) ok=1 ;; esac ;; esac
+check "[874] --verify under --call refuses a record made before the current call even with an identical PROBE line" "$ok"
+
+PD="$WORK/par"; PA="$WORK/par-attest.jsonl"; : > "$PA"
+ok=1
+for n in 1 2; do
+  node "$PR" --label "p$n" --round 0 --out "$PD" --parser lines --call "c0ffee00001$n" --no-reuse --cmd "printf 'p$n\\n'" >/dev/null
+  PL="$(node "$PR" --label "p$n" --round 0 --out "$PD" --parser lines --call "c0ffee00001$n" --cmd "printf 'p$n\\n'")"
+  node -e 'console.log(JSON.stringify({agent_id:"a",tool_use_id:"t",kind:"probe",label:process.argv[2],round:0,line:process.argv[1],ts:new Date(Date.now()+5000).toISOString()}))' "$PL" "p$n" >> "$PA"
+done
+P1="$(node "$PR" --verify --label p1 --round 0 --out "$PD" --parser lines --call c0ffee000011 --attest "$PA")"
+P2="$(node "$PR" --verify --label p2 --round 0 --out "$PD" --parser lines --call c0ffee000012 --attest "$PA")"
+P3="$(node "$PR" --verify --label p1 --round 0 --out "$PD" --parser lines --call c0ffee000012 --attest "$PA")"
+case "$P1" in "VERIFY ok "*) ;; *) ok=0 ;; esac
+case "$P2" in "VERIFY ok "*) ;; *) ok=0 ;; esac
+[ "$P3" = "VERIFY fail reason=no-record" ] || ok=0
+check "[874] parallel probes in one out directory: each --verify accepts its own call and no other" "$ok"
+
 # VERIFY needs an attestation newer than the record, and the latest one for the call (#83)
 SD="$WORK/sv"; SA="$WORK/sv-attest.jsonl"
 SL="$(node "$PR" --label sv --round 0 --out "$SD" --parser lines --cmd "printf 'x\\n'")"

@@ -2921,6 +2921,30 @@ await testCase('T848c probe(): the retry of a gated write omits --no-reuse; a re
   return checks.find(c => c) || { ok: true }
 })
 
+await testCase('T848d probe(): a gated write carries one call id on its run and verify commands, the retry carries the same, a read carries none (#848)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T848d: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const t = t848Setup(source)
+  if (!t) return { ok: false, msg: 'probe harness blocks not found in pipeline source' }
+  const gated = await t.run([t.miscopy, t.exact])
+  const read = await t.run([t.miscopy, t.exact], { gateCmd: false })
+  const other = await t.run([t.exact], { label: 'pr-write-other' })
+  const calls = (prompt) => [...prompt.matchAll(/ --call ([0-9a-f]{12})(?= )/g)].map((m) => m[1])
+  const first = calls(gated.prompts[0])
+  const checks = [
+    eq('the first prompt carries one call id on its run and its verify command', first.length, 2),
+    eq('both commands carry the same id', first[0], first[1]),
+    eq('the retry carries the same id twice', calls(gated.prompts[1]), [first[0], first[0]]),
+    eq('a read carries no call id', [calls(read.prompts[0]), calls(read.prompts[1])], [[], []]),
+    eq('another label gives another id', calls(other.prompts[0])[0] !== first[0], true),
+    eq('the id follows --parser on the run command', gated.prompts[0].includes(` --parser pr-state --call ${first[0]} `), true),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+
 // T699 (#699) — the VERIFY line carries the sha256 of the PROBE line instead of repeating it, so only one long copy is left to a
 // model; the former `VERIFY ok line=` form still parses. The two window-start PROBE lines are those of the #624 incident (the
 // nonces 23390997b672f26e and 50ac10fe42b82c55 on the same read).

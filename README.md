@@ -164,7 +164,7 @@ Cost grows with the size of the issue and the number of review rounds. Runs coun
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Zigzag968/claude-code-lgtmgate/badge)](https://scorecard.dev/viewer/?uri=github.com/Zigzag968/claude-code-lgtmgate)
 
-- 1069 offline test cases across 5 suites: `scripts/run-flow-suite.cjs` (430 pipeline-logic cases), `plugins/backlog/tests/` (541 Python unit tests of the separate `backlog` plugin), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). You can reproduce every number by running `node scripts/count-tests.cjs`; the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
+- 1070 offline test cases across 5 suites: `scripts/run-flow-suite.cjs` (431 pipeline-logic cases), `plugins/backlog/tests/` (541 Python unit tests of the separate `backlog` plugin), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). You can reproduce every number by running `node scripts/count-tests.cjs`; the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
 
 ## Learn more
 
