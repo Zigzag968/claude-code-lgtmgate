@@ -249,6 +249,7 @@ rr_merge_and_fixture() {
   [ -z "$RR_SLICE" ] || rr_pin_base
   lm_merge_base_in "$LM_BASE" >/dev/null \
     || lm_replay_refuse mergeable-conflicting "merging $LM_BASE at $LM_BASE_SHA into the head conflicts ($(printf '%s' "${LM_CONFLICTS:-unknown}" | tr '\n' ' '))" 1
+  if lm_recount_applies; then lm_recount_readme >/dev/null || env_die "the README test recount failed on the merged head"; fi
   merged_sha="$(git rev-parse HEAD)"
   LM_RECORD_TREE="$(review_prebump_tree)" || env_die "cannot read the tree of the merged head"
   LM_REPLAY_SHA="$merged_sha"
