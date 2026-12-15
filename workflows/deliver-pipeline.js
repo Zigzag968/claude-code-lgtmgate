@@ -3653,6 +3653,32 @@ async function runState(state) {
   }
 }
 
+// issueBodyListArguments (#900): the pr-write `issue-body` arguments, or null when nothing is to be written: the opt-in key
+// `config.issueBodyList` must be exactly true and the rendered list a non-empty string.
+function issueBodyListArguments(listText) {
+  if (config.issueBodyList !== true || typeof listText !== 'string' || listText.trim() === '') return null
+  return ['--number', issue, '--text', listText]
+}
+
+// writeIssueBodyList (#900): at plan-ready only, put Sam's list in the acceptance block of the issue body (opt-in). Best effort:
+// one attempt, the result is traced and logged, and a failed or skipped write changes nothing of the run.
+async function writeIssueBodyList() {
+  if (simulate || dryRun || probeOnly) return
+  const argv = issueBodyListArguments(samAcceptanceItems ? renderChecklist(samAcceptanceItems) : '')
+  if (argv === null) return
+  const savedFailure = prWriteFailure
+  try {
+    const written = await prWrite('issue-body', 'issue-body-list', 0, argv)
+    if (written) trace.push(`issue-body-list:${written.result}`)
+    else {
+      trace.push('issue-body-list-failed')
+      log(`issue body list not written (${prWriteFailure})`)
+    }
+  } finally {
+    prWriteFailure = savedFailure
+  }
+}
+
 // phaseTransition (#614): the adjacent status + run-state writes of one phase in ONE pr-write `phase` call. Any disabled side
 // (simulate, unknown option, incomplete ghProject, dryRun, probeOnly, repeated run-state) falls back to the two single calls.
 async function phaseTransition(statusName, runStateName) {
@@ -4431,6 +4457,7 @@ if (after('plan', entryStage)) {
 
   if (gate('plan')) {
     planTargetsInHand = sam.targetFiles
+    await writeIssueBodyList()
     const planReference = await planReferenceFor(sam.plan)
     return finish(STATUS['plan-ready'], {
     plan: appendDoorFacts(sam.plan, { targets: sam.targetFiles, designStep: designStepOpen }), planPath, issue, trace,
