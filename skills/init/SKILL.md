@@ -26,7 +26,7 @@ No AskUserQuestion at all. In this order:
 1. Run the prerequisite checks of section 0, not its 3-way question.
 2. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --propose --plugin-version <version of ${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json>` and show it, then run without waiting `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --answers <file> --full`. On exit 2 print the refusal and stop. It writes the config from the file and does the create-if-absent and append-only writes the file asks for (keys and refusals: `docs/consumer-reference.md`, entry "Init answers file").
 3. Run section 1 with the `complete` rule (a present file is kept) and section 3bis as written: both are unprompted steps of every init, and 3bis keeps the fast launches by reference (#520).
-4. Print the JSON line of step 2, then, without running them: the commit and push commands of section 1 (add `.gitignore` when 3bis wrote it, and the other paths of `written`), the reminders of sections 4 and 5, and, when a config existed before, that re-init is by hand. End here: sections 1 to 6 below are the interactive run.
+4. Print the JSON line of step 2, then, without running them: the commit and push commands of section 2quater (add `.gitignore` when 3bis wrote it, and the other paths of `written`), the reminders of sections 4 and 5, and, when a config existed before, that re-init is by hand. End here: sections 1 to 6 below are the interactive run.
 
 ## 1. Copy the templates
 Create the target folder if missing (`.claude/scripts`), then copy:
@@ -45,23 +45,7 @@ Provisioning needs no copy: when the Lead passes the plugin root, as `/lgtmgate:
 
 (1 `cp` command per file — no compounding.)
 
-**Commit + push BEFORE the first run (mandatory — MANDATORY, claude-agent-pipeline#51).** `git worktree add` always clones from a committed ref, not from the working tree of the main checkout that `init` just wrote to: until `.claude/lgtmgate`, `.claude/scripts` and `.claude/pipeline.config.json` are committed + pushed to `baseBranch`, a freshly created worktree does NOT have them and the pipeline fails on the very first task. Before the first `/lgtmgate:deliver`:
-```bash
-git add .claude/lgtmgate .claude/scripts .claude/pipeline.config.json
-```
-If section 2ter created any of the direction docs, add them too (1 command, only the paths that exist):
-```bash
-git add VISION.md ARCHITECTURE.md docs/codemap.md
-```
-```bash
-git commit -m "chore(pipeline): bootstrap lgtmgate machinery"
-```
-```bash
-git push origin <baseBranch>
-```
-(1 command per call, no compounding — same rule as the rest of this runbook.)
-
-The `.claude/lgtmgate/` folder is created by section 2bis below: run it before staging. Project specifics are read from `origin/<baseBranch>`, so commit and push the folder and the config to the base branch before the first `/lgtmgate:deliver`.
+Do not stage or commit yet: the commit and push step is section 2quater, after sections 2, 2bis and 2ter have written everything it stages.
 
 ## 2. Generate `.claude/pipeline.config.json`
 Read the template `${CLAUDE_PLUGIN_ROOT}/templates/pipeline.config.template.json`. Detect what you can, ask for the rest via **AskUserQuestion** (lettered options + tradeoff), then write the final JSON with the Write tool.
@@ -122,6 +106,27 @@ The agents read the owner's direction from `VISION.md` and `ARCHITECTURE.md` at 
 Init never overwrites a present VISION.md, ARCHITECTURE.md or docs/codemap.md, in any mode (complete and re-init alike): a present file is project-owned, print the proposed diff and write nothing.
 
 Then offer (AskUserQuestion, confirmation) to append the import lines to the project's CLAUDE.md: `@VISION.md` and `@ARCHITECTURE.md` in a root `CLAUDE.md`, `@../VISION.md` and `@../ARCHITECTURE.md` in `.claude/CLAUDE.md` (imports resolve relative to the importing file). Say why: the agents read the files through that import, there is no other reader. Append only, skip a line already present, never replace the file's content, and never copy a template under `.claude/lgtmgate/` (section 2bis step 6).
+
+## 2quater. Commit + push (after sections 2, 2bis and 2ter)
+**Commit + push BEFORE the first run (mandatory — MANDATORY, claude-agent-pipeline#51).** `git worktree add` always clones from a committed ref, not from the working tree of the main checkout that `init` just wrote to: until `.claude/lgtmgate`, `.claude/scripts` and `.claude/pipeline.config.json` are committed + pushed to `baseBranch`, a freshly created worktree does NOT have them and the pipeline fails on the very first task. The direction docs and the CLAUDE.md that imports them must be committed too: an uncommitted import is absent from the worktree, so the agents never read the docs. Project specifics are read from `origin/<baseBranch>`. Before the first `/lgtmgate:deliver`:
+```bash
+git add .claude/lgtmgate .claude/scripts .claude/pipeline.config.json
+```
+If section 2ter created any of the direction docs, add them too (1 command, only the paths that exist):
+```bash
+git add VISION.md ARCHITECTURE.md docs/codemap.md
+```
+If section 2ter appended the import lines, add the CLAUDE.md that received them (1 command, only the path that exists and changed):
+```bash
+git add CLAUDE.md .claude/CLAUDE.md
+```
+```bash
+git commit -m "chore(pipeline): bootstrap lgtmgate machinery"
+```
+```bash
+git push origin <baseBranch>
+```
+(1 command per call, no compounding — same rule as the rest of this runbook.)
 
 ## 3. GitHub snippets (optional, propose)
 Propose (AskUserQuestion) inserting the snippets to enable pm_review + the acceptance gate:
