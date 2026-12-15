@@ -5,6 +5,8 @@
 # into a second plugin dir with the REAL cleanup-worktree.sh and a PATH-local gh stub (agent worktrees, #726).
 # No network. Needs jq.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK_SRC="$ROOT_DIR/hooks/worktree-remove.sh"

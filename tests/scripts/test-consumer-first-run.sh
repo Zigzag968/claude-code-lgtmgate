@@ -20,6 +20,8 @@
 # docs) so the test itself can be proven to fail; unset, it tests the checkout it lives in.
 # bash 3.2 compatible. Trailer: [test-consumer-first-run] status=<ok|fail> passed=<n> failed=<n>
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
 PLUGIN="${LGTMGATE_PLUGIN_ROOT:-$ROOT}"

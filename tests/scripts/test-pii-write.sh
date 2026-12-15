@@ -3,6 +3,8 @@
 # pattern of the repository's .pii-patterns with failed/pii-refused:<name> and write nothing; the same ops write a clean text;
 # a repository without the file writes exactly as before. Offline: a fake `gh` on PATH logs its calls.
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PW="$ROOT/scripts/runtime/pr-write.sh"
 GUARD="$ROOT/scripts/runtime/pii-guard.sh"

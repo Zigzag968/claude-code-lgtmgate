@@ -7,6 +7,8 @@
 # no update call, a refused update and an undecidable listing print the manual hint and return 0, and the real lead-merge.sh happy path
 # ends with the update call logged and the merge exit code unchanged.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/harness.sh

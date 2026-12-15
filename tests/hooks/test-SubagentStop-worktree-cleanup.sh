@@ -4,6 +4,8 @@
 # absolute only, fallback = parent of a linked worktree). Temp repo under $TMPDIR, no network.
 # Needs jq for the config-layer cases (the resolver skips them without it).
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../hooks" && pwd)"
 HOOK="$SCRIPT_DIR/SubagentStop-worktree-cleanup.sh"

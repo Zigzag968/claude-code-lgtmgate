@@ -6,6 +6,8 @@
 # worktree under --check), a stale loaded root, a stale main checkout record and a stale user record still block, and without
 # --loaded-root the output is the pre-#732 one.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/plugin-versions.sh"

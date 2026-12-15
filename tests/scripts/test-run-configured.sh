@@ -4,6 +4,8 @@
 # script for real against a scratch worktree that holds its own .claude/pipeline.config.json.
 # bash 3.2 compatible. Trailer: [test-run-configured] passed=<n> failed=<n>
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export ROOT="$REPO_ROOT"
 # shellcheck source=lib/harness.sh
