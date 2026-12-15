@@ -4,6 +4,8 @@
 # ready-replay-session-cases.sh and of test-ready-replay.sh (rdsetup, rdraft, rdlist).
 
 # pw_serve <posted comment file>...: these records, oldest first, with an LGTM on the current head
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 pw_serve() {
   local file entries=()
   for file in "$@"; do entries+=("$file:lead:same"); done

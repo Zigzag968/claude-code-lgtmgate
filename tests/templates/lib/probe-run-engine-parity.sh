@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # cause set, layout, acceptanceBoxes, encoder parity, plugin version and probe tools cases (sourced by tests/templates/test-probe-run.sh, never executed).
 # [239] the parsers keep the named cause only from the closed set (never an out-of-set string), and add no key when it is absent
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ok=0
 node -e '
   const assert = require("assert")

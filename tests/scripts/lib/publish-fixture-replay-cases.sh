@@ -3,6 +3,8 @@
 # ---- #195: the plugin version probe answer follows the engine version, never the version of the day --------
 # A real run journals the LITERAL engine version in that answer and lead-merge bumps it at every merge: a fixture published
 # with the literal goes red at the next bump. The publication writes the token when the answer is the engine's version.
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 BUMPED="$TMP/engine-bumped.js"
 bumped_engine "$BUMPED"
 ENGV=$(node -e 'process.stdout.write(/const BUILD = \{[^}]*\bversion: \x27([^\x27]+)/.exec(require("fs").readFileSync(process.env.ROOT+"/workflows/deliver-pipeline.js","utf8"))[1])')

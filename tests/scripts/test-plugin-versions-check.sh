@@ -7,6 +7,8 @@
 # a current worktree install -> exit 0 (counted, no problem); a stale install of an unrelated project -> exit 0 under --check;
 # outside a git repository --check adds nothing; the fake claude only ever sees `plugin list --json`.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/plugin-versions.sh"

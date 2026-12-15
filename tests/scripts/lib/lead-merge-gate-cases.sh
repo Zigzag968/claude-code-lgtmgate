@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # fake gh, setup/run helpers and the gate cases 1 to 13 (sourced by tests/scripts/test-lead-merge.sh, never executed).
 # shellcheck source=lead-merge-fixture.sh
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 . "$(dirname "${BASH_SOURCE[0]}")/lead-merge-fixture.sh"
 
 printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n- [ ] b\n<!-- acceptance:end -->\n' > "$BASE/open.md"

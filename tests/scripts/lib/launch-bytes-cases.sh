@@ -2,6 +2,8 @@
 # launch-bytes cases (#527), sourced by tests/scripts/test-guards.sh (uses its ok/ko helpers, $T and $REPO_ROOT).
 # The mutated builder lives only in a temp copy of scripts/ read through GUARDS_ROOT, never in the tracked tree.
 
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 LB_RE='^LB launch-bytes stage=(plan|review) size=(4k|22k|60k) mode=full base=[0-9]+ branch=[0-9]+ ok$'
 LB_REF_RE='^LB launch-bytes stage=(plan|review) size=(4k|22k|60k) mode=ref budget=2048 branch=[0-9]+ ok$'
 LB_FLAT_RE='^LB launch-bytes flat( stage=review)? spread=[0-9]+ ok$'

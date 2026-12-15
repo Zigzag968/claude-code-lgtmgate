@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The cases of tests/scripts/test-proof-replay.sh about the pull request: its comment, its body, its boxes and the refusals.
 
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 R2_CONFIG='{"engineRepo": true, "r2Scope": {"issueType": "bug", "paths": ["workflows/"], "fixtureDir": "fixtures/incidents"}}'
 r2_text() { # the engine's own text of the fixture box of issue 9
   node -e 'const e = require(process.argv[1]).loadEngine(); process.stdout.write(e.r2ItemTextFor(JSON.parse(process.argv[2]).r2Scope, "bug", 9, ["workflows/x.js"]))' \

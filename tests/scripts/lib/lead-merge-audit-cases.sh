@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # audit-collision cases (#526): the audit runs on the tree merged from origin/main, before the bump and the push (sourced by tests/scripts/test-lead-merge.sh, never executed).
 # Fixture: a stub scripts/guards.cjs (the real one is never used) fails when big.txt exceeds 600 lines; the branch and main each add one line to a 599-line big.txt.
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 AUDIT_STUB="$(cat <<'STUB'
 const fs = require('fs')
 if (process.env.GUARDS_ONLY !== 'audit') process.exit(3)

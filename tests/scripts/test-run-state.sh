@@ -3,6 +3,8 @@
 # <main checkout>/.pipeline/issue-<N>.json where the Stop watchdog looks, and the real hook reads it. When the
 # main checkout is not writable (a worktree session, #663) it falls back to <worktree>/.pipeline.
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PW="$ROOT/scripts/runtime/pr-write.sh"
 HOOK="$ROOT/hooks/Stop-supervise-runs.sh"

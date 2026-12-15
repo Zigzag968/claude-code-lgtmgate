@@ -5,6 +5,8 @@
 # `jq -r EXPR`; FAKE_GH_FAIL=1 makes it fail. No network, no real gh.
 # Also covers the consumer layout: the script run from a plugin folder on a repo without scripts/.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)"
 SCRIPT="$SCRIPT_DIR/cleanup-worktree.sh"

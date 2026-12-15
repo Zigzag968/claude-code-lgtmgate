@@ -8,6 +8,7 @@
 # no token-shaped or invisible literal in this source or in the fixtures.
 # bash 3.2 compatible. Trailer: [test-agent-context] status=<ok|fail> passed=<n> failed=<n>
 set -u
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
 AC="$ROOT/scripts/runtime/agent-context.cjs"

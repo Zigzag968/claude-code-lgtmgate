@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # cases 14 to 24: exceptions, fenced readers, freshness, prerelease, R2 waivers and visibility sections (sourced by tests/scripts/test-lead-merge.sh, never executed).
 # 14. declared exceptions (#122): exception: <what> — <why> — #N
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 exc_body() { printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n%s\n<!-- acceptance:end -->\n' "$1" > "$2"; }
 exc_run() { # <name> <exception-line> <issue-file-content|""> <debt-marker|""> -> sets D, rc
   D="$(setup "$1")"; exc_body "$2" "$BASE/$1.md"; mkdir -p "$D/issues"

@@ -322,6 +322,42 @@ function stripOneTrailingNewline(s) {
   return s.endsWith('\n') ? s.slice(0, -1) : s
 }
 
+// Count of the unfenced acceptance markers of `source` (start + end). String operations only.
+function unfencedMarkerCount(source) {
+  let count = 0
+  let fence = ''
+  for (const raw of source.split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
+    const next = fenceAfter(line, fence)
+    if (fence === '' && next === '') {
+      let end = line.length
+      while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end -= 1
+      const marker = line.slice(0, end)
+      if (marker === ACCEPTANCE_START || marker === ACCEPTANCE_END) count += 1
+    }
+    fence = next
+  }
+  return count
+}
+
+// Pure. The issue body `body` with the acceptance block holding `list`: the contents between the LAST unfenced marker
+// pair are replaced; when the body has no unfenced marker at all, a new block is appended after the body. Returns null
+// when `list` is blank or the body holds a marker pair that is not usable (one marker alone, end before start): never a
+// second block. String operations only.
+function spliceIssueBlock(body, list) {
+  const text = String(list ?? '').trim()
+  if (!text) return null
+  const source = String(body ?? '')
+  const span = acceptanceSpan(source)
+  if (span !== null) {
+    return source.slice(0, span.from) + span.eol + text.split('\r\n').join('\n').split('\n').join(span.eol) + span.eol + source.slice(span.to)
+  }
+  if (unfencedMarkerCount(source) !== 0) return null
+  const head = source.trimEnd()
+  const block = ACCEPTANCE_START + '\n' + text.split('\r\n').join('\n') + '\n' + ACCEPTANCE_END + '\n'
+  return head === '' ? block : head + '\n\n' + block
+}
+
 // The id boxes of the acceptance block `span` of `source`: Map id -> [{ at (offset of the character inside the brackets),
 // gate }]. A box is an unfenced `- [ ]` / `- [x]` line with a well-formed `<!-- ac:N -->` comment (as acceptanceBoxes); a
 // gate is tagged `[human-gate]`, after the visible `**ac:N**` token when the line has one. String operations only.
@@ -451,6 +487,15 @@ function cli(argv) {
     }
     return 2
   }
+  if (mode === 'issue-block') {
+    if (argv.length < 4) return 2
+    const pre = fs.readFileSync(argv[1], 'utf8')
+    const text = stripOneTrailingNewline(fs.readFileSync(argv[2], 'utf8'))
+    const out = spliceIssueBlock(pre, text)
+    if (out === null) return 3
+    fs.writeFileSync(argv[3], out)
+    return 0
+  }
   if (mode === 'tick') {
     const pre = fs.readFileSync(argv[1], 'utf8')
     const text = stripOneTrailingNewline(fs.readFileSync(argv[2], 'utf8'))
@@ -489,4 +534,4 @@ if (require.main === module) {
   process.exit(rc)
 }
 
-module.exports = { tickIdsInBody, untickBody,idBoxLines, decisionLogEntries, spliceDecisionLogBlock, spliceAcceptanceBlock, tickAcceptanceBlock, checkedAcceptanceIds, openAcceptanceBoxCount, bodyWriteGuardOk, composeDecisionLogBlock, upsertDecisionLog }
+module.exports = { spliceIssueBlock, tickIdsInBody,untickBody,idBoxLines, decisionLogEntries, spliceDecisionLogBlock, spliceAcceptanceBlock, tickAcceptanceBlock, checkedAcceptanceIds, openAcceptanceBoxCount, bodyWriteGuardOk, composeDecisionLogBlock, upsertDecisionLog }
