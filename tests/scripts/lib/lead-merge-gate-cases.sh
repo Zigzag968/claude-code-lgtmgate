@@ -208,6 +208,18 @@ FAKE_PROTECTION=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
 D="$(setup req-mode-msg)"; FAKE_NOREQ=99 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && grep -qF '(mode: required-checks on main)' "$D/out" && ok "required checks never registered: timeout message names the mode" || bad "required-mode message (rc=$rc): $(tail -3 "$D/out")"
 
+# 11c. every required name must be listed before --watch (#916): a check behind needs: registers late
+D="$(setup req-wait-late)"; FAKE_PROTECTION=classic2 FAKE_LATE_NAME=guards FAKE_LATE_AFTER=2 run "$D" "$BASE/good.md"; rc=$?
+reads="$(grep 'pr checks' "$D/log" | grep -- '--required' | grep -vc -- '--watch')"
+[ "$rc" -eq 0 ] && grep -q 'pr merge' "$D/log" && [ "$reads" -ge 3 ] && grep -q -- '--watch' "$D/log" \
+  && ok "required-wait: a required check not listed yet keeps the wait, merges once listed" || bad "req-wait-late (rc=$rc reads=$reads): $(tail -3 "$D/out")"
+D="$(setup req-wait-never)"; FAKE_PROTECTION=classic2 FAKE_LATE_NAME=guards FAKE_LATE_AFTER=99 LEAD_MERGE_REQUIRED_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+[ "$rc" -ne 0 ] && ! grep -q 'pr merge' "$D/log" && grep -qF 'guards' "$D/out" && grep -qF 'never reported' "$D/out" \
+  && ok "required-wait: a required check that never appears refuses, naming it, nothing merged" || bad "req-wait-never (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup req-wait-fail)"; FAKE_PROTECTION=classic2 FAKE_LATE_NAME=guards run "$D" "$BASE/good.md" 1; rc=$?
+[ "$rc" -ne 0 ] && ! grep -q 'pr merge' "$D/log" && grep -qF 'CI checks failed' "$D/out" \
+  && ok "required-wait: a required check that fails after the others are green refuses the merge" || bad "req-wait-fail (rc=$rc): $(tail -3 "$D/out")"
+
 # 12. issue closing after a verified merge (#109)
 printf 'Closes #5\nfixes: #6, Resolved #8 and closes #5 again; Refs #9; Fixes o/other#77\n<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -->\n' > "$BASE/close.md"
 mut() { grep -cE 'gh api -X (POST|PATCH) repos/o/r/issues/' "$1/log" | tr -d ' '; }
