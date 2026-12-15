@@ -28,21 +28,18 @@ For developers who hand GitHub issues to AI agents and want to know that the pla
 
 ## What a replay looks like
 
-An excerpt of a replay run at merge, on [pull request 813 of this repository](https://github.com/Zigzag968/claude-code-lgtmgate/pull/813#issuecomment-7440340446):
+Before merging a pull request, lgtmgate runs its checks again on a fresh copy of the code, and posts the result on the pull request.
 
-```text
-Proof replay posted by scripts/lead-merge.sh: GREEN
-List used: issue #812 version 1. Replayed SHA: 00b09479ecded3db5d268dfb983a075651cf8881. Base: main at 76b62b5fdfd7c7af3db6c07bbe2812ffb57e4a39.
-Boxes (command, expected, final code, old version):
-[...]
-- ac:5 change: `bash tests/scripts/test-lead-merge-list.sh verdict-attribution` expected 0, got 0, old version 1
-[...]
-- ac:8 non-regression: `bash -c 'export PATH="$PWD/.venv/bin:$PATH" && bash tests/templates/test-canonical-guards.sh > /dev/null && node scripts/run-flow-suite.cjs > /dev/null && node scripts/guards.cjs > /dev/null'` expected 0, got 0
-[...]
-Human gates: none
-```
+| What is checked | Without the change | With the change |
+|---|---|---|
+| The new behaviour works | ❌ fails | ✅ passes |
+| What already worked still works | | ✅ passes |
 
-A `change` criterion is also run on the code from before the pull request, where it has to give a different result (`old version 1`): so a command that already passed before the change is refused. A `non-regression` criterion checks that what worked still works. A red proof stops the pull request from becoming ready, and stops the merge.
+Why also run it without the change? A check that passes either way proves nothing, so lgtmgate rejects it.
+
+If a check fails, lgtmgate does not merge.
+
+[See a real one](https://github.com/Zigzag968/claude-code-lgtmgate/pull/813#issuecomment-7440340446)
 
 ## Install
 
@@ -167,7 +164,7 @@ Cost grows with the size of the issue and the number of review rounds. Runs coun
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Zigzag968/claude-code-lgtmgate/badge)](https://scorecard.dev/viewer/?uri=github.com/Zigzag968/claude-code-lgtmgate)
 
-- 1065 offline test cases across 5 suites: `scripts/run-flow-suite.cjs` (426 pipeline-logic cases), `plugins/backlog/tests/` (541 Python unit tests of the separate `backlog` plugin), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). You can reproduce every number by running `node scripts/count-tests.cjs`; the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
+- 1073 offline test cases across 5 suites: `scripts/run-flow-suite.cjs` (434 pipeline-logic cases), `plugins/backlog/tests/` (541 Python unit tests of the separate `backlog` plugin), `tests/templates/test-blocked-by-check.sh` (9), `tests/hooks/test-Stop-supervise-runs.sh` (27), `tests/hooks/test-deny-destructive-git.sh` (62). You can reproduce every number by running `node scripts/count-tests.cjs`; the `readme-contract` guard fails when a number here differs, and the Tests badge is produced by the same script on every push to main. The canonical guard net `tests/templates/test-canonical-guards.sh` runs the guards and is not part of this count.
 
 ## Learn more
 

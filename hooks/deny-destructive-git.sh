@@ -45,6 +45,17 @@ command -v jq >/dev/null 2>&1 || deny "jq is required to inspect tool_input but 
 input="$(cat)"
 cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
 
+# Sandbox bypass (#868): a pipeline agent (agent_type prefixed `lgtmgate:`, case-sensitive) never
+# runs a Bash call with dangerouslyDisableSandbox set to true. The Lead (no agent_type) and
+# non-pipeline agents are not affected.
+agent_type="$(printf '%s' "$input" | jq -r '.agent_type // ""' 2>/dev/null || true)"
+sandbox_off="$(printf '%s' "$input" | jq -r '.tool_input.dangerouslyDisableSandbox // false | tostring' 2>/dev/null || true)"
+case "$agent_type" in
+  lgtmgate:*)
+    [ "$sandbox_off" = "true" ] && deny "A Bash call with dangerouslyDisableSandbox set to true is denied for agent sessions of the pipeline (agent type prefixed lgtmgate:). A pipeline agent never runs a command outside the sandbox: report the command the sandbox refuses in your output instead. See docs/consumer-reference.md (Hook messages) and .claude/rules/pr-acceptance.md (Autonomy in unsupervised sessions)."
+    ;;
+esac
+
 # Normalize `git -C <path> <subcommand>` to `git <subcommand>` so the patterns below match
 # regardless of an explicit -C flag.
 normalized="$(printf '%s' "$cmd" | sed -E 's/git([[:space:]]+-C[[:space:]]+[^[:space:]]+)/git/g')"

@@ -5,6 +5,8 @@
 # Declared limit: the skill's own steps (sections 1 and 3bis of skills/init/SKILL.md) are model-run and not tested here.
 # bash 3.2 compatible. Trailer: [test-init-full] status=<ok|fail> passed=<n> failed=<n>
 set -u
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
 IS="$ROOT/scripts/runtime/init-specifics.cjs"

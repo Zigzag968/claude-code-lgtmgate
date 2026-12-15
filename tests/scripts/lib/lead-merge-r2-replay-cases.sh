@@ -2,6 +2,8 @@
 # case 25: the R2 gate replays the PR's fixture (green on the branch, red on base) and reads its scope from r2Scope on origin/main (#200); no runner on the base refuses (#756).
 # Sourced by tests/scripts/test-lead-merge.sh after lead-merge-release-cases.sh (uses its r2_* helpers), never executed.
 # Real runner + real workflow + real fixture: "red on base" is a base workflow that cannot even load (any failing replay is red).
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 rc=0
 RP_RUNNER="$ROOT/scripts/run-offline.cjs"; RP_WF="$ROOT/workflows/deliver-pipeline.js"; RP_FX="$ROOT/fixtures/incidents/10-pr-write-probe.json"
 RP_BROKEN="$BASE/rp-broken.js"; { cat "$RP_WF"; echo '}}} not javascript'; } > "$RP_BROKEN"

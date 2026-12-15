@@ -3,6 +3,8 @@
 # (fixtures/hooks/worktree-create--captured.raw) with only .name and .cwd overridden. Temp bare origin and
 # clone under $TMPDIR, no network. Needs jq.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$ROOT_DIR/hooks/worktree-create.sh"

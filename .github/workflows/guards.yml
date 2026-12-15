@@ -2,16 +2,15 @@ name: guards
 
 # Runs on every PR to main and on push to main (base code only, for the README status badge). This repo is public and `guards` is a required status check of the
 # `main-protection` ruleset (see MAINTAINING.md section 5 and tests/templates/test-canonical-guards.sh),
-# so a red `guards` blocks the merge. Job `guards` runs, in order:
-#   - tests/templates/test-canonical-guards.sh : canonical guard net (invariants 2-22) plus
-#     scripts/guards.cjs (R1 ratchet vs origin/main, all-tests-wired, version floor, and the `audit`
-#     code-quality ratchet of scripts/audit.cjs against scripts/audit-baseline.json)
-#   - scripts/run-flow-suite.cjs         : offline flow suite (templates/test-deliver-pipeline.js)
-#   - scripts/run-offline.cjs --all fixtures : record/replay harness with the real parsers
-#   - per-script regression tests: tests/scripts/test-*.sh, tests/hooks/test-*.sh and
-#     tests/templates/test-*.sh (test-canonical-guards.sh runs first, above)
-#   - scripts/gate-check.sh e2 --ci      : the E2 gate metrics that are evidence in the repository
-#     (incident fixtures, eval grader pins); eval results and canary runs report SKIP here
+# so a red `guards` blocks the merge. Four jobs run in parallel (#910), in the order of the old single job:
+#   - guards-core       : workflow lint, tests/templates/test-canonical-guards.sh (canonical guard net plus
+#     scripts/guards.cjs: R1 ratchet vs origin/main, all-tests-wired, guard-steps, version floor, the `audit`
+#     code-quality ratchet), the offline flow suite, record/replay harness, capture/redact/agent-context/launch tests
+#   - guards-hooks      : context, init and config self-tests, every hook regression test, probe-run
+#   - guards-lead-merge : runtime stubs, worktree and run-state scripts, guards.cjs test, lead-merge tests
+#   - guards-replay     : ready replay, marker, plugin-versions, doctor, consumer, eval tests and
+#     scripts/gate-check.sh e2 --ci (the E2 gate metrics that are evidence in the repository)
+# Job `guards` needs the four, runs always() and fails unless every result is success (scripts/needs-gate.cjs).
 # Job `smoke-install` loads the plugin through the real `claude` CLI.
 # The all-tests-wired check in guards.cjs fails if a test suite is added without a step here.
 #
@@ -29,16 +28,15 @@ permissions:
   contents: read
 
 jobs:
-  guards:
-    # #254: this job used to target the human's private, always-on machine — any external PR would
-    # execute arbitrary branch-authored code (see the pull_request_target note above) on that
-    # machine now that this repo is public. Tests are deterministic and pinned (lockfile, ruff
-    # `required-version`, cached installs) and need no live service, so ubuntu-latest has full parity.
+  guards-core:
+    # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # guards.cjs version floor diffs against origin/main
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -73,6 +71,28 @@ jobs:
         run: node scripts/gen-launch-fixtures.cjs --check
       - name: launch-args self-test
         run: bash tests/scripts/test-launch-args.sh
+      - name: git-env scrub self-test
+        run: bash tests/scripts/test-git-env-scrub.sh
+      - name: needs-gate test
+        run: bash tests/scripts/test-needs-gate.sh
+
+  guards-hooks:
+    # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # guards.cjs version floor diffs against origin/main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install pinned tooling (audit)
+        run: |
+          npm ci
+          pipx install ruff==0.16.10
       - name: context-print self-test
         run: bash tests/scripts/test-context-print.sh
       - name: context-audit self-test
@@ -95,12 +115,16 @@ jobs:
         run: bash tests/hooks/test-Stop-supervise-runs.sh
       - name: deny-destructive-git hook regression test
         run: bash tests/hooks/test-deny-destructive-git.sh
+      - name: deny sandbox-bypass hook regression test
+        run: bash tests/hooks/test-deny-sandbox-bypass.sh
       - name: pii-guard hook regression test
         run: bash tests/hooks/test-pii-guard.sh
       - name: workflow-args-expand hook regression test
         run: bash tests/hooks/test-workflow-args-expand.sh
       - name: pii-guard pr-write regression test
         run: bash tests/scripts/test-pii-write.sh
+      - name: pr-write multi-byte body guard regression test
+        run: bash tests/scripts/test-pr-write-multibyte.sh
       - name: SubagentStop worktree-cleanup hook regression test
         run: bash tests/hooks/test-SubagentStop-worktree-cleanup.sh
       - name: WorktreeCreate hook regression test
@@ -113,10 +137,30 @@ jobs:
         run: bash tests/hooks/test-PostToolUse-review-attest.sh
       - name: probe-run runner regression test
         run: bash tests/templates/test-probe-run.sh
+
+  guards-lead-merge:
+    # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # guards.cjs version floor diffs against origin/main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install pinned tooling (audit)
+        run: |
+          npm ci
+          pipx install ruff==0.16.10
       - name: runtime forwarder stubs regression test
         run: bash tests/scripts/test-runtime-stubs.sh
       - name: per-run state file regression test
         run: bash tests/scripts/test-run-state.sh
+      - name: issue body list regression test
+        run: bash tests/scripts/test-issue-body-list.sh
       - name: cleanup-worktree script regression test
         run: bash tests/scripts/test-cleanup-worktree.sh
       - name: worktree-inventory script regression test
@@ -155,6 +199,24 @@ jobs:
         run: bash tests/scripts/test-proof-replay.sh
       - name: replay record test
         run: bash tests/scripts/test-replay-record.sh
+
+  guards-replay:
+    # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # guards.cjs version floor diffs against origin/main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install pinned tooling (audit)
+        run: |
+          npm ci
+          pipx install ruff==0.16.10
       - name: ready replay test
         run: bash tests/scripts/test-ready-replay.sh
       - name: review record informative test
@@ -181,10 +243,14 @@ jobs:
         run: bash tests/scripts/test-plugin-versions-remedy.sh
       - name: lead-merge install update regression test
         run: bash tests/scripts/test-lead-merge-install.sh
+      - name: lead-merge base-merge conflict test
+        run: bash tests/scripts/test-merge-base-in.sh
       - name: lead-merge README recount test
         run: bash tests/scripts/test-lead-merge-recount.sh
       - name: lead-merge parent close gate test
         run: bash tests/scripts/test-lead-merge-parent.sh
+      - name: lead-merge dependency update test
+        run: bash tests/scripts/test-lead-merge-dependency.sh
       - name: doctor script regression test
         run: bash tests/scripts/test-doctor.sh
       - name: ca-bundle-check script regression test
@@ -212,6 +278,25 @@ jobs:
       - name: E2 gate metrics, structural (eval results and canary runs are not in CI)
         run: bash scripts/gate-check.sh e2 --ci
 
+  guards:
+    # The required status check of the main-protection ruleset. It needs every slice and fails unless each result is exactly
+    # success: always() so that a failed, cancelled or skipped slice still runs this job (never skipped, which would pass the check).
+    needs: [guards-core, guards-hooks, guards-lead-merge, guards-replay]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Every needed job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node scripts/needs-gate.cjs guards-core guards-hooks guards-lead-merge guards-replay
+
   smoke-install:
     # First-install regression guard (legacy#60): MAINTAINING.md §3's documented command
     # (`claude plugin install lgtmgate@zigzag-plugins`) turned out to fail on a genuinely fresh
@@ -228,6 +313,7 @@ jobs:
     # commands all resolve) — it does NOT re-exercise the GitHub-hosted fetch/sha-pin path itself,
     # which needs a merged commit to test for real.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

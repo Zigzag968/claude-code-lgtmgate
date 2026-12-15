@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.7', cutFrom: '182e5ae' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.28', cutFrom: '2163acf' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -884,9 +884,22 @@ function tickAcceptanceBlock(body, rendered, tickIds, keepIds) {
 // byte length AND still carry both acceptance-block markers. Scoped to the acceptance block
 // (the actual content lost in the #87 incident), not the decision-log markers the workflow
 // itself owns and always regenerates correctly.
+// UTF-8 byte length in pure JS (no Buffer: the workflow copy has none). A lone surrogate
+// encodes as U+FFFD (3 bytes). preLength is `wc -c` (bytes), so both sides are bytes.
+function utf8ByteLength(s) {
+  let n = 0
+  for (const ch of s) {
+    const c = ch.codePointAt(0)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c < 0x10000 || (c >= 0xd800 && c <= 0xdfff)) n += 3
+    else n += 4
+  }
+  return n
+}
 function bodyWriteGuardOk(preLength, newBody) {
   const b = String(newBody ?? '')
-  if (!(b.length >= preLength * 0.9)) return false
+  if (!(utf8ByteLength(b) >= preLength * 0.9)) return false
   if (!b.includes('<!-- acceptance:start -->')) return false
   if (!b.includes('<!-- acceptance:end -->')) return false
   return true
@@ -1032,6 +1045,7 @@ function reviewProgress(previous, current) {
   for (const key of afterBody) if (!before.has(key)) return 'regressed'
   return 'flat'
 }
+// --- ciGate:start --- (pure & self-contained, no regex — keep extractable by the flow suite)
 // ciScope(overall, checks, names): the CI state the ready gate judges. `overall` is the pr-state probe's state over EVERY check
 // on the head, `checks` its per-check map ({ '<name>': 'green'|'failing'|'pending' }), `names` the repo's config.ciChecks (the
 // checks Morgan waits for). With a non-empty `names` and a map, only the named checks count, by precedence: any failing ->
@@ -1061,16 +1075,18 @@ function ciAbsent(checks, names) {
 // line (a fixed sentence per source, so a persistent red CI reads identically across rounds). `ciState` is the live pr-state
 // read of the round ('green'|'failing'|'pending'|'absent'|'none'|null, ciScope's result) and wins over Morgan's report.
 // 'absent' (ciAbsent's names are `absentNames`) is its own line naming the configured checks GitHub does not report. 'none' means
-// the probe answered: the head has no check, Morgan's word decides (a blocker only when she reported ciGreen false). null or
+// the probe answered: the head has no check, nothing can be red, the gate does not block and ciGreen is ignored. null or
 // absent means the probe gave no evidence (it failed, or is an older script): CI is unproven, a blocker unless Morgan reported
 // ciGreen true. The unproven line also names action_required (bot-pushed head, workflow run never approved) and its approve gesture.
 function ciBlocker(ciState, morganCiGreen, absentNames) {
   if (ciState === 'green') return null
   if (ciState === 'failing' || ciState === 'pending') return `CI is not green on the PR head (live pr-state read: ${ciState})`
   if (ciState === 'absent') return `config.ciChecks names check(s) not reported on the PR head: ${(Array.isArray(absentNames) ? absentNames : []).join(', ')}`
-  const unproven = ciState === 'none' ? morganCiGreen === false : morganCiGreen !== true
+  if (ciState === 'none') return null
+  const unproven = morganCiGreen !== true
   return unproven ? 'CI is not green on the PR head (reported by the review). If no check ran, a bot-pushed commit may have left its workflow run at action_required: approve it with gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/approve' : null
 }
+// --- ciGate:end ---
 // redChecks(items, names): the red configured checks behind a `nick-no-op` (#459). [] unless `items` and `names` are non-empty arrays
 // AND EVERY item contains at least one non-empty configured check name (first match in config order, a plain substring test, no
 // parser, no model); then one { check, reason } per distinct matched name, `reason` = the first non-blank line of the first item
@@ -1265,6 +1281,14 @@ function withContract(items, entries) {
 function planLacksItems(plan, items) {
   const text = String(plan ?? '')
   return items.filter((item) => !text.includes(renderLine(item)) && !text.includes(renderLine(item, true, false)) && !text.includes(renderLine(item, false))).map((item) => renderLine(item, true, false))
+}
+// The first line of the plan text that is the box line of id `id` (its `<!-- ac:N -->` comment), trimmed, else null (#777):
+// lets the refusal of planLacksItems name the plan's own line next to the rendered one.
+function planLineForId(plan, id) {
+  for (const line of String(plan ?? '').split('\n')) {
+    if (boxLineId(line) === id) return line.trim()
+  }
+  return null
 }
 // Morgan's `boxes` [{ id, proven, proof }] mapped by id to the rendered items: { boxes: [{ id, text, humanGate, proven,
 // proof }] in item order, unknown: ids no item carries (dropped), missing: the non-gate item ids Morgan returned no box for
@@ -3048,15 +3072,18 @@ function sha256Hex(string_) {
 
 // --- probeNotRun:start --- (#478, pure)
 // probe-run's refusal record prints exit -1, the empty-output digest and a `refused:` cmd digest: nothing was executed.
-// A read probe names it command-not-run (retried once by the engine); a gated write keeps cmd-mismatch and is never rerun here.
+// Read or gated write alike, it is named command-not-run, which the engine retries once (nothing ran, so a retry cannot write twice).
 const EMPTY_OUTPUT_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
-function probeNotRun(parsed, want, gated) { return !gated && parsed.exit === -1 && parsed.sha === EMPTY_OUTPUT_SHA256 && parsed.cmd !== want }
+function probeNotRun(parsed, want) { return parsed.exit === -1 && parsed.sha === EMPTY_OUTPUT_SHA256 && parsed.cmd !== want }
 // --- probeNotRun:end ---
 
 // --- probeRetryable:start --- (#678, pure)
-// A read probe whose copy check failed is side-effect free, so it runs once more with a fresh agent; a gated write never does.
+// A read probe whose copy check failed is side-effect free, so it runs once more with a fresh agent. A gated write (#848) runs
+// once more only when nothing ran (command-not-run) or only the copy of its result failed (sha-mismatch, line-mismatch,
+// unparseable-verify; the retry reuses the stored record, so the script never writes twice); never unparseable-line,
+// cmd-mismatch, name-mismatch, agent-death or no-attestation.
 function probeRetryable(reason, gated) {
-  if (gated) return false
+  if (gated) return ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify'].includes(reason)
   return ['command-not-run', 'sha-mismatch', 'line-mismatch', 'unparseable-verify', 'unparseable-line'].includes(reason)
 }
 // --- probeRetryable:end ---
@@ -3170,12 +3197,13 @@ function runStateLines({ merged: mergedValue, epic: epicValue, parallel: paralle
 // The two commands the probe agent runs, in order (#82). Both start with `cd '<worktreePath>' && node '<script>'`
 // (the attest hook accepts that prefix). The script is config.probeRunPath, else the plugin root's
 // scripts/runtime/probe-run.cjs (arg pluginRoot), else the worktree's own copy.
-function probeCommands({ worktreePath: worktreeDirectory, issue: issueNumber, pluginRoot: pluginRootPath, probeRunPath, name, cmd, label, round, noReuse, expectCmd, cmdB64 }) {
+// #848: a gated write carries `--call <id>` on both commands, right after --parser.
+function probeCommands({ worktreePath: worktreeDirectory, issue: issueNumber, pluginRoot: pluginRootPath, probeRunPath, name, cmd, label, round, noReuse, expectCmd, cmdB64, call }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const script = probeRunPath ?? (pluginRootPath ? pluginRootPath + '/scripts/runtime/probe-run.cjs' : worktreeDirectory + '/scripts/runtime/probe-run.cjs')
   const outDirectory = `${worktreeDirectory}/.pipeline/probes/issue-${issueNumber}`
   const head = `cd ${q(worktreeDirectory)} && node ${q(script)} `
-  const common = `--label ${label} --round ${round} --out ${q(outDirectory)} --parser ${name}`
+  const common = `--label ${label} --round ${round} --out ${q(outDirectory)} --parser ${name}${call ? ` --call ${call}` : ''}`
   return {
     // #338: cmdB64 (the caller's base64 of `cmd`) replaces --cmd with one bare token: no nested quoting for a copier to drop
     // #485: the b64 token is NOT last on purpose: the line ends with `--model haiku`, so a stray closing quote lands on a short flag value
@@ -3322,10 +3350,12 @@ function gitDirectoryNotWritableDetail({ gitDir: gitDirectory, sessionRoot: star
 // #823: the proofs of the frozen list are replayed after the LGTM, by ONE bare plugin command (bin/lgtmgate-ready-replay):
 // a permission rule and the sandbox exception match the text of a Bash call, so it takes no `cd`, no `&&`, no redirect and is
 // not run through probe-run.cjs. The script leaves one result line in the worktree; an attested probe reads it back.
-function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false }) {
+function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false, engineVersion = '' }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const repositoryFlag = repositoryName ? ` -R ${q(repositoryName)}` : ''
-  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
+  // #889: the script refuses a plugin version other than the engine's (a stale bin/ earlier on the PATH)
+  const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
 }
 // `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or -> [<box codes>]` -> null for anything else, another call's token
 // included.
@@ -3396,17 +3426,19 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   if (!config.probeRunPath && !pluginRoot) return fail('probe-run-not-found')
   const sent = b64 || gateCommand ? padForBase64(command) : command
   const want = sha256Hex(sent)
+  const call = gateCommand ? sha256Hex(`${label}|${round}|${want}`).slice(0, 12) : undefined // #848: one id per gated write call, the same on its retry
   // gateCmd (#212, writes): the script refuses to run a copy of the command that does not hash to `want`, and probe() never reruns it
   // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
-  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined })
+  const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined, call })
   const typedAsGiven = 'without editing or re-quoting them. Each command is one line and nothing follows its last character'
   const asGiven = `from the worktree "${worktreePath}", ${typedAsGiven}`
-  const prompt =
+  const promptFor = (pair) =>
     `Run EXACTLY these two commands once each, in this order, ${asGiven}:\n\n` +
-    `1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
+    `1. ${pair.run}\n2. ${pair.verify}\n\n` +
     `The first prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
     `The second prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
     `Never judge or retry; if a command printed no such line, answer "" for that field.`
+  let prompt = promptFor(cmds)
   // #823: numbered 0 so the two probe-run commands keep their places; a retry only reads (the lead command is never rerun)
   const leadPrompt = lead === undefined ? null
     : `Run EXACTLY these three commands once each, in this order (0, 1, 2), ${typedAsGiven}. ` +
@@ -3432,7 +3464,7 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
       return { reason: nv && !nv.ok && nv.reason === 'no-record' ? 'command-not-run' : 'unparseable-line' }
     }
     if (parsed.name !== name) return { reason: 'name-mismatch' }
-    if (probeNotRun(parsed, want, gateCommand)) return { reason: 'command-not-run', stderr: 'expect-cmd-mismatch' }
+    if (probeNotRun(parsed, want)) return { reason: 'command-not-run', stderr: 'expect-cmd-mismatch' }
     if (parsed.cmd !== want) return { reason: 'cmd-mismatch' }
     const verified = parseVerifyLine(result && result.verify)
     if (!verified) return { reason: 'unparseable-verify' }
@@ -3447,11 +3479,17 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
     if (verified.line !== String(result.line).trim()) return { reason: 'line-mismatch' }
     return { parsed }
   }
-  // #486/#678: a read probe that ends command-not-run, sha-mismatch, line-mismatch, unparseable-verify or unparseable-line
-  // (a stochastic mis-copy, side-effect free) runs once more with a fresh agent
+  // #486/#678/#848: a probe that ends command-not-run, sha-mismatch, line-mismatch, unparseable-verify (or, for a read,
+  // unparseable-line) runs once more with a fresh agent. A gated write whose result copy failed is retried WITHOUT --no-reuse:
+  // the script then replays only the stored record of THIS call (--call: refuses, runs nothing, when it holds none); after command-not-run it keeps --no-reuse.
   let outcome = await attempt()
   if (probeRetryable(outcome.reason, gateCommand)) {
     log(`probe ${name}/${label}: ${outcome.reason} — running the probe once more with a fresh agent`)
+    // Only a copy-class failure follows a PROBE line printed by this call's own --no-reuse run, so only then may the script
+    // re-print its stored record; after command-not-run no record of this call exists (an earlier launch's must not be served).
+    if (gateCommand && noReuse && outcome.reason !== 'command-not-run') {
+      prompt = promptFor(probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse: false, expectCmd: want, cmdB64: base64Utf8(sent), call }))
+    }
     outcome = await attempt()
   }
   return outcome.reason ? fail(outcome.reason, outcome.stderr) : outcome.parsed
@@ -3648,6 +3686,32 @@ async function runState(state) {
   const savedFailure = prWriteFailure
   try {
     await prWrite('run-state', 'run-state-' + sanitizeProbeToken(state), 0, ['--issue', issue, '--status', state])
+  } finally {
+    prWriteFailure = savedFailure
+  }
+}
+
+// issueBodyListArguments (#900): the pr-write `issue-body` arguments, or null when nothing is to be written: the opt-in key
+// `config.issueBodyList` must be exactly true and the rendered list a non-empty string.
+function issueBodyListArguments(listText) {
+  if (config.issueBodyList !== true || typeof listText !== 'string' || listText.trim() === '') return null
+  return ['--number', issue, '--text', listText]
+}
+
+// writeIssueBodyList (#900): at plan-ready only, put Sam's list in the acceptance block of the issue body (opt-in). Best effort:
+// one attempt, the result is traced and logged, and a failed or skipped write changes nothing of the run.
+async function writeIssueBodyList() {
+  if (simulate || dryRun || probeOnly) return
+  const argv = issueBodyListArguments(samAcceptanceItems ? renderChecklist(samAcceptanceItems) : '')
+  if (argv === null) return
+  const savedFailure = prWriteFailure
+  try {
+    const written = await prWrite('issue-body', 'issue-body-list', 0, argv)
+    if (written) trace.push(`issue-body-list:${written.result}`)
+    else {
+      trace.push('issue-body-list-failed')
+      log(`issue body list not written (${prWriteFailure})`)
+    }
   } finally {
     prWriteFailure = savedFailure
   }
@@ -4268,6 +4332,11 @@ if (after('plan', entryStage)) {
             issues: [
               `The returned \`plan\` field is a summary/pointer, not the full plan: ${missingChecklist.length} acceptance checklist line(s) are absent from the \`plan\` field (the artifact on disk is not what is judged). Return the FULL text of the artifact from "${planPath}" in the \`plan\` field, including the acceptance checklist and the Proof log.`,
               ...(samAcceptanceItems ? missingChecklist.map((l) => `Absent from the \`plan\` field (the id comment is optional): ${l}`) : []),
+              ...(samAcceptanceItems ? missingChecklist.flatMap((l) => {
+                const id = boxLineId(l)
+                const own = id === null ? null : planLineForId(sam.plan, id)
+                return own === null ? [] : [`The plan holds a different line for ac:${id}: ${own} — the rendered text is: ${l}. Remedy: make the plan line and acceptanceItems[${id - 1}].text the same string (after an audit split, put the same short or long form in both); see docs/consumer-reference.md (plan-not-conforming)`]
+              }) : []),
             ],
           }
         : await callAgentSafe(
@@ -4350,8 +4419,12 @@ if (after('plan', entryStage)) {
     if (routing.action === 'escalate') {
       log(`Plan audit: ${routing.reason} after ${auditRound} round(s) — escalating`)
       await updateStatus('Blocked')
+      // #749: the escalate carries the planRef of the plan artifact, so the Lead relaunches without retyping the plan.
+      planTargetsInHand = sam.targetFiles
+      const planReference = await planReferenceFor(sam.plan)
       return finish(STATUS['escalate'], {
         reason: routing.reason, issue,
+        ...(planReference ? { planRef: planReference } : {}),
         auditVerdict: auditResult?.verdict ?? null,
         auditFindings: auditResult?.findings ?? [],
         auditRounds: auditRound, trace,
@@ -4431,6 +4504,7 @@ if (after('plan', entryStage)) {
 
   if (gate('plan')) {
     planTargetsInHand = sam.targetFiles
+    await writeIssueBodyList()
     const planReference = await planReferenceFor(sam.plan)
     return finish(STATUS['plan-ready'], {
     plan: appendDoorFacts(sam.plan, { targets: sam.targetFiles, designStep: designStepOpen }), planPath, issue, trace,
@@ -5724,7 +5798,7 @@ if (after('review', entryStage)) {
     return replayClock
   }
   const replayCall = async ({ token, readName, call, recordOnly = false }) => {
-    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly })
+    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly, engineVersion: BUILD.version })
     const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label: readName, round: call, noReuse: true, b64: true, lead, onFail: () => null })
     return readyReplayResult(read?.json?.lines, token)
   }

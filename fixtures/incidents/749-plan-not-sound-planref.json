@@ -1,0 +1,144 @@
+{
+  "name": "749-plan-not-sound-planref",
+  "note": "Synthetic shape built from the incident in issue 749 (no raw capture). A plan audit returns NOT_SOUND twice (maxAuditRounds): the run escalates plan-not-sound. The escalate must carry the planRef of the plan artifact (issue + digest read by the plan-digest probe) so the Lead relaunches without retyping the plan. The base engine returned the escalate with no planRef.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 749,
+    "brief": "design-options one-pager only: how to store the session token",
+    "worktreePath": "/wt/root/issue-749",
+    "config": {},
+    "mode": "auto",
+    "planAudit": true
+  },
+  "calls": {
+    "diagnose-issue-749": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan-not-sound escalate has no planRef key",
+      "actualCause": "the escalate return never called planReferenceFor",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "probe-749-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4404d1779f84640da8cc12956741b1f3dc822de119714dc10643cb25f55649a5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4404d1779f84640da8cc12956741b1f3dc822de119714dc10643cb25f55649a5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-749-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=6a53faffc682ff23ac09011e330cfd4d706b6cd81cf5a2ad7ab5728d74c7cba7 cmd=a1b05b7b7e8144e01442b08fd2aae3530be025cef9b29156646de6a6f7ef2f3b json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=6a53faffc682ff23ac09011e330cfd4d706b6cd81cf5a2ad7ab5728d74c7cba7 cmd=a1b05b7b7e8144e01442b08fd2aae3530be025cef9b29156646de6a6f7ef2f3b json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-749-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=47980a108d8c5e479fdd724133b7c1caa0a1dae18048d1e11a26769aa3b5a6d1 cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=47980a108d8c5e479fdd724133b7c1caa0a1dae18048d1e11a26769aa3b5a6d1 cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-749-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=fe495b565b926477c3c0bdba9a94421dbac26e78b1ee665cbce63877443a7b78 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=fe495b565b926477c3c0bdba9a94421dbac26e78b1ee665cbce63877443a7b78 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-749-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4404d1779f84640da8cc12956741b1f3dc822de119714dc10643cb25f55649a5 cmd=16e35e31da46e54d43f5d75cdf362e1bae0845cb92d64e51b5419b736364e087 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4404d1779f84640da8cc12956741b1f3dc822de119714dc10643cb25f55649a5 cmd=16e35e31da46e54d43f5d75cdf362e1bae0845cb92d64e51b5419b736364e087 json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "probe-749-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=c05179e79f6e56e3779986c6b656071607dcaf5766b5c9ab53fa95373a7e210e json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=50b0ad70262669bd30489e5089213ea47f49443e44aef8a24c95864b546a36a1"
+    },
+    "probe-749-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=67266091136e0f1e4ae6f670acdf88f70e80bfbbecc4da05e8f1e6211a84479d json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=72cd066fce396c6fd66d00d4c0c42e23a8cfb6ca73223aa37e8a7f4aebab9417"
+    },
+    "scout-issue-749-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. Add planRef to the escalate return\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> [human-gate] the maintainer confirms the escalate carries planRef\n",
+      "rationale": "",
+      "targetFiles": [
+        "workflows/deliver-pipeline.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceChecklist": "- [ ] <!-- ac:1 --> [human-gate] the maintainer confirms the escalate carries planRef",
+      "acceptanceItems": [
+        {
+          "text": "the maintainer confirms the escalate carries planRef",
+          "humanGate": true
+        }
+      ]
+    },
+    "plan-check-749-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "plan-audit-749-1": {
+      "verdict": "NOT_SOUND",
+      "findings": [
+        {
+          "severity": "blocking",
+          "title": "bad",
+          "finding": "f",
+          "fix": "x"
+        }
+      ]
+    },
+    "plan-audit-749-2": {
+      "verdict": "NOT_SOUND",
+      "findings": [
+        {
+          "severity": "blocking",
+          "title": "still bad",
+          "finding": "f",
+          "fix": "x"
+        }
+      ]
+    },
+    "scout-issue-749-2": {
+      "decision": "GO",
+      "plan": "## Plan\n1. Add planRef to the escalate return\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> [human-gate] the maintainer confirms the escalate carries planRef\n",
+      "rationale": "",
+      "targetFiles": [
+        "workflows/deliver-pipeline.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceChecklist": "- [ ] <!-- ac:1 --> [human-gate] the maintainer confirms the escalate carries planRef",
+      "acceptanceItems": [
+        {
+          "text": "the maintainer confirms the escalate carries planRef",
+          "humanGate": true
+        }
+      ]
+    },
+    "plan-check-749-2": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-749-pr-write-run-state-escalate-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=7ce5ab093fb0b527c6d01892c944d0367c08043dae723ece9a6362cf691d7944 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=7ce5ab093fb0b527c6d01892c944d0367c08043dae723ece9a6362cf691d7944 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    }
+  },
+  "expect": {
+    "status": "escalate",
+    "reason": "plan-not-sound",
+    "trace": [
+      "branch-prefix-fallback-default",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "plan-audit:NOT_SOUND",
+      "plan-audit-amend:1",
+      "plan-audit:NOT_SOUND",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "resultIncludes": {
+      "planRef": {
+        "issue": 749,
+        "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "targets": [
+          "workflows/deliver-pipeline.js"
+        ]
+      }
+    }
+  }
+}

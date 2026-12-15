@@ -10,6 +10,8 @@
 # is a synthetic JSON string fed to the hook's stdin — no real git/gh executed,
 # no network touched.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../hooks" && pwd)"
 HOOK="$SCRIPT_DIR/deny-destructive-git.sh"

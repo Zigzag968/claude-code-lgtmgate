@@ -1,0 +1,10 @@
+{
+  "name": "720-ci-none-no-block",
+  "blocks": ["ciGate"],
+  "cases": [
+    { "fn": "ciBlocker", "args": ["none", false, []], "expect": { "returns": null } },
+    { "fn": "ciBlocker", "args": ["none", null, []], "expect": { "returns": null } },
+    { "fn": "ciBlocker", "args": ["none", true, []], "expect": { "returns": null } },
+    { "fn": "ciBlocker", "args": ["failing", true, []], "expect": { "returns": "CI is not green on the PR head (live pr-state read: failing)" } }
+  ]
+}

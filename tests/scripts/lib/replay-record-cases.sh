@@ -3,6 +3,8 @@
 # proof-replay-cases-merge.sh (r2_setup, rows_of). "No box command ran" = the box command, which appends to $D/ran, left no file
 # there and no replay comment was posted. Every case starts with a positive control: an untouched valid record merges with no replay.
 
+# repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 PR_PY="$ROOT/scripts/lib/proof-replay.cjs"
 
 # rrsetup <name> [spec]...: a linked pull request whose `bash t.sh` box leaves $D/ran; further specs follow it in the list

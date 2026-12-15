@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Lead merge gesture (#74): scripts/lead-merge.sh <pr> [-R owner/repo] [--cleanup]
 # Run from a checkout of the PR head branch. Steps, each exit code checked:
+#   0. dependency update (#787, scripts/lib/dependency-update.sh): a pull request by the Dependabot app account (user type Bot, login
+#      dependabot[bot], read from the PR) whose commits are all by that account (no script commit at start: a resume after a partial stop is refused) skips steps 1, 1a, 1a2,
+#      1a3, 1b, 1b2, 1b2b and the proof replay (no acceptance block, review marker or frozen list); every other step runs, and the checks on
+#      the pushed head must all be green. Any other pull request is judged as before. Refusals: `FAIL: dependency-update`.
 #   1. acceptance checklist via scripts/lib/acceptance-check.sh (same lib as the merge hook):
 #      any `- [ ]` between the acceptance markers, or missing markers, refuses. For a linked PR (1a2) the open id boxes are left
 #      to the proof replay; an open box with no `<!-- ac:N -->` id still refuses (no list entry replays it).
@@ -71,7 +75,8 @@
 #      The commit status `lgtmgate/proof-replay` is not a CI check in any reading of step 6.
 #   6. wait until the PR reports the pushed sha with at least one check (bounded poll, cli/cli#7401), then ask whether
 #      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
-#      refuses). Required (mode: required-checks): bounded wait for them to register, then
+#      refuses). Required (mode: required-checks): bounded wait for them to register, then a separately bounded wait
+#      (LEAD_MERGE_REQUIRED_POLL_MAX) until every required name the base lists is reported (a check behind `needs:` registers late), then
 #      gh pr checks --watch --fail-fast --required. None (mode: no-required-checks): poll `gh pr checks --json` until
 #      the head's checks are green, restricted to config.ciChecks when set. A timeout names the mode.
 #   7. linked PR: the base tip must still be the one merged in step 3 (`base-moved`), then the proven boxes are ticked (the body id
@@ -88,8 +93,10 @@
 #   stale user-scope or main-checkout install found by `scripts/plugin-versions.sh --check`, never `--yes`) and prints the sessions to restart, with the
 #   manual command of every install it did not update (other project; a linked-worktree record is informational, no command); a failure prints the old hint (#233) and never changes the exit code.
 #   This script bumps, never the PR.
-# Env: LEAD_MERGE_POLL_MAX (default 30), LEAD_MERGE_POLL_SLEEP seconds (default 10).
+# Env: LEAD_MERGE_POLL_MAX (default 30), LEAD_MERGE_REQUIRED_POLL_MAX (default 180), LEAD_MERGE_POLL_SLEEP seconds (default 10).
 set -euo pipefail
+# #787 review 3: isolate every python3 call (here and in the sourced libs) from a json.py at the tree root; -I ignores PYTHON* env and cwd.
+python3() { command python3 -I "$@"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/acceptance-check.sh
@@ -108,6 +115,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/post-merge-cleanup.sh"
 # shellcheck source=lib/post-merge-install.sh
 . "$SCRIPT_DIR/lib/post-merge-install.sh"
+# shellcheck source=lib/dependency-update.sh
+. "$SCRIPT_DIR/lib/dependency-update.sh"
 
 MANIFEST=".claude-plugin/plugin.json"
 WORKFLOW="workflows/deliver-pipeline.js"
@@ -136,12 +145,16 @@ if [ -z "$REPO" ]; then
 fi
 [ -n "$REPO" ] || die "cannot resolve the repo (pass -R owner/repo)"
 
+# --- 0. dependency update (#787) ---------------------------------------------------
+# Rule: scripts/lib/dependency-update.sh. LM_DEP=1 only for the Dependabot account; its commits (every one by the account) and the clean tree are judged at 1a, before the base merge, audit or recount.
+lm_dep_detect
+
 # --- 1. acceptance checklist -------------------------------------------------
 acceptance_read_pr_body "$PR" "$REPO" || die "cannot read PR #$PR body (or it holds a NUL byte); nothing bumped, nothing merged"
 # header_issue_refs <keyword alternation>: `#N` references in the body's header block (the issue closing, step 8)
 header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
 rc=0
-printf '%s\n' "$body" | acceptance_check_body || rc=$?
+[ "$LM_DEP" -eq 1 ] || { printf '%s\n' "$body" | acceptance_check_body || rc=$?; }
 # open boxes (rc 1) of a linked PR are settled by the proof replay: that refusal waits for the link (step 1a2)
 [ "$rc" -le 1 ] || die "PR #$PR acceptance gate failed (rc=$rc); nothing bumped, nothing merged"
 
@@ -156,8 +169,13 @@ git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" "+refs/head
 # The latest review verdict must name the PR head as it is NOW (before this script adds its own merge-from-base and bump commits); runs before the
 # exceptions and every merge/push. The comments read here are the snapshot of the verdict of step 1a2.
 lm_tmp="$(mktemp -d "${TMPDIR:-/tmp}/lead-merge.XXXXXX")"
-gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 pr_head="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" || die "cannot read the head sha of PR #$PR"
+if [ "$LM_DEP" -eq 1 ]; then
+  # a dependency update has no review marker, frozen list, exception, R2 waiver or parent close (#787): its commits are judged instead
+  LM_ISSUE=""; export lm_tips=""
+  lm_dep_commits "$pr_head"
+else
+gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || die "cannot read the comments of PR #$PR"
 lm_gate_review_fresh "$pr_head"
 
 # --- 1a2. verdict and frozen list (#755) ----
@@ -183,6 +201,7 @@ lm_gate_r2_waivers "$body" "$pr_head" "$lm_tmp"
 # --- 1b2b. no closing keyword on an issue with open sub-issues (#656) ----------
 # Rule: scripts/lib/merge-gates.sh (lm_gate_parent_close).
 lm_gate_parent_close "$body" "$pr_head" "$lm_tmp"
+fi
 
 # --- 1b3. self-reference (#455) ---
 # Rule: scripts/lib/merge-gates.sh (lm_gate_self_reference).
@@ -341,6 +360,9 @@ PY
 fi
 fi
 
+# --- 4b. dependency update (#787): only this run's own commits above the verified head, before any push (scripts/lib/dependency-update.sh) ---
+[ "$LM_DEP" -ne 1 ] || lm_dep_before_push
+
 # --- 5. push once --------------------------------------------------------------
 pushed_sha="$(git rev-parse HEAD)"
 if [ "$pushed_sha" != "$(git rev-parse "refs/remotes/origin/$head_branch")" ]; then
@@ -360,6 +382,7 @@ fi
 # cli/cli#7401: right after a push `gh pr checks` can exit 1 ("no checks reported") or show the
 # previous sha. Poll until the PR head is the pushed sha and at least one check is reported.
 poll_max="${LEAD_MERGE_POLL_MAX:-30}"; poll_sleep="${LEAD_MERGE_POLL_SLEEP:-10}"
+req_poll_max="${LEAD_MERGE_REQUIRED_POLL_MAX:-180}"
 # The commit status of a replay record is not a CI check (#821): no reading below counts it.
 REPLAY_STATUS="lgtmgate/proof-replay"
 seen=0; n=0
@@ -453,6 +476,33 @@ else:
 only_replay_status() {
   printf '%s\n' "$1" | awk -F '\t' -v name="$REPLAY_STATUS" 'NF == 0 { next } $1 == name { mine = 1; next } { other = 1 } END { exit !(mine && !other) }'
 }
+# required_check_names: print the required check names of $base_branch, one per line, from both sources of
+# base_requires_checks, without the replay status. rc 2 when a probe is inconclusive.
+required_check_names() {
+  local body rc=0
+  body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
+  case "$rc" in
+    0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
+print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))' || return 2 ;;
+    1) ;;
+    *) return 2 ;;
+  esac
+  rc=0
+  body="$(api_probe "rules/branches/$base_branch")" || rc=$?
+  case "$rc" in 0) ;; 1) return 0 ;; *) return 2 ;; esac
+  printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
+rules = json.load(sys.stdin)
+names = [c.get("context") for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
+print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))' || return 2
+}
+# missing_required_checks <`gh pr checks` text>: print each name of $REQUIRED_NAMES that is not the first column of any row.
+missing_required_checks() {
+  printf '%s\n' "$1" | NAMES="$REQUIRED_NAMES" awk -F '\t' 'BEGIN { n = split(ENVIRON["NAMES"], a, "\n") } { have[$1] = 1 } END { for (i = 1; i <= n; i++) if (a[i] != "" && !(a[i] in have)) print a[i] }'
+}
 req=""
 if gh pr checks --help 2>&1 | grep -q -- --required; then req="--required"; fi
 mode="required-checks"
@@ -478,12 +528,29 @@ else
       [ "$n" -lt "$poll_max" ] || die "PR #$PR never reported its required checks after $poll_max polls (mode: $mode on $base_branch); not merging"
       sleep "$poll_sleep"
     done
+    # Completeness: a required check behind `needs:` is not listed yet, and --watch only watches listed checks.
+    REQUIRED_NAMES="$(required_check_names)" || die "cannot read the required check names of $base_branch; not merging"
+    n=0
+    while :; do
+      missing="$(missing_required_checks "$out" | paste -sd, -)"
+      [ -n "$missing" ] && missing_list="$missing" || break
+      n=$((n + 1))
+      [ "$n" -lt "$req_poll_max" ] || die "PR #$PR required check(s) $missing_list never reported after $req_poll_max polls (mode: $mode on $base_branch); not merging"
+      sleep "$poll_sleep"
+      out="$(gh pr checks "$PR" -R "$REPO" --required 2>&1 || true)"
+    done
   fi
   if [ -n "$req" ]; then
     gh pr checks "$PR" -R "$REPO" --watch --fail-fast "$req" || die "CI checks failed; not merging"
   else
     gh pr checks "$PR" -R "$REPO" --watch --fail-fast || die "CI checks failed; not merging"
   fi
+fi
+
+# --- 6b. dependency update (#787): the proof is CI on the pushed head; `--watch` can return before a late or pending row ---
+if [ "$LM_DEP" -eq 1 ] && [ "$mode" = "required-checks" ]; then
+  dep_rows="$(gh pr checks "$PR" -R "$REPO" $req 2>&1 || true)"
+  lm_dep_rows_green "$dep_rows" || lm_dep_refuse "checks on the pushed head are not all green"
 fi
 
 # --- 7. merge ------------------------------------------------------------------
@@ -497,7 +564,10 @@ merged_at="$(gh api "repos/$REPO/pulls/$PR" --jq .merged_at)" || die "cannot rea
 { [ "$merged" = "true" ] && [ -n "$merged_at" ] && [ "$merged_at" != "null" ]; } \
   || die "PR #$PR is not merged (merged=$merged merged_at=$merged_at); no issue closed"
 # Closing keywords in the header block ONLY (#119, see header_issue_refs); `Refs #N` never matches.
-closing_issues="$(header_issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?')" || die "cannot parse closing references; PR #$PR is merged, close issues by hand"
+closing_issues=""   # a Dependabot body quotes upstream `Fixes #N`: it never closes a local issue (#787)
+if [ "$LM_DEP" -ne 1 ]; then
+  closing_issues="$(header_issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?')" || die "cannot parse closing references; PR #$PR is merged, close issues by hand"
+fi
 close_failed=0
 for issue in $closing_issues; do
   state="$(gh api "repos/$REPO/issues/$issue" --jq .state)" || { echo "lead-merge: cannot read issue #$issue state" >&2; close_failed=1; continue; }
