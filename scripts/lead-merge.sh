@@ -28,11 +28,11 @@
 #      fetch-merge, bump, push, checks or merge.
 #      The `git fetch origin <base>` of this step is unconditional (the next step needs it too).
 #   1b2. R2 waivers (#174): in an engine repo (`engineRepo: true` in .claude/pipeline.config.json on the default branch, never the
-#      PR's copy), a PR that names (closing keyword or Refs, `#N`, `<this repo>#N` or its URL, anywhere in the PR body or in a
+#      PR's copy), a PR that names (closing keyword or Refs, `#N`, `GH-N`, `<this repo>#N` or its URL, anywhere in the PR body or in a
 #      commit message of the PR) a `type:bug` issue and whose judged tip (1b) changes `workflows/` (renames not detected; the
 #      BUILD line the bump commit writes is not a change) must add or modify `fixtures/incidents/<N>-*.json` holding valid
-#      JSON, unless a valid `exception:` line (1b) naming `fixtures/incidents/<N>-` declares the waiver. Every issue found is checked; a gh error reading one
-#      refuses. Otherwise one `FAIL: r2-waiver: <reason>` line and exit before any fetch-merge, bump, push, checks or merge.
+#      JSON, unless a valid `exception:` line (1b) naming `fixtures/incidents/<N>-` declares the waiver. Open issues, and closed ones named by a closing keyword, are judged; a closed issue named only by Refs is not judged; a gh
+#      error or an empty answer reading one refuses. Otherwise one `FAIL: r2-waiver: <reason>` line and exit before any fetch-merge, bump, push, checks or merge.
 #   1b2b. parent close (#656): a closing keyword (PR body or a commit message of the PR) naming an issue that still has open
 #      sub-issues this PR does not close (that issue's own pipeline follow-ups apart) refuses with one `FAIL: parent-close:` line, before
 #      any fetch-merge, bump, push, checks or merge.
@@ -84,7 +84,7 @@
 #      the ticked body, the waived fixture box apart: `replay-body`); then gh pr merge --merge
 #      --delete-branch --match-head-commit <pushed sha> (never the auto-merge flag).
 #   8. read the PR back over REST (merged == true and merged_at set); only then close, with the comment
-#      `Fixed by #<PR> (merged).`, each still-open issue named by a closing keyword (Closes/Fixes/Resolves #N,
+#      `Fixed by #<PR> (merged).`, each still-open issue named by a closing keyword (Closes/Fixes/Resolves #N or GH-N,
 #      same repo, parsed from the body read BEFORE the merge). `Refs #N` is never closed. A failed merge or a
 #      PR not read back as merged exits non-zero and touches no issue (#109).
 # --cleanup (#168): once the read-back verified the merge, remove the merged worktree via scripts/cleanup-worktree.sh (scripts/lib/post-merge-cleanup.sh);
@@ -119,6 +119,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/dependency-update.sh"
 # shellcheck source=lib/no-ci-gate.sh
 . "$SCRIPT_DIR/lib/no-ci-gate.sh"
+# shellcheck source=lib/base-checks.sh
+. "$SCRIPT_DIR/lib/base-checks.sh"
 
 MANIFEST=".claude-plugin/plugin.json"
 WORKFLOW="workflows/deliver-pipeline.js"
@@ -153,8 +155,8 @@ lm_dep_detect
 
 # --- 1. acceptance checklist -------------------------------------------------
 acceptance_read_pr_body "$PR" "$REPO" || die "cannot read PR #$PR body (or it holds a NUL byte); nothing bumped, nothing merged"
-# header_issue_refs <keyword alternation>: `#N` references in the body's header block (the issue closing, step 8)
-header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
+# header_issue_refs <keyword alternation>: `#N` and `GH-N` references in the body's header block (the issue closing, step 8)
+header_issue_refs() { printf '%s\n' "${body:-}" | issue_refs "$1" header; }
 rc=0
 [ "$LM_DEP" -eq 1 ] || { printf '%s\n' "$body" | acceptance_check_body || rc=$?; }
 # open boxes (rc 1) of a linked PR are settled by the proof replay: that refusal waits for the link (step 1a2)
@@ -381,41 +383,6 @@ REPLAY_STATUS="lgtmgate/proof-replay"
 # neither (e.g. a private repo on GitHub Free: both APIs answer 403) never reports one, so decide the mode first.
 # Steps 3-4 merge the PR's base, so the probes ask about it too.
 base_branch="$LM_BASE"
-# api_probe <path>: GET repos/$REPO/<path>. rc 0 + body on stdout; rc 1 on HTTP 403/404 (feature off, nothing set);
-# rc 2 on anything else, a rate-limit 403 included (message on stderr). gh ends its stderr with "... (HTTP <code>)".
-api_probe() {
-  local out rc=0
-  out="$(gh api "repos/$REPO/$1" 2>&1)" || rc=$?
-  if [ "$rc" -eq 0 ]; then printf '%s' "$out"; return 0; fi
-  case "$out" in *"rate limit"*) ;; *"(HTTP 403)"*|*"(HTTP 404)"*) return 1 ;; esac
-  echo "lead-merge: gh api repos/$REPO/$1 failed: $out" >&2; return 2
-}
-# base_requires_checks: rc 0 = $base_branch requires status checks, 1 = none, 2 = probe inconclusive. Two sources, the
-# two `gh pr checks --required` reads: classic protection (200 only with required status checks enabled) and rulesets
-# (`rules/branches/<base>` lists the active rules, one of type required_status_checks with contexts). The replay status
-# alone, in either source, is none; an unreadable protection body is required.
-base_requires_checks() {
-  local body rc=0 verdict
-  body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
-  case "$rc" in
-    0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-d = json.load(sys.stdin)
-names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
-sys.exit(0 if names and all(n == os.environ["STATUS"] for n in names) else 1)' 2>/dev/null || return 0 ;;
-    1) ;;
-    *) return 2 ;;
-  esac
-  rc=0
-  body="$(api_probe "rules/branches/$base_branch")" || rc=$?
-  case "$rc" in 0) ;; 1) return 1 ;; *) return 2 ;; esac
-  verdict="$(printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-rules = json.load(sys.stdin)
-required = [c for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
-print("yes" if any(c.get("context") != os.environ["STATUS"] for c in required) else "no")' 2>/dev/null)" || verdict=""
-  case "$verdict" in yes) return 0 ;; no) return 1 ;; *) return 2 ;; esac
-}
 # cli/cli#7401 poll (step 6 header): the PR head is the pushed sha with at least one reported check.
 wait_reported_check() {
   local seen=0 n=0
@@ -478,29 +445,6 @@ else:
 only_replay_status() {
   printf '%s\n' "$1" | awk -F '\t' -v name="$REPLAY_STATUS" 'NF == 0 { next } $1 == name { mine = 1; next } { other = 1 } END { exit !(mine && !other) }'
 }
-# required_check_names: print the required check names of $base_branch, one per line, from both sources of
-# base_requires_checks, without the replay status. rc 2 when a probe is inconclusive.
-required_check_names() {
-  local body rc=0
-  body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
-  case "$rc" in
-    0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-d = json.load(sys.stdin)
-names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
-print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))' || return 2 ;;
-    1) ;;
-    *) return 2 ;;
-  esac
-  rc=0
-  body="$(api_probe "rules/branches/$base_branch")" || rc=$?
-  case "$rc" in 0) ;; 1) return 0 ;; *) return 2 ;; esac
-  printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-rules = json.load(sys.stdin)
-names = [c.get("context") for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
-print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))' || return 2
-}
 # missing_required_checks <`gh pr checks` text>: print each name of $REQUIRED_NAMES that is not the first column of any row.
 missing_required_checks() {
   printf '%s\n' "$1" | NAMES="$REQUIRED_NAMES" awk -F '\t' 'BEGIN { n = split(ENVIRON["NAMES"], a, "\n") } { have[$1] = 1 } END { for (i = 1; i <= n; i++) if (a[i] != "" && !(a[i] in have)) print a[i] }'
@@ -514,7 +458,7 @@ if [ -n "$req" ] && [ "$mode" != "no-ci" ]; then
     0) ;;
     1) req=""; mode="no-required-checks"
        echo "lead-merge: $base_branch requires no status checks (mode: $mode); watching the head's checks (config.ciChecks when set)" ;;
-    *) die "cannot tell whether $base_branch requires status checks; not merging" ;;
+    *) die "cannot tell whether $base_branch requires status checks; not merging (protection-unreadable, see docs/consumer-reference.md)" ;;
   esac
 fi
 if [ "$mode" = "no-ci" ]; then :
