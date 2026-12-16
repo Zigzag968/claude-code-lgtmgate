@@ -411,6 +411,11 @@ then `claude plugin install lgtmgate@zigzag-plugins`.
 
 - Any real end-to-end trial that needs artificial issues or data runs on the `lgtmgate-canary` repository, never on the plugin repository.
 
+### Counter-tests and the real trial rule
+
+- Every test launcher (`test-*.sh|cjs|js`) has a row in `tests/counter-tests.tsv` (`launcher`, `subject`, optional `runner`). `node scripts/lib/counter-tests.cjs run` replaces the subject by a stub that records a hit and exits 97, in a scratch copy: the launcher must run the subject and exit non-zero. A launcher that stays green with its subject broken is vacuous: fix its subject or the suite. `node scripts/lib/counter-tests.cjs check` (and `GUARDS_ONLY=counter-tests`) refuses a launcher without a row. A launcher that cannot be broken from one subject takes `-` as subject and `DEBT(#N): <reason>` as third column.
+- The persona rule that a slice touching replay or a hook carries one real-environment trial lives in `agents/sam.md` (guard `slice-trial`).
+
 ### Canary re-initialised from scratch before every release candidate
 
 - Before every release candidate, the canary repository is re-initialised from scratch (Scenario B below): a fresh clone at the scenario B folder, no copy of the previous config, `/lgtmgate:init` run in it (commands: `docs/canary-kit.md`).

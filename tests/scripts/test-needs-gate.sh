@@ -51,7 +51,7 @@ OUT="$(NEEDS_JSON="$(needs_json success failure success success)" node scripts/n
 if echo "$OUT" | command grep -F -q 'b="failure"' && echo "$OUT" | command grep -F -q 'see .github/workflows/guards.yml, job guards'; then ok "message names the job and ends with the pointer"; else ko "message: $OUT"; fi
 
 YML=.github/workflows/guards.yml
-for pat in 'node scripts/needs-gate.cjs guards-core guards-hooks guards-lead-merge guards-replay' 'NEEDS_JSON: ${{ toJSON(needs) }}' 'if: ${{ always() }}'; do
+for pat in 'node scripts/needs-gate.cjs guards-core guards-hooks guards-lead-merge guards-replay guards-counter-tests' 'NEEDS_JSON: ${{ toJSON(needs) }}' 'if: ${{ always() }}'; do
   if command grep -F -q -- "$pat" "$YML"; then ok "workflow wires: $pat"; else ko "workflow lacks: $pat"; fi
 done
 
