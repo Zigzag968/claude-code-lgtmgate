@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.51', cutFrom: '1f641a8' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.53', cutFrom: 'aae9af3' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1248,8 +1248,13 @@ function unquotedShape(command) {
 // True when the last `;`, newline or `||` branch of the command ends in `true`, `:`, an `echo` word or `exit 0`, which
 // replaces its exit code. Whitespace runs (spaces, tabs) are one space; a `&&` chain hides it only when every link does.
 function hidesExitCode(command) {
-  let shape = unquotedShape(command).trimEnd()
+  let shape = maskedShape(command).trimEnd()
   while (shape.endsWith(';')) shape = shape.slice(0, -1).trimEnd()
+  // `{ true; }`: a closing brace preceded by `;` is dropped with that `;`, so the group's last command is the tail.
+  if (shape.endsWith('}')) {
+    const inner = shape.slice(0, -1).trimEnd()
+    if (inner.endsWith(';')) shape = inner.slice(0, -1).trimEnd()
+  }
   let cut = -1
   let width = 1
   for (let index = 0; index < shape.length; index++) {
@@ -1263,23 +1268,39 @@ function hidesExitCode(command) {
   let from = 0
   for (let at = tailShape.indexOf('&&'); at >= 0; at = tailShape.indexOf('&&', from)) { links.push(tail.slice(from, at)); from = at + 2 }
   links.push(tail.slice(from))
+  const unquoteWord = (word) => (word.length >= 2 && (word[0] === '\'' || word[0] === '"') && word[word.length - 1] === word[0] ? word.slice(1, -1) : word)
   // A chain keeps the exit code of a failing link: it is hidden only when every link is a hiding form.
   return links.every((link) => {
-    const words = link.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+    const words = link.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '').map(unquoteWord)
+    if (words[0] === '{') words.shift()
     const joined = words.join(' ')
-    return joined === 'true' || joined === ':' || joined === 'exit 0' || words[0] === 'echo'
+    const zeroExit = words.length === 2 && words[0] === 'exit' && words[1] !== '' && [...words[1]].every((c) => c === '0')
+    return joined === 'true' || joined === ':' || zeroExit || words[0] === 'echo'
   })
 }
 // The first unquoted `<placeholder>` of a command (`<changed files>`), else null. `<in >out` and `<in>out` are two redirections.
 function placeholderIn(command) {
   const shape = unquotedShape(command)
-  const inName = (c) => isLetter(c) || (c >= '0' && c <= '9') || c === ' ' || c === '_' || c === '-'
+  const isDigit = (c) => c >= '0' && c <= '9'
+  const inName = (c) => isLetter(c) || isDigit(c) || c === ' ' || c === '_' || c === '-' || c === '.' || c === '/' || c === '#'
   for (let open = shape.indexOf('<'); open >= 0; open = shape.indexOf('<', open + 1)) {
     const close = shape.indexOf('>', open + 1)
     if (close < 0) return null
     const inner = shape.slice(open + 1, close)
-    const glued = close + 1 < shape.length && (isLetter(shape[close + 1]) || (shape[close + 1] >= '0' && shape[close + 1] <= '9') || '_-./'.includes(shape[close + 1]))
-    if (!glued && inner !== '' && isLetter(inner[0]) && !inner.endsWith(' ') && [...inner].every(inName)) return command.slice(open, close + 1)
+    const next = close + 1 < shape.length ? shape[close + 1] : ''
+    const glued = next !== '' && (isLetter(next) || isDigit(next) || '_-./'.includes(next))
+    if (glued || inner === '' || !isLetter(inner[0]) || inner.endsWith(' ') || ![...inner].every(inName)) continue
+    const lastWord = inner.slice(inner.lastIndexOf(' ') + 1)
+    // `<file 2>&1`: a file descriptor redirection, not a placeholder.
+    if (inner.includes(' ') && lastWord !== '' && [...lastWord].every(isDigit)) continue
+    if (next === '&' && close + 2 < shape.length && (isDigit(shape[close + 2]) || shape[close + 2] === '-')) continue
+    // `cmd <in> out`: two redirections, the second one followed by a word.
+    if (!inner.includes(' ')) {
+      let word = close + 1
+      while (word < shape.length && (shape[word] === ' ' || shape[word] === '\t')) word++
+      if (word > close + 1 && word < shape.length && !';|&<>()\n\r'.includes(shape[word])) continue
+    }
+    return command.slice(open, close + 1)
   }
   return null
 }
@@ -1322,7 +1343,9 @@ function readsOnlyTestPaths(command, testPaths) {
   if (words[0] === 'command') words.shift()
   if (words.length === 0 || !READ_ONLY_WORDS.includes(words[0])) return false
   const unquote = (word) => (word.length >= 2 && (word[0] === '\'' || word[0] === '"') && word[word.length - 1] === word[0] ? word.slice(1, -1) : word)
-  const paths = words.slice(1).map(unquote).filter((word) => word.includes('/') && !word.startsWith('-'))
+  // `diff`, `cmp` and `cat` take only paths: a name with no slash is a path outside testPaths.
+  const onlyPaths = ['diff', 'cmp', 'cat'].includes(words[0])
+  const paths = words.slice(1).map(unquote).filter((word) => (onlyPaths || word.includes('/')) && !word.startsWith('-'))
   if (paths.length === 0) return false
   const entries = testPaths.map((entry) => (entry.endsWith('/') ? entry : `${entry}/`))
   return paths.every((path) => testPaths.includes(path) || entries.some((prefix) => path.startsWith(prefix)))
@@ -4413,7 +4436,7 @@ const SAM_LAYER_RULE = samLayerRule(config)
 const HUMAN_GATE_TAG_RULE = 'HUMAN-GATE TAG RULE: before tagging an item `[human-gate]`, ask whether the box asks someone to decide, authorize or perform an action (tag it), or only to confirm that an action already happened (do not tag it). A confirmation has a read-only command (a run-status query, a policy read, a log read): write that command as a normal Morgan-verifiable box and cite the earlier human decision inline in the item text. Default to a normal box whenever a read-only command exists; tag only a genuine judgment call or an action no read-only command can confirm.'
 const READ_ONLY_CONFIRMATION_RULE = 'CONSUMER-RULE ITEMS: when a rule of the repository obliges you to add an item that only confirms a state already set (for example "the parent epic relation of the issue is set"), keep the item and write it as a read-only confirmation: `command` is the read-only query that shows the state, the item `text` cites the earlier human decision inline (the rule file or issue comment that ordered it), and the Proof log entry is that command. A consumer rule that dictates the wording does not waive the inline citation or the command.'
 // #29 — Sam reuses an existing follow-up issue of the parent before filing a new one; same text in agents/sam.md. Pinned by flow test T9029 and the sam-parity guard.
-const FOLLOWUP_ISSUE_RULE = 'FOLLOW-UP ISSUE RULE: every issue you file for parent issue #N (a tech-debt or split follow-up) starts its body with the hidden marker line `<!-- pipeline-followup:issue-<N>:<short-scope-slug> -->` (N = the parent number), never inside an acceptance-block line. Before every filing, list the children of the parent with `gh api repos/{owner}/{repo}/issues/<N>/sub_issues --jq \'.[]|select((.pull_request|not) and ((.body // "")|contains("pipeline-followup:issue-<N>:")))|[.number,.title,.state]\'` and the open issues with `gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq` plus the same filter (the issues listing also returns pull requests, the filter drops them): match on that prefix up to its colon, never on the slug, which you re-invent at every run. If a listing command fails, file nothing and name the failure in your GO. If a match is an open issue whose scope covers the debt you were about to file, reuse it (a closed one is never reused): cite its number in your GO and file nothing. Otherwise file through REST: write the body to `.pipeline/issue-<N>-followup.md` with the marker as its first line (Bash: absolute path, 1 command per call), run `gh api -X POST repos/{owner}/{repo}/issues -f title="tech-debt: <summary>" -F body=@.pipeline/issue-<N>-followup.md`, then attach the new issue to the parent with `gh api -X POST repos/{owner}/{repo}/issues/<N>/sub_issues -F sub_issue_id=<id>` (the `id` field of the creation response, not its number).'
+const FOLLOWUP_ISSUE_RULE = 'FOLLOW-UP ISSUE RULE: every issue you file for parent issue #N (a tech-debt or split follow-up) starts its body with the hidden marker line `<!-- pipeline-followup:issue-<N>:<short-scope-slug> -->` (N = the parent number), never inside an acceptance-block line. Before every filing, list the children of the parent with `gh api --paginate "repos/{owner}/{repo}/issues/<N>/sub_issues?per_page=100" --jq \'.[]|select((.pull_request|not) and ((.body // "")|contains("pipeline-followup:issue-<N>:")))|[.number,.title,.state]\'` and the open issues with `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq` plus the same filter (it also returns pull requests, the filter drops them): match on that prefix up to its colon, never on the slug. If a listing command fails, file nothing and name the failure in your GO. If a match is an open issue whose scope covers the debt you were about to file, reuse it (a closed one is never reused): cite its number in your GO and file nothing. Otherwise file through REST: write the body to `.pipeline/issue-<N>-followup.md` with the marker as its first line (Bash: absolute path, 1 command per call), run `gh api -X POST repos/{owner}/{repo}/issues -f title="tech-debt: <summary>" -F body=@.pipeline/issue-<N>-followup.md`, then attach the new issue to the parent with `gh api -X POST repos/{owner}/{repo}/issues/<N>/sub_issues -F sub_issue_id=<id>` (the `id` field of the creation response, not its number).'
 // #77 — product direction, Sam + Morgan prompts only, tool-neutral: agents receive each repo's own
 // instructions natively (Claude Code loads the project's CLAUDE.md and its imports), so the engine names no
 // file and imposes no doc on a consumer; a repo that states no direction gets the same run.
@@ -4430,7 +4453,7 @@ const ABSENCE_CLAIMS_RULE = 'ABSENCE CLAIMS: any claim that something outside th
 // #169: appended to the plan-check and plan-audit proof checks. The script refuses a human-gate item that carries a
 // `command` field (validateAcceptanceItems, structure only); this sentence leaves the text to the model: a command written
 // in a gate item's text, and a gate that restates another item.
-const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. BOX FORM (P-29), for every item that is not a human gate: it is NOT conforming when its result is read in the output of its command instead of its exit code (the command prints a number or a list for the reader to compare); when its type is `change` and its command would succeed without the work of the pull request (it passes on the base, or checks nothing the work adds); or when its type is `non-regression` and its command NAMES a path that the pull request adds (a suite that merely includes the new path is conforming).'
+const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. BOX FORM (P-29), for every item that is not a human gate: it is NOT conforming when its result is read in the output of its command instead of its exit code (the command prints a number or a list for the reader to compare); when its type is `change` and its command would succeed without the work of the pull request (it passes on the base, or checks nothing the work adds); or when its type is `non-regression` and its command NAMES a path that the pull request adds (a suite that merely includes the new path is conforming). A `change` box is judged against the base only: a plan text saying it passes on the current branch, written after the pull request is open, is not a refusal.'
 // --- planCheckPrompt:start --- (pure & self-contained — keep extractable by the flow suite)
 // The plan-check judge's input (#727): the plan text, then the criteria. The verdict is the judge's (haiku); a test pins what reaches it.
 // One line per non-gate box: its id, type, expected exit code and command, which the plan text does not carry (P-29).

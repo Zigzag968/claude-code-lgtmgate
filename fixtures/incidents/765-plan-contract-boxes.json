@@ -1,0 +1,390 @@
+{
+  "name": "765-plan-contract-boxes",
+  "blocks": [
+    "acceptanceItems"
+  ],
+  "cases": [
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false || \"true\"",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false; exit 00",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false || { true; }",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "test <file.json>",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command is not literal (`<file.json>`): write the command exactly as it runs; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "cat <path/to/x>",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command is not literal (`<path/to/x>`): write the command exactly as it runs; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "echo <issue #N>",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command is not literal (`<issue #N>`): write the command exactly as it runs; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "[ $(false; echo 1) = 1 ]",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "sort <in>out",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "wc -l <file 2>&1",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "cmd <in> out",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the run ends with timeout=600 in its log",
+            "humanGate": false,
+            "command": "node check.cjs",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "the page size is limit=10",
+            "humanGate": false,
+            "command": "node check.cjs",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "diff tests/x README.md",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ],
+        [
+          "tests/"
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false | tail -1",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false | wc -l",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "false | true",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "if false; then true; fi",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "bash -c \"echo $(false)\"",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "`git log | grep -c x` prints `2`",
+            "humanGate": false,
+            "command": "true_cmd",
+            "expectedExit": 0,
+            "type": "non-regression"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "grep -F x tests/x",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ],
+        [
+          "tests/"
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command only reads files under testPaths, which the old version already holds, so it can never fail there (replay-hollow): prove the change with a command that runs or reads code outside testPaths; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    },
+    {
+      "fn": "planContractIssues",
+      "args": [
+        [
+          {
+            "text": "x",
+            "humanGate": false,
+            "command": "cat tests/x",
+            "expectedExit": 0,
+            "type": "change"
+          }
+        ],
+        [
+          "tests/"
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "item 1: the command only reads files under testPaths, which the old version already holds, so it can never fail there (replay-hollow): prove the change with a command that runs or reads code outside testPaths; see docs/consumer-reference.md (plan-not-conforming)"
+        ]
+      }
+    }
+  ]
+}
