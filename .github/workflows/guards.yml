@@ -273,6 +273,11 @@ jobs:
         run: bash tests/hooks/test-block-merge-unchecked.sh
       - name: block-merge hook, linked pull requests regression test
         run: bash tests/hooks/test-block-merge-linked.sh
+      - name: block-merge hook, adoption gate regression test
+        run: |
+          for c in no-config-open-box no-config-no-review config-502 config-on-base config-default-only; do
+            bash tests/hooks/test-block-merge-adoption.sh "$c" || exit 1
+          done
       - name: probe eval cases offline validation
         run: bash tests/scripts/test-probe-evals.sh
       - name: gate-check script regression test
