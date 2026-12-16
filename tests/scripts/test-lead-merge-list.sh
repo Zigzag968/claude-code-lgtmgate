@@ -3,7 +3,7 @@
 # acceptance list. Every case runs the real script (scripts/lib/list-gates.sh, scripts/lib/list-check.cjs) against the fake gh of
 # tests/scripts/lib/lead-merge-fixture.sh; the list comments are served per issue ($D/issues/<n>.comments).
 # Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready verdict-attribution contract edited-newer absent
-#   link-forced link-rule exception own-copy replay-keys carry fixture-box slice build-line one-source published-branch engine-list. With a section name only that section runs, and the
+#   link-forced link-rule prefix-rule exception own-copy replay-keys carry fixture-box slice build-line one-source published-branch engine-list. With a section name only that section runs, and the
 #   run FAILS when the name matches no section (a typo can never read as green). Offline, bash 3.2 compatible.
 # Trailer: [test-lead-merge-list] passed=<n> failed=<n>
 set -u
@@ -255,6 +255,39 @@ if sect link-rule; then
   merged "link-rule: an unlinked branch merges as before, even naming an issue whose list is bad"
   lrun r-blockalone custom/x "$BASE/linked.md" "$BASE/bad1.json"
   merged "link-rule: a block alone (no recorded branch) does not link"
+fi
+
+if sect prefix-rule; then
+  # prun <name> <head branch> <base: main|dev> <config on main|-> <config on dev|-> (#862): the branch prefixes of lm_prefixes. The fake remote
+  # gets the config files on the branches named; the base of the pull request is <base>.
+  prun() {
+    LM_BRANCH="$2"; D="$(setup "$1")"; mkdir -p "$D/issues"
+    ( cd "$D/work" && echo 'exit 0' > t.sh && git add -A && git commit -qm "test: t.sh" && git push -q origin "$2" \
+      && git checkout -q main && mkdir -p .claude \
+      && { [ "$4" = - ] || { printf '%s\n' "$4" > .claude/pipeline.config.json && git add -A && git commit -qm "chore: main config" && git push -q origin main; }; } \
+      && git checkout -q -b dev main \
+      && { [ "$5" = - ] || { printf '%s\n' "$5" > .claude/pipeline.config.json && git add -A && git commit -qm "chore: dev config"; }; } \
+      && git push -q origin dev && git checkout -q "$2" ) >/dev/null 2>&1
+    RUN_ENV="FAKE_BASE=$3" run "$D" "$BASE/linked.md"; rc=$?
+    LM_BRANCH=""
+  }
+  XCFG='{"branchPrefix":"x/"}'
+  prun p-dev-x x/issue-9 dev - "$XCFG"
+  refused "prefix-rule: config only on a non-default base: its prefix x/issue-9 links" "no published frozen acceptance list"
+  prun p-dev-feat features/issue-9 dev - "$XCFG"
+  refused "prefix-rule: config only on a non-default base: features/issue-9 still links (default prefix)" "no published frozen acceptance list"
+  prun p-dev-other other/issue-9 dev - "$XCFG"
+  merged "prefix-rule: config only on a non-default base: other/issue-9 stays unlinked"
+  prun p-main-feat features/issue-9 main - -
+  refused "prefix-rule: no config on either branch: features/issue-9 links" "no published frozen acceptance list"
+  prun p-main-x x/issue-9 main - -
+  merged "prefix-rule: no config on either branch: x/issue-9 merges unlinked"
+  prun p-noprefix features/issue-9 main '{"x":1}' -
+  refused "prefix-rule: a config with no branchPrefix links features/issue-9" "no published frozen acceptance list"
+  prun p-both-x x/issue-9 dev '{"branchPrefix":"d/"}' "$XCFG"
+  refused "prefix-rule: config on both branches: the base prefix links" "no published frozen acceptance list"
+  prun p-both-d d/issue-9 dev '{"branchPrefix":"d/"}' "$XCFG"
+  refused "prefix-rule: config on both branches: the default prefix links" "no published frozen acceptance list"
 fi
 
 if sect exception; then
