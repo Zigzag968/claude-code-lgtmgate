@@ -8921,7 +8921,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const same = runScript(temporary, '7')
     fsm.writeFileSync(pathm.join(temporary, '.pipeline', 'plans', 'issue-7-sam.md'), art.replace('bash t.sh', 'bash t.sh '))
     const diff = runScript(temporary, '7')
-    const check6 = eq('lines digest equals the plan\'s', same, [sha(art), sha(lines2)])
+    const check6 = eq('lines digest equals the plan\'s, and a missing items data file is the third line (#804)', same, [sha(art), sha(lines2), 'FILE-ITEMS -'])
     const check7 = eq('one byte differs', diff[1] !== same[1], true)
     const check8 = eq('read failure (no file)', runScript(emptyDirectory, '7'), ['PLAN-DIGEST-ERROR'])
     const check8b = eq('a non-numeric argument', [runScript(temporary, '../7'), runScript(temporary, '')], [['PLAN-DIGEST-ERROR'], ['PLAN-DIGEST-ERROR']])
@@ -8929,7 +8929,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const check8d = eq('the engine holds no inline plan program', source.includes('PLAN_ARTIFACT_JS'), false)
     const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
     const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
-    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues)'), true)
+    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues, fileIssues)'), true)
     const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
     return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check8b || check8c || check8d || check9 || check10 || { ok: true }
   } finally {

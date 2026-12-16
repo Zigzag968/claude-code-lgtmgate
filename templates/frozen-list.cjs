@@ -4,8 +4,8 @@
 // Lists the comments of the issue (`gh api repos/{owner}/{repo}/issues/<issue>/comments`, from the current directory's
 // repository), keeps the ones whose FIRST line starts with `<!-- pipeline-frozen-list:issue-<issue> v=` (a mention of the marker
 // later in a comment, or another issue's marker, is not a version), takes the fenced `json` block of the highest version and
-// prints ONE compact JSON line: {"version":K,"items":[...]} (with "expectedBranchName" after the version when the published json carries a string one, #755). No version published prints nothing and exits 0. Any failure prints
-// the single line FROZEN-LIST-ERROR. Never prints a path, `read` never writes. Run as a module (`require`), it only exports versionOfFirstLine, fencedJson and pickLatest (the merge gate reads
+// prints ONE compact JSON line (#804: above 3000 code points, a pages header `{"pages":P,"digest":...}` instead, then `read <issue> <k>` prints page k, encoded by the engine): {"version":K,"items":[...]} (with "expectedBranchName" after the version when the published json carries a string one, #755). No version published prints nothing and exits 0. Any failure prints
+// the single line FROZEN-LIST-ERROR. Never prints a path, `read` never writes. Run as a module (`require`), it only exports versionOfFirstLine, fencedJson, pickLatest and fileFingerprint (#804) (the merge gate reads
 // the full comment objects with it: scripts/lib/list-check.cjs). The engine owns the shape check (latestFrozenList).
 //
 // #798: the publication, so no list body travels on a command line (op `frozen-list` of scripts/runtime/pr-write.sh):
@@ -72,7 +72,6 @@ function pickLatest(comments, issue) {
   return best
 }
 
-module.exports = { versionOfFirstLine, fencedJson, pickLatest }
 
 // The comment bodies of the issue ({ body } objects), of the current directory's repository unless `repository` is given.
 function fetchBodies(issue, repository) {
@@ -88,7 +87,7 @@ function fetchBodies(issue, repository) {
   return bodies
 }
 
-const versionOf = (body, issue) => versionOfFirstLine(body.split('\n')[0].split('\r').join(''),`<!-- pipeline-frozen-list:issue-${issue} v=`)
+const versionOf = (body, issue) => versionOfFirstLine(body.split('\n')[0].split('\r').join(''), `<!-- pipeline-frozen-list:issue-${issue} v=`)
 
 const digestOf = (text) => crypto.createHash('sha256').update(text.split('\r').join('').trimEnd(), 'utf8').digest('hex')
 
@@ -101,7 +100,7 @@ function loadEngine() {
     if (from < 0 || to < from) throw new Error(`region ${name}`)
     return source.slice(from, to)
   }
-  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, diffFrozenList, renderFrozenList, latestFrozenList, unescapedItemsData }`)()
+  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, diffFrozenList, renderFrozenList, latestFrozenList, unescapedItemsData, frozenListPageChars, frozenListPageEncode, frozenListPageDecode, frozenFileFingerprint }`)()
 }
 
 // The comment body of one version, from the files Sam wrote and the latest version published below it.
@@ -134,14 +133,37 @@ function renderVersion(issue, version, branch, repository, fixtureDirectory, dig
   return digestOf(decoded) === digest ? decoded : asRead
 }
 
-function readLatest(issue) {
+// #804: a line within one page is printed as it is; above it, `read <issue>` prints the pages header and `read <issue> <k>` page k.
+function readLatest(issue, page) {
   const best = pickLatest(fetchBodies(issue), issue)
   if (best === null) return
   const out = { version: best.version }
   if (best.expectedBranchName !== undefined) out.expectedBranchName = best.expectedBranchName
   out.items = best.items
-  console.log(JSON.stringify(out))
+  const line = JSON.stringify(out)
+  const engine = loadEngine()
+  const chars = Array.from(line)
+  const size = engine.frozenListPageChars()
+  if (page === undefined && chars.length <= size) { console.log(line); return }
+  const pages = Math.ceil(chars.length / size)
+  if (page === undefined) { console.log(JSON.stringify({ pages, digest: crypto.createHash('sha256').update(line, 'utf8').digest('hex') })); return }
+  if (page < 1 || page > pages) throw new Error('page')
+  console.log(engine.frozenListPageEncode(chars.slice((page - 1) * size, page * size).join('')))
 }
+
+// #804: the third line of plan-digest.cjs: `FILE-ITEMS <digest> <decodedDigest> <boxes> <reasons>` of .pipeline/plans/issue-<issue>-items.json
+// (current directory), or `FILE-ITEMS -` when it is missing or holds no acceptanceItems. The fingerprint is the engine's own.
+function fileFingerprint(issue) {
+  const hash = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex')
+  const data = JSON.parse(fs.readFileSync(path.join('.pipeline', 'plans', `issue-${issue}-items.json`), 'utf8'))
+  if (!data || !Array.isArray(data.acceptanceItems) || data.acceptanceItems.length === 0) return 'FILE-ITEMS -'
+  const engine = loadEngine()
+  const read = engine.frozenFileFingerprint(data, hash)
+  const decoded = engine.frozenFileFingerprint(engine.unescapedItemsData(data), hash)
+  return `FILE-ITEMS ${read.digest} ${decoded.digest} ${read.boxes.join(',')} ${read.reasons}`
+}
+
+module.exports = { versionOfFirstLine, fencedJson, pickLatest, fileFingerprint }
 
 function main([command, ...parameters]) {
   if (command === 'digest') {
@@ -151,7 +173,9 @@ function main([command, ...parameters]) {
   const issue = String(parameters[0] ?? '')
   if (!isDigits(issue)) throw new Error('issue')
   if (command === 'read') {
-    readLatest(issue)
+    const page = parameters[1]
+    if (page !== undefined && !isDigits(String(page))) throw new Error('page')
+    readLatest(issue, page === undefined ? undefined : Number(page))
     return
   }
   const version = String(parameters[1] ?? '')
