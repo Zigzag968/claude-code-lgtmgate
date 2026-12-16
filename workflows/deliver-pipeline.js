@@ -2871,21 +2871,23 @@ function agentDeathRouting(role, attempt, maxAttempts = 2) {
 // keyed `<round>.<attempt>`, e.g. `2.2`). GO / NO-GO / DIE keep their meaning; no new key.
 const samAttemptFixture = (round) => { const fx = simulate.probes?.sam; return (fx !== null && typeof fx === 'object' && fx[round]) || {} }
 
+// #763: the one item of the default simulated Sam, and the plan lines that render it (the item line, then its proof-command line).
+const SIM_SAM_ITEM = { text: '(simulated acceptance item)', humanGate: false, command: 'npm test', expectedExit: 0, type: 'non-regression' }
+const SIM_SAM_PLAN_LINES = '- [ ] <!-- ac:1 --> ' + SIM_SAM_ITEM.text + '\nproof-command ac:1: ' + SIM_SAM_ITEM.command
 function simFixture(role, round = 0, pullRequestNumber = null) {
   if (!simulate) return null
   if (role === 'mia') return simulate.probes?.mia || { framing: '(simulated PM)' }
   if (role === 'sam') return {
     decision: simulate.probes?.sam === 'NO-GO' ? 'NO-GO' : 'GO',
-    // #153: the default simulated plan carries its checklist, as a compliant Sam's plan does.
-    plan: simulate.probes?.samPlan || ('(simulated plan)\ntargetFiles: none' + (simulate.probes?.samAcceptanceChecklist ? '\n' + simulate.probes.samAcceptanceChecklist : '')),
+    // #763: the default simulated Sam returns its checklist as items (the only form the engine accepts), and its plan carries
+    // the rendered line and the proof-command line, as a compliant Sam's plan does (#153).
+    plan: simulate.probes?.samPlan || ('(simulated plan)\ntargetFiles: none\n' + SIM_SAM_PLAN_LINES),
     planPath: simulate.probes?.samPlanPath || planPath,
     rationale: simulate.probes?.samRationale || '',
     debtIssue: simulate.probes?.debtIssue || '',
     targetFiles: simulate.probes?.samTargetFiles || [],
     absorbedIssues: simulate.probes?.samAbsorbedIssues || [],
-    // #97 — without this, a simulated plan-amendment round would return an empty checklist,
-    // fail syncAcceptanceBlock's empty-checklist guard, and escalate as acceptance-sync-failed.
-    acceptanceChecklist: simulate.probes?.samAcceptanceChecklist,
+    acceptanceItems: [SIM_SAM_ITEM],
     ...samAttemptFixture(round),
   }
   if (role === 'nick') {
@@ -2907,7 +2909,7 @@ function simFixture(role, round = 0, pullRequestNumber = null) {
     return {
       verdict: m ? m.verdict : 'LGTM',
       items: m ? (m.items || []) : [],
-      boxes: m?.boxes,
+      boxes: m?.boxes ?? (samAcceptanceItems && samAcceptanceItems.every((item) => item.text === SIM_SAM_ITEM.text) && (!m || m.verdict === 'LGTM') ? samAcceptanceItems.filter((item) => item.humanGate !== true).map((item) => ({ id: item.id, proven: true, proof: '(simulated proof)' })) : undefined),
       ciGreen: m ? m.ciGreen !== false : true,
       artifactProofs: m?.artifactProofs ?? [],
       itemOwners: m?.itemOwners ?? [],
