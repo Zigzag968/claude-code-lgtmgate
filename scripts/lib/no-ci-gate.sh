@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # No-CI repositories for scripts/lead-merge.sh step 6 (#771): sourced, functions only. Bash 3.2 safe.
-# A repository with no workflow and a base that requires no status check never reports a check, so the "at least one reported
-# check" wait can only time out. lm_no_ci_repo says rc 0 only on proof of that; every doubt is rc 1 and the caller keeps the wait.
-# Needs $REPO, $base_branch, $pushed_sha, $LM_DEP, and `api_probe` + `base_requires_checks` of lead-merge.sh.
-#   lm_no_ci_repo   rc 0: not a dependency update, no ciChecks list and a readable config, the workflows directory of the pushed sha answers
-#                   HTTP 404 and is absent from the pushed sha and the base (git ls-tree), the base is not protected ("Branch not protected")
-#                   and requires no check (probe conclusive) and every ruleset rule type is one of the four observed ones (deletion, non_fast_forward,
-#                   required_status_checks, pull_request: a `workflows` rule or any other type is not known to be CI-free: rc 1; 100 rules
-#                   or more is a truncated page: rc 1), and the pushed sha, the base head and the reviewed head ($pr_head) carry no check run and no commit status (lm_no_ci_silent)
+# A repository without CI never reports a check, so the "at least one reported check" wait can only time out. The repository SAYS
+# so: `"noCi": true` in .claude/pipeline.config.json on the BASE commit. The engine only refuses the declaration when a fact
+# contradicts it; every doubt is rc 1 and the caller keeps the wait. Needs $REPO, $LM_BASE_SHA, $LM_DEP, $pushed_sha and
+# $LM_REVIEWED_SHA (shared-gates.sh), and `base_requires_checks` of lead-merge.sh.
+#   lm_no_ci_repo   rc 0 only when ALL hold: not a dependency update; the base config (git show of the base sha, never the PR copy)
+#                   is an object with noCi equal to true and no ciChecks; no file under .github/workflows on the pushed sha nor on the base
+#                   (git ls-tree, local); no required check (base_requires_checks rc exactly 1); no check run and no commit status
+#                   on the pushed sha and on the reviewed head (lm_no_ci_silent)
+#   lm_no_ci_hint   prints the refusal hint when the pushed sha holds no workflow file, nothing otherwise
 #   lm_no_ci_silent <sha>  rc 0 only when both reads succeed: check-runs total_count 0, and the commit status list is complete
 #                   (len(statuses) == total_count, never the `state`: it reads pending with no status) with no context but $REPLAY_STATUS
 lm_no_ci_silent() {
@@ -24,37 +25,26 @@ ok = len(s) == d["total_count"] and all(x.get("context") == os.environ["STATUS"]
 sys.exit(0 if ok else 1)' 2>/dev/null
 }
 lm_no_ci_repo() {
-  local out rc=0 body verdict t base="${base_branch:-}" sha="${pushed_sha:-}" cfg=".claude/pipeline.config.json"
+  local rc=0 t out sha="${pushed_sha:-}"
   [ "$LM_DEP" -ne 1 ] || return 1
-  # a named ciChecks list, or a config that cannot be read, keeps the wait (docs/configuration.md); no config file is fine
-  if [ -f "$cfg" ]; then
-    python3 -c '
+  [ -n "$sha" ] && [ -n "${LM_BASE_SHA:-}" ] && [ -n "${LM_REVIEWED_SHA:-}" ] || return 1
+  # the declaration is read on the base only: the PR's own copy or the working tree would let a PR declare itself CI-free
+  git show "$LM_BASE_SHA:.claude/pipeline.config.json" 2>/dev/null | python3 -c '
 import json, sys
-d = json.load(open(sys.argv[1]))
-sys.exit(1 if not isinstance(d, dict) or d.get("ciChecks") else 0)' "$cfg" 2>/dev/null || return 1
-  fi
-  out="$(gh api "repos/$REPO/contents/.github/workflows?ref=$sha" 2>&1)" && return 1
-  case "$out" in *"rate limit"*) return 1 ;; *"(HTTP 404)"*) ;; *) return 1 ;; esac
-  # the absence is proven on the pushed sha and on the base too: a PR that deletes the workflows must not read as no CI
-  for t in "$sha" "${LM_BASE_SHA:-}"; do
-    [ -n "$t" ] || return 1
-    out="$(git ls-tree -r --name-only "$t" -- .github/workflows 2>/dev/null)" || return 1
+cfg = json.load(sys.stdin)
+sys.exit(0 if isinstance(cfg, dict) and cfg.get("noCi") is True and not cfg.get("ciChecks") else 1)' 2>/dev/null || return 1
+  # no workflow on the pushed sha nor on the base: a PR that deletes the workflows must not read as no CI
+  for t in "$sha" "$LM_BASE_SHA"; do
+    out="$(git ls-tree -r --full-tree --name-only "$t" -- .github/workflows 2>/dev/null)" || return 1
     [ -z "$out" ] || return 1
   done
-  # a 404 can mean "no right to read": only the observed answer for an unprotected branch is an absence
-  out="$(gh api "repos/$REPO/branches/$base/protection/required_status_checks" 2>&1)" || case "$out" in *"Branch not protected"*"(HTTP 404)"*) ;; *) return 1 ;; esac
   base_requires_checks || rc=$?
   [ "$rc" -eq 1 ] || return 1
-  rc=0
-  body="$(api_probe "rules/branches/$base?per_page=100")" || rc=$?
-  case "$rc" in 0) ;; 1) body="" ;; *) return 1 ;; esac
-  if [ -n "$body" ]; then
-    verdict="$(printf '%s' "$body" | python3 -c '
-import json, sys
-known = {"deletion", "non_fast_forward", "required_status_checks", "pull_request"}
-r = json.load(sys.stdin)
-print("yes" if isinstance(r, list) and len(r) < 100 and all(x.get("type") in known for x in r) else "no")' 2>/dev/null)" || verdict=""
-    [ "$verdict" = "yes" ] || return 1
-  fi
-  lm_no_ci_silent "$sha" && lm_no_ci_silent "${LM_BASE_SHA:-}" && lm_no_ci_silent "${pr_head:-}"
+  lm_no_ci_silent "$sha" && lm_no_ci_silent "$LM_REVIEWED_SHA"
+}
+lm_no_ci_hint() {
+  local out
+  out="$(git ls-tree -r --full-tree --name-only "${pushed_sha:-}" -- .github/workflows 2>/dev/null)" || return 0
+  [ -z "$out" ] || return 0
+  printf '%s' ' (no workflow here: a repository without CI declares "noCi": true on its base branch, docs/consumer-reference.md, noCi)'
 }

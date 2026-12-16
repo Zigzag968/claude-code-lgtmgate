@@ -205,68 +205,65 @@ D="$(setup nrc-never)"; cfg_ci "$D" '["ci","lint"]'
 FAKE_PROTECTION=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && ! grep -q 'pr merge' "$D/log" && grep -qF '(mode: no-required-checks)' "$D/out" && grep -qF 'lint' "$D/out" && grep -q 'never reported its checks' "$D/out" \
   && ok "no required checks, named check never reported: bounded die names the mode and the check" || bad "never reported (rc=$rc): $(tail -3 "$D/out")"
-# 11b2. no workflow and no required check (#771): mode no-ci skips the wait for a reported check; every doubt keeps it
-D="$(setup noci-merge)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF '(mode: no-ci)' "$D/out" && ! grep -q 'pr checks' "$D/log" && ! grep -q 'headRefOid' "$D/log" \
-  && ok "no workflow, no protection: mode no-ci merges with no reported check and no checks read" || bad "noci (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-ruleset)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=rulesetnoci FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF '(mode: no-ci)' "$D/out" \
-  && ok "no workflow, observed ruleset without a status check rule: mode no-ci" || bad "noci-ruleset (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-workflows)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-[ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" \
-  && ok "workflows present, no check ever reported: still refused" || bad "noci-workflows (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-required)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=ruleset FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-[ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out" \
-  && ok "no workflow but a required check: still refused" || bad "noci-required (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-othertype)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=rulesetother FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-[ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" \
-  && ok "no workflow, unrecognised ruleset rule type: fails closed, still refused" || bad "noci-othertype (rc=$rc): $(tail -3 "$D/out")"
-for w in error ratelimit; do
-  D="$(setup noci-$w)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=$w LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-  [ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" \
-    && ok "workflows read answers $w: not provably no CI, still refused" || bad "noci-$w (rc=$rc): $(tail -3 "$D/out")"
-done
-# 11b3. no check run and no commit status on the head and on the base head (#771); the plugin's own status is not a CI
-D="$(setup noci-replaystatus)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=none404 FAKE_HEAD_CI=replay LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF '(mode: no-ci)' "$D/out" \
-  && ok "head carries only the plugin's replay status: mode no-ci" || bad "noci-replaystatus (rc=$rc): $(tail -3 "$D/out")"
-for c in "head run" "head status" "head error" "head truncated" "base run" "base status" "base error" "base truncated"; do
-  D="$(setup "noci-${c// /-}")"; v="${c#* }"
-  if [ "${c%% *}" = head ]; then export FAKE_HEAD_CI="$v"; else export FAKE_BASE_CI="$v"; fi
-  FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-  unset FAKE_HEAD_CI FAKE_BASE_CI
-  [ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out" \
-    && ok "no workflow, $c: not provably no CI, still refused" || bad "noci-$c (rc=$rc): $(tail -3 "$D/out")"
-done
-# 11b4. round 2 of the pilot review (#771): each guard has its own case
-nci() { FAKE_ROLLUP='[]' FAKE_PROTECTION="${FAKE_PROTECTION:-none404}" FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$@"; }
+# 11b2-11b4. a repository declares `noCi: true` on its base (#771): mode no-ci skips the wait for a reported check; every contradiction keeps it
+declare_noci() { # <dir> [json]: commit .claude/pipeline.config.json on main (the base the script merges), default {"noCi": true}
+  git clone -q "$1/origin.git" "$1/other" 2>/dev/null
+  ( cd "$1/other" && git config user.email t@t && git config user.name t && mkdir -p .claude && printf '%s\n' "${2:-{\"noCi\": true\}}" > .claude/pipeline.config.json \
+    && git add -A && git commit -qm "declare noCi" && git push -q origin main ) >/dev/null 2>&1
+}
+nci() { FAKE_ROLLUP='[]' FAKE_PROTECTION="${FAKE_PROTECTION:-none404}" LEAD_MERGE_POLL_MAX=3 run "$@"; }
 nci_refused() { [ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out"; }
-D="$(setup noci-reviewed)"; main_commit "$D" 0 other.txt x; rv="$(head_of "$D")"
-FAKE_REVIEWED_SHA="$rv" FAKE_REVIEWED_CI=run nci "$D" "$BASE/good.md"; rc=$?
-nci_refused && ok "check run on the reviewed head only (pushed sha empty): still refused" || bad "noci-reviewed (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-deleted)"; git clone -q "$D/origin.git" "$D/other" 2>/dev/null; ( cd "$D/other" && git config user.email t@t && git config user.name t && mkdir -p .github/workflows && echo 'on: push' > .github/workflows/ci.yml && git add -A && git commit -qm wf && git push -q origin main ) >/dev/null 2>&1
-( cd "$D/work" && git fetch -q origin && git merge -q --no-edit origin/main && git rm -q -r .github && git commit -qm 'drop ci' && git push -q origin HEAD ) >/dev/null 2>&1
-nci "$D" "$BASE/good.md"; rc=$?
-nci_refused && ok "the PR deletes .github/workflows that the base has: still refused" || bad "noci-deleted (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-cichecks)"; cfg_ci "$D" '["ci"]'; nci "$D" "$BASE/good.md"; rc=$?
-nci_refused && ok "ciChecks named in the config: still refused" || bad "noci-cichecks (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-badcfg)"; ( cd "$D/work" && mkdir -p .claude && printf 'not json' > .claude/pipeline.config.json && git add -A && git commit -qm cfg && git push -q origin feat/x ) >/dev/null 2>&1; nci "$D" "$BASE/good.md"; rc=$?
-nci_refused && ok "config that is not JSON: still refused" || bad "noci-badcfg (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-plain404)"; FAKE_PROTECTION=none404plain nci "$D" "$BASE/good.md"; rc=$?
-nci_refused && ok "protection read answers a plain Not Found 404: still refused" || bad "noci-plain404 (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-rules100)"; FAKE_PROTECTION=rules100 nci "$D" "$BASE/good.md"; rc=$?
-nci_refused && ok "a full page of 100 rules: truncated, still refused" || bad "noci-rules100 (rc=$rc): $(tail -3 "$D/out")"
-for c in runs-error status-error; do
-  D="$(setup "noci-$c")"; FAKE_HEAD_CI=$c nci "$D" "$BASE/good.md"; rc=$?
-  nci_refused && ok "head $c (one read alone fails): still refused" || bad "noci-$c (rc=$rc): $(tail -3 "$D/out")"
+nci_merged() { [ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF '(mode: no-ci)' "$D/out" && ! grep -q 'pr checks' "$D/log" && ! grep -q 'headRefOid' "$D/log"; }
+D="$(setup noci-merge)"; declare_noci "$D"; nci "$D" "$BASE/good.md"; rc=$?
+nci_merged && ok "noCi true on the base, no CI: mode no-ci merges with no reported check and no checks read" || bad "noci (rc=$rc): $(tail -3 "$D/out")"
+: > "$D/log"
+( cd "$D/work" && PATH="$BASE/bin:$PATH" FAKE_LOG="$D/log" FAKE_BODY="$BASE/good.md" FAKE_BRANCH=feat/x FAKE_REMOTE="$D/origin.git" FAKE_COMMENTS="$D/comments.json" FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 LEAD_MERGE_POLL_MAX=3 bash "$SCRIPT" 7 -R o/r ) > "$D/out" 2>&1; rc=$?
+nci_merged && grep -qF 'a re-run' "$D/out" && ok "re-run (head = the script's own bump on the reviewed sha): mode no-ci again" || bad "noci-rerun (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-403)"; declare_noci "$D"; FAKE_PROTECTION=none403 nci "$D" "$BASE/good.md"; rc=$?
+nci_merged && ok "private free repository (protection and rulesets 403): mode no-ci" || bad "noci-403 (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-subdir)"; declare_noci "$D"; mkdir -p "$D/work/sub"; RUN_CWD="$D/work/sub" nci "$D" "$BASE/good.md"; rc=$?
+nci_merged && ok "run from a subfolder of the work tree: mode no-ci" || bad "noci-subdir (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-replaystatus)"; declare_noci "$D"; FAKE_HEAD_CI=replay nci "$D" "$BASE/good.md"; rc=$?
+nci_merged && ok "head carries only the plugin's replay status: mode no-ci" || bad "noci-replaystatus (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-undeclared)"; nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && grep -qF 'noCi' "$D/out" && ok "no config on the base: refused, the output names noCi" || bad "noci-undeclared (rc=$rc): $(tail -3 "$D/out")"
+for c in '{"noCi": false}' '{"noCi": "true"}' '{"noCi": 1}' 'not json' '[true]'; do
+  D="$(setup "noci-cfg-${#c}-${c//[^a-z]/}")"; declare_noci "$D" "$c"; nci "$D" "$BASE/good.md"; rc=$?
+  nci_refused && ok "base config $c: refused" || bad "noci-cfg $c (rc=$rc): $(tail -3 "$D/out")"
 done
-D="$(setup noci-ratelimit404)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=ratelimit404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
-nci_refused && ok "rate-limit text naming a 404 on the workflows read: not an absence, still refused" || bad "noci-ratelimit404 (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup noci-dep)"; mkdir -p "$D/issues"; : > "$D/comments.keep"; echo '[]' > "$D/comments.json"; printf 'Bumps eslint.\n' > "$BASE/dep.md"
+D="$(setup noci-pronly)"; ( cd "$D/work" && mkdir -p .claude && printf '{"noCi": true}\n' > .claude/pipeline.config.json && git add -A && git commit -qm cfg && git push -q origin feat/x ) >/dev/null 2>&1
+nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "noCi declared in the pull request only: refused" || bad "noci-pronly (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-cichecks)"; declare_noci "$D" '{"noCi": true, "ciChecks": ["ci"]}'; nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "base ciChecks non-empty: refused" || bad "noci-cichecks (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-wf-base)"; git clone -q "$D/origin.git" "$D/other" 2>/dev/null; ( cd "$D/other" && git config user.email t@t && git config user.name t && mkdir -p .github/workflows && echo 'on: push' > .github/workflows/ci.yml && git add -A && git commit -qm wf && git push -q origin main ) >/dev/null 2>&1
+declare_noci "$D"; nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "a workflow file on the base: refused" || bad "noci-wf-base (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-wf-head)"; declare_noci "$D"; ( cd "$D/work" && mkdir -p .github/workflows && echo 'on: push' > .github/workflows/ci.yml && git add -A && git commit -qm wf && git push -q origin feat/x ) >/dev/null 2>&1
+nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ! grep -qF 'no workflow here' "$D/out" && ok "a workflow file on the PR head only: refused, no declaration hint" || bad "noci-wf-head (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-deleted)"; git clone -q "$D/origin.git" "$D/other" 2>/dev/null; ( cd "$D/other" && git config user.email t@t && git config user.name t && mkdir -p .github/workflows && echo 'on: push' > .github/workflows/ci.yml && git add -A && git commit -qm wf && git push -q origin main ) >/dev/null 2>&1
+declare_noci "$D"; ( cd "$D/work" && git fetch -q origin && git merge -q --no-edit origin/main && git rm -q -r .github && git commit -qm 'drop ci' && git push -q origin HEAD ) >/dev/null 2>&1
+nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "the PR deletes .github/workflows that the base has: refused" || bad "noci-deleted (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-required)"; declare_noci "$D"; FAKE_PROTECTION=ruleset nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "a required check (ruleset): refused" || bad "noci-required (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-protection-error)"; declare_noci "$D"; FAKE_PROTECTION=error nci "$D" "$BASE/good.md"; rc=$?
+[ "$rc" -ne 0 ] && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out" && ok "protection unreadable (HTTP 500): refused" || bad "noci-protection-error (rc=$rc): $(tail -3 "$D/out")"
+for c in run status error truncated runs-error status-error; do
+  D="$(setup "noci-head-$c")"; declare_noci "$D"; FAKE_HEAD_CI=$c nci "$D" "$BASE/good.md"; rc=$?
+  nci_refused && ok "pushed head $c: refused" || bad "noci-head-$c (rc=$rc): $(tail -3 "$D/out")"
+done
+D="$(setup noci-reviewed)"; declare_noci "$D"; main_commit "$D" 0 other.txt x; rv="$(head_of "$D")"
+FAKE_REVIEWED_SHA="$rv" FAKE_REVIEWED_CI=run nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "check run on the reviewed head only (pushed sha empty): refused" || bad "noci-reviewed (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-replay-only)"; declare_noci "$D"; FAKE_PROTECTION=replayonly nci "$D" "$BASE/good.md"; rc=$?
+nci_merged && ok "protection requires only the replay status: mode no-ci" || bad "noci-replay-only (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-dep)"; declare_noci "$D"; mkdir -p "$D/issues"; : > "$D/comments.keep"; echo '[]' > "$D/comments.json"; printf 'Bumps eslint.\n' > "$BASE/dep.md"
 for s_ in $(git --git-dir="$D/origin.git" rev-list --reverse "main..feat/x"); do printf '%s\tdependabot[bot]\t1\ttrue\tweb-flow\n' "$s_"; done > "$D/issues/commits.tsv"
 RUN_ENV="FAKE_AUTHOR=dependabot[bot] FAKE_AUTHOR_TYPE=Bot" nci "$D" "$BASE/dep.md"; rc=$?
 [ "$rc" -ne 0 ] && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out" \
-  && ok "Dependabot update, no CI: never mode no-ci, still refused" || bad "noci-dep (rc=$rc): $(tail -3 "$D/out")"
+  && ok "Dependabot update, declared noCi: never mode no-ci, still refused" || bad "noci-dep (rc=$rc): $(tail -3 "$D/out")"
 D="$(setup req-mode-msg)"; FAKE_NOREQ=99 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && grep -qF '(mode: required-checks on main)' "$D/out" && ok "required checks never registered: timeout message names the mode" || bad "required-mode message (rc=$rc): $(tail -3 "$D/out")"
 
