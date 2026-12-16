@@ -37,6 +37,11 @@
 # decisionLog (#164): the round lines (`- round ...`, trimmed) of the real decision-log block of the body (scripts/runtime/pr-body-splice.cjs,
 # op entries); [] when the body holds no block; null when the body or node could not be read. The engine seeds its log from it,
 # so a relaunch at entryStage review keeps the rounds of the earlier runs in the ONE block.
+# bodyFirstLine, bodyHasAcceptance, strayFiles (#786, #789), emitted from data already read (no new gh call, the command line is unchanged):
+# bodyFirstLine: the first line of the body, CR stripped; null when no body was read. bodyHasAcceptance: true when both
+# `<!-- acceptance:start -->` and `<!-- acceptance:end -->` occur in the body, false when the body was read and they do not, null when unread.
+# strayFiles: only with --worktree, the paths `git status --porcelain --untracked-files=all` lists outside `.pipeline/` (`[]` clean; null when
+# git fails or the directory is no work tree); it is read with no --pr too. Without --worktree the key is absent.
 # openIssues is read only with --since (open issues created at or after ISO). The scan keeps its
 # server-side `created:>=` bound; REVIEWER_WINDOW_SCAN_SAFETY_LIMIT is a belt-and-suspenders ceiling:
 # a result of exactly that many issues is the truncation signal -> openIssues null, openIssuesTruncated
@@ -136,9 +141,61 @@ review_extra_json() {
   fi
 }
 
+# bodyFirstLine (#786): the first line of the body, CR stripped, as a JSON string (null when jq fails).
+first_line_json() {
+  local first="${1%%$'\n'*}" out
+  out="$(printf '%s' "${first%$'\r'}" | jq -Rsc '.' 2>/dev/null)" && [ -n "$out" ] && { printf '%s' "$out"; return; }
+  printf null
+}
+
+# bodyHasAcceptance (#786): true when both acceptance markers occur in the body, in that order.
+acceptance_flag_json() {
+  case "$1" in
+    *'<!-- acceptance:start -->'*'<!-- acceptance:end -->'*) printf true ;;
+    *) printf false ;;
+  esac
+}
+
+# strayFiles (#789): the work tree's untracked or modified paths, `.pipeline/` (the engine's own scratch) excluded; null when git fails.
+stray_files_json() {
+  local porcelain out
+  if porcelain="$(git status --porcelain --untracked-files=all -- . ':(exclude).pipeline' 2>/dev/null)"; then
+    out="$(printf '%s\n' "$porcelain" | jq -Rsc '[split("\n")[] | select(length > 3) | .[3:]]' 2>/dev/null)" && [ -n "$out" ] && { printf '%s' "$out"; return; }
+  fi
+  printf null
+}
+
+# The three #786/#789 keys: strayFiles only with --worktree (null when git failed), the two body keys always.
+more_json() {
+  local more
+  more="$(jq -nc --argjson bf "$1" --argjson ba "$2" --argjson sf "$3" '{bodyFirstLine:$bf, bodyHasAcceptance:$ba} + (if $sf == null then {} else {strayFiles:$sf} end)' 2>/dev/null)"
+  [ -n "$more" ] || more='{}'
+  if [ -n "$WORKTREE" ] && [ "$3" = "null" ]; then more="$(printf '%s' "$more" | jq -c '. + {strayFiles:null}')"; fi
+  printf '%s' "$more"
+}
+
+# The open issues created since --since: sets issues_json and truncated of the caller (main), which holds them as locals.
+scan_open_issues() {
+  local repo_args="" issues n
+  [ -n "$REPO" ] && repo_args="$REPO"
+  if [ -n "$repo_args" ]; then
+    issues="$(gh issue list --state open --search "created:>=$SINCE" -R "$repo_args" --limit "$REVIEWER_WINDOW_SCAN_SAFETY_LIMIT" --json number,createdAt,url 2>/dev/null)"
+  else
+    issues="$(gh issue list --state open --search "created:>=$SINCE" --limit "$REVIEWER_WINDOW_SCAN_SAFETY_LIMIT" --json number,createdAt,url 2>/dev/null)"
+  fi
+  if [ -n "$issues" ] && n="$(printf '%s' "$issues" | jq -e 'if type == "array" then length else empty end' 2>/dev/null)"; then
+    if [ "$n" -ge "$REVIEWER_WINDOW_SCAN_SAFETY_LIMIT" ]; then
+      truncated="true"
+    else
+      issues_json="$(printf '%s' "$issues" | jq -c '[.[] | {number, createdAt, url}]' 2>/dev/null)"
+      [ -n "$issues_json" ] || issues_json="null"
+    fi
+  fi
+}
+
 main() {
   local now view body digest pr_json issues n checked ac_json dl dl_json open_json extra
-  local repo_args=""
+  local body_first_json="null" body_acc_json="null" stray_json="null" more
   local issues_json="null" truncated="false"
 
   now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -147,9 +204,11 @@ main() {
   pr_json='{"headRefName":null,"headRefOid":null,"bodyDigest":null,"acceptanceChecked":null,"acceptanceOpen":null,"decisionLog":null,"mergeable":null,"mergeStateStatus":null,"lastCommitDate":null,"commitCount":null,"ciState":null,"ciChecks":null,"reviewCommentIds":null,"files":null}'
 
   if [ -n "$WORKTREE" ] && ! cd "$WORKTREE"; then
-    jq -nc --arg now "$now" --argjson pr "$pr_json" --argjson extra "$extra" '{now:$now} + $pr + {openIssues:null, openIssuesTruncated:false} + $extra'
+    jq -nc --arg now "$now" --argjson pr "$pr_json" --argjson extra "$extra" '{now:$now} + $pr + {openIssues:null, openIssuesTruncated:false, bodyFirstLine:null, bodyHasAcceptance:null, strayFiles:null} + $extra'
     return
   fi
+
+  [ -n "$WORKTREE" ] && stray_json="$(stray_files_json)"
 
   if [ -n "$PR" ]; then
     if [ -n "$REPO" ]; then
@@ -159,6 +218,8 @@ main() {
     fi
     if [ -n "$view" ] && printf '%s' "$view" | jq -e 'type == "object"' >/dev/null 2>&1; then
       body="$(printf '%s' "$view" | jq -r '.body // ""')"
+      body_first_json="$(first_line_json "$body")"
+      body_acc_json="$(acceptance_flag_json "$body")"
       digest="$(printf '%s\n' "$body" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-12)"
       ac_json=null
       if checked="$(printf '%s' "$body" | node "$SD/pr-body-splice.cjs" checked - 2>/dev/null)"; then
@@ -195,25 +256,11 @@ main() {
     fi
   fi
 
-  if [ -n "$SINCE" ]; then
-    [ -n "$REPO" ] && repo_args="$REPO"
-    if [ -n "$repo_args" ]; then
-      issues="$(gh issue list --state open --search "created:>=$SINCE" -R "$repo_args" --limit "$REVIEWER_WINDOW_SCAN_SAFETY_LIMIT" --json number,createdAt,url 2>/dev/null)"
-    else
-      issues="$(gh issue list --state open --search "created:>=$SINCE" --limit "$REVIEWER_WINDOW_SCAN_SAFETY_LIMIT" --json number,createdAt,url 2>/dev/null)"
-    fi
-    if [ -n "$issues" ] && n="$(printf '%s' "$issues" | jq -e 'if type == "array" then length else empty end' 2>/dev/null)"; then
-      if [ "$n" -ge "$REVIEWER_WINDOW_SCAN_SAFETY_LIMIT" ]; then
-        truncated="true"
-      else
-        issues_json="$(printf '%s' "$issues" | jq -c '[.[] | {number, createdAt, url}]' 2>/dev/null)"
-        [ -n "$issues_json" ] || issues_json="null"
-      fi
-    fi
-  fi
+  [ -n "$SINCE" ] && scan_open_issues
 
-  jq -nc --arg now "$now" --argjson pr "$pr_json" --argjson oi "$issues_json" --argjson tr "$truncated" --argjson extra "$extra" \
-    '{now:$now} + $pr + {openIssues:$oi, openIssuesTruncated:$tr} + $extra'
+  more="$(more_json "$body_first_json" "$body_acc_json" "$stray_json")"
+  jq -nc --arg now "$now" --argjson pr "$pr_json" --argjson oi "$issues_json" --argjson tr "$truncated" --argjson extra "$extra" --argjson more "$more" \
+    '{now:$now} + $pr + {openIssues:$oi, openIssuesTruncated:$tr} + $more + $extra'
 }
 
 main 2>/dev/null
