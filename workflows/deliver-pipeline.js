@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.66', cutFrom: 'e273e60' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.67', cutFrom: 'c627c1b' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1682,6 +1682,31 @@ function reviewAttestNote(nonce, items, worktree) {
     bound.map((item) => `ac:${item.id}: ${reviewLine(worktree, item.command)}`).join('\n') + '\n'
 }
 // --- acceptanceItems:end ---
+
+// --- designDecision:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// #627: the design-step stop (Theo trigger) names the parent's candidate decision comment and prints the relaunch ready to run.
+// The lookup is the shipped script run by path (a read probe); only its link reaches the result, never a comment text. The gate is
+// not lifted by it: an agent can write on the same account, so the comment is only a candidate a person reads first.
+function designDecisionCommand(issueNumber) {
+  return `node "$LGTMGATE_TEMPLATES/design-decision.cjs" ${Number(issueNumber)}`
+}
+const DESIGN_DECISION_LINK = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/issues\/[0-9]+#issuecomment-[0-9]+$/
+function designDecisionLink(lines) {
+  if (!Array.isArray(lines) || lines.length !== 1 || typeof lines[0] !== 'string') return null
+  // guards:parser-begin
+  const valid = DESIGN_DECISION_LINK.test(lines[0])
+  // guards:parser-end
+  return valid ? lines[0] : null
+}
+function designStepParentNote(link, issueNumber) {
+  const relaunch = JSON.stringify({
+    issue: Number(issueNumber), entryStage: 'plan', proceedThrough: 'plan', architectureDecisionApproved: true,
+    brief: `Architecture decision of the parent issue, comment ${link}: plan within it.`,
+  })
+  return `Candidate decision comment on the parent issue: ${link}. It is only a candidate: a person or the Lead reads it before the relaunch, since an agent can write on the same account. ` +
+    `Relaunch ready to run once read (keep the other arguments of this launch): ${relaunch}`
+}
+// --- designDecision:end ---
 
 // --- frozenList:start --- (pure & self-contained — keep extractable by the consuming project's tests)
 // #753: the acceptance list as a frozen, versioned, published artifact. The plan stage publishes one issue comment per version
@@ -4499,18 +4524,28 @@ if (after('plan', entryStage)) {
   if (designStepTriggered && !architectureDecisionApproved && proceedThrough !== 'plan') {
     log(`Design-step trigger fired (signals: ${designStepSignalCount}/3 + immatureVendorApi=${!!diag.immatureVendorApiSignal}) — architecture decision not yet approved`)
     await updateStatus('Blocked')
-    return finish(STATUS['design-step-required'], {
-      issue, trace,
-      designStepSignalCount,
-      immatureVendorApiSignal: !!diag.immatureVendorApiSignal,
-      designStepSignalEvidence: diag.designStepSignalEvidence || '',
-      reason:
+    // #627: the parent's candidate decision comment, read by script after the stop is decided; fail-open, only a validated link travels.
+    let designDecisionLines = null
+    try {
+      const r = await probe('lines', designDecisionCommand(issue), { label: 'design-decision', noReuse: true, b64: true, onFail: () => null })
+      designDecisionLines = r && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+    } catch (error) {
+      designDecisionLines = null
+    }
+    const designDecisionFound = designDecisionLink(designDecisionLines)
+    const designStepReason =
         'This issue meets the design-step trigger (>=2 of persistent-state/auth-security/deploy-config, or an ' +
         'immature vendor API) but no architecture decision has been approved yet. Relaunch either with ' +
         `proceedThrough:'plan' and a brief scoped to the design-options one-pager only (stops at plan-ready ` +
         'for human sign-off before the full plan is written). Once the decision is recorded, relaunch at ' +
         "entryStage:'plan' with proceedThrough:'plan' and architectureDecisionApproved:true (the plan publishes the acceptance list), " +
-        "then relaunch at entryStage:'dev' with architectureDecisionApproved:true and the plan-ready planText.",
+        "then relaunch at entryStage:'dev' with architectureDecisionApproved:true and the plan-ready planText."
+    return finish(STATUS['design-step-required'], {
+      issue, trace,
+      designStepSignalCount,
+      immatureVendorApiSignal: !!diag.immatureVendorApiSignal,
+      designStepSignalEvidence: diag.designStepSignalEvidence || '',
+      reason: designDecisionFound ? designStepReason + ' ' + designStepParentNote(designDecisionFound, issue) : designStepReason,
     })
   }
 }

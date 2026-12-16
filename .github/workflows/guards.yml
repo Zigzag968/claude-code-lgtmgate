@@ -177,6 +177,8 @@ jobs:
         run: bash tests/scripts/test-list-active-runs.sh
       - name: merged-dependencies regression test
         run: bash tests/scripts/test-merged-dependencies.sh
+      - name: design-decision regression test
+        run: bash tests/scripts/test-design-decision.sh
       - name: already-done regression test
         run: bash tests/scripts/test-already-done.sh
       - name: verify-workflow-launch regression test
