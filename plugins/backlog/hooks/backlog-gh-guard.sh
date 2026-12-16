@@ -4,6 +4,8 @@
 #                  every write through the plugin (propose, write-supervised); (2) a bare `gh issue create`
 #                  in write-supervised/free (opt-out `guard_issue_create: false`); (3) any raw gh/gh-api label
 #                  write naming a declared axis with a value NOT in .claude/backlog.yml, in every mode but off;
+#                  (4) a raw `gh api -X PATCH repos/O/R/issues/N -f status=...` (the native issue status) in
+#                  the modes propose and write-supervised (a JSON --input payload is not read);
 #   ask  (exit 0, permissionDecision "ask"): OPT-IN through `apply_prompt: ask` in .claude/backlog.yml (default
 #                  silent). When enabled, an agent command that runs the plugin CLI with an apply subcommand
 #                  (label-sync/catchup/rollback --apply, or rollback.sh --apply), in every mode except off.

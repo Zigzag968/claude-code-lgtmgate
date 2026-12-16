@@ -1,6 +1,6 @@
 """The `gh` chokepoint of the backlog plugin. Stdlib only.
 
-Three classes, and this is the only module of the plugin that spawns a process:
+Four classes, and this is the only module of the plugin that spawns a process:
 
 * `Gh` (reads + ONE write, `issue create`). With `status_source: native` it also reads two fixed REST paths
   (`planning-statuses` and the open issues) through `gh api`, GET only. Its guarantees, all enforced before any
@@ -22,6 +22,10 @@ Three classes, and this is the only module of the plugin that spawns a process:
   `write-supervised` or `free` and `repo` is set, builds three `gh api` shapes only (resolve an issue id, POST a
   blocked_by link, DELETE one) from validated integers and the validated `OWNER/NAME` of the config, and is
   capped per instance.
+* `StatusGh`, the native-status write (`status_source: native` only). A fourth SIBLING, never a subclass of the
+  others; the allow-lists stay unchanged. One REST shape only (`gh api -X PATCH repos/OWNER/NAME/issues/N -f
+  status=NAME`), two allowed names (the configured intake and ready statuses), one call per instance, response
+  never read. The check of the write is a GET through `Gh.fetch_native_status`.
 """
 
 from __future__ import annotations
@@ -59,6 +63,7 @@ _CONTROL_RE = re.compile("[\x00-\x1f\x7f-\x9f]")
 MAX_DESCRIPTION = 100
 
 MAX_DEP_CALLS = 20
+MAX_STATUS_CALLS = 1
 MAX_DEP_LINKS = MAX_DEP_CALLS // 2  # each link costs two calls: resolve the blocker id, then the write
 _REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9._-]*")
 _ID_RE = re.compile(r"[1-9][0-9]*")
@@ -231,6 +236,23 @@ class Gh:
         if not isinstance(data, dict) or data.get("number") != number:
             raise RuntimeError("failed to fetch issue #%d via gh: unexpected payload" % number)
         return data
+
+    def fetch_native_status(self, number: int) -> Optional[str]:
+        """The native status name of ONE issue (REST GET, read-only), or None when it has none. Fails closed: the
+        statuses must exist on the repository, and a payload of another shape is an error."""
+        if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
+            raise ModeError("invalid issue number %r" % (number,))
+        self._check_statuses()
+        try:
+            data = self._rest_get("issues/%d" % number)
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError("gh api issue #%d failed: %s" % (number, exc)) from exc
+        if not isinstance(data, dict) or data.get("number") != number:
+            raise RuntimeError("gh api issue #%d: unexpected payload" % number)
+        status = data.get("status")
+        if status is not None and not (isinstance(status, dict) and isinstance(status.get("name"), str)):
+            raise RuntimeError("gh api issue #%d: unexpected status" % number)
+        return status["name"] if status else None
 
     def fetch_prs(self, limit: int = 200, fields: str = PR_FIELDS) -> list:
         data = self._json_list(("pr", "list"), ["--state", "open", "--limit", str(limit), "--json", fields], "pull requests")
@@ -436,3 +458,38 @@ class DepGh:
         self._pair(number, blocker)
         blocker_id = self.issue_id(blocker)
         self._run(["-X", "DELETE", "repos/%s/issues/%d/dependencies/blocked_by/%d" % (self.cfg.repo, number, blocker_id)])
+
+
+class StatusGh:
+    """The native-status write chokepoint: ONE REST `gh api` PATCH shape, two allowed names, nothing else."""
+
+    def __init__(self, cfg, runner: Optional[Callable[..., Any]] = None, max_calls: int = MAX_STATUS_CALLS):
+        if cfg.mode not in ("write-supervised", "free"):
+            raise ModeError("mode %s never writes" % cfg.mode)
+        if cfg.status_source != "native":
+            raise ModeError("the native status is written only with `status_source: native`")
+        if not isinstance(cfg.repo, str) or not _REPO_RE.fullmatch(cfg.repo):
+            raise ModeError("a valid `repo:` (OWNER/NAME) is required to write a status")
+        self.cfg = cfg
+        self._runner = runner or subprocess.run
+        self.max_calls = max_calls
+        self.calls = 0
+
+    def _run(self, args: Sequence[str]) -> None:
+        if self.calls >= self.max_calls:
+            raise ModeError("call cap reached (%d)" % self.max_calls)
+        argv: List[str] = ["gh", "api"] + list(args)
+        self.calls += 1
+        try:
+            self._runner(argv, capture_output=True, text=True, check=True)
+        except (subprocess.CalledProcessError, FileNotFoundError, OSError) as exc:
+            raise RuntimeError("gh api failed: %s" % exc) from exc
+
+    def set_status(self, number: int, status: str) -> None:
+        """PATCH the status of one issue. The answer is never read (its shape is not observed): the caller checks
+        the result with `Gh.fetch_native_status`."""
+        if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
+            raise ModeError("invalid issue number %r" % (number,))
+        if status not in (self.cfg.roles["intake"], self.cfg.roles["ready"]):
+            raise ModeError("status %r is not one the plugin writes (roles.intake, roles.ready)" % (status,))
+        self._run(["-X", "PATCH", "repos/%s/issues/%d" % (self.cfg.repo, number), "-f", "status=" + status])
