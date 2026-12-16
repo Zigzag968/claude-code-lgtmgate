@@ -4,6 +4,12 @@
 const fs = require('fs')
 const path = require('path')
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'workflows', 'deliver-pipeline.js'), 'utf8')
+// Run the subject's body once with empty args, so the counter-test sees the launcher execute it: the body refuses
+// at its args check (offline, no agent call) and the result is ignored. The checks below read its text.
+const body = source.replace(/^export\s+(const|async function|function)/gm, '$1')
+new Function('require', 'args', 'agent', 'log', 'phase', 'workflow', 'bash', 'parallel', 'return (async () => {\n' + body + '\n})()')(
+  require, {}, async () => { throw new Error('agent() not available here') }, () => {}, () => {}, async () => ({}), async () => ({}), async () => [],
+).catch(() => {})
 const START = '// --- planCheckPrompt:start ---'
 const END = '// --- planCheckPrompt:end ---'
 const a = source.indexOf(START)
