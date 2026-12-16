@@ -3697,11 +3697,13 @@ async function readFrozenList(label) {
     const header = lines === null ? null : frozenListPagesHeader(lines)
     if (header !== null) {
       const chunks = []
-      for (let k = 1; k <= header.pages && chunks.length === k - 1; k++) {
+      // one probe per page, in order; the first page that fails stops the chain (no loop: the probe body keeps its single retry, T486)
+      await Array.from({ length: header.pages }, (_, index) => index + 1).reduce((chain, k) => chain.then(async () => {
+        if (chunks.length !== k - 1) return
         const page = await probe('lines', frozenListReadCommand(issue) + ' ' + k, { label: `${label}-p${k}`, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
         const rows = page && !page.probeFailed && page.json && Array.isArray(page.json.lines) ? page.json.lines : null
         if (rows !== null && rows.length === 1) chunks.push(String(rows[0] ?? '').trim())
-      }
+      }), Promise.resolve())
       const line = chunks.length === header.pages ? frozenListAssemble(chunks, header.digest, sha256Hex) : null
       lines = line === null ? null : [line]
     }
