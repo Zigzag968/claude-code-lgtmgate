@@ -1696,8 +1696,14 @@ function frozenListMarker(issueNumber, version) {
   return `<!-- pipeline-frozen-list:issue-${Number(issueNumber)} v=${Number(version)} -->`
 }
 // The read of the latest published version: the shipped script, run by path (a read probe, like planDigestCommand).
-function frozenListReadCommand(issueNumber) {
-  return `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)}`
+// #976: round 1 (the retry) appends ` - 1` (the header, `-`) so the pages are shorter; round 0 or absent keeps the exact command.
+function frozenListReadCommand(issueNumber, round) {
+  const base = `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)}`
+  return round >= 1 ? `${base} - 1` : base
+}
+function frozenListPageCommand(issueNumber, k, round) {
+  const base = `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)} ${k}`
+  return round >= 1 ? `${base} 1` : base
 }
 // One item as the published data: the six fields, an absent one left out. Key order: id, text, humanGate, expectedExit, type, command.
 function frozenListItem(item) {
@@ -1816,7 +1822,8 @@ function frozenListPromptBlock(previous) {
 // #804: a list above one page (3000 code points of its one compact line) is read in short pages: `read <issue>` prints a header
 // `{"pages":P,"digest":"<sha256 of the line>"}`, `read <issue> <k>` prints page k encoded so it holds no quote, backslash or space
 // (`~` -> `~t`, `"` -> `~q`, `\` -> `~s`, space -> `~w`). Each page is attested by the probe's own line digest, the whole by `digest`.
-function frozenListPageChars() { return 3000 }
+// #976: the retry (round 1) reads shorter pages (1000), the first attempt keeps 3000.
+function frozenListPageChars(round) { return round >= 1 ? 1000 : 3000 }
 function frozenListPageEncode(text) {
   return String(text).split('~').join('~t').split('"').join('~q').split('\\').join('~s').split(' ').join('~w')
 }
@@ -3932,7 +3939,8 @@ async function readPlanArtifact() {
 async function readFrozenList(label) {
   if (simulate || dryRun || probeOnly) return { list: null, unread: false }
   const readOnce = async (round) => {
-    const r = await probe('lines', frozenListReadCommand(issue), { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+    let where = 'header'
+    const r = await probe('lines', frozenListReadCommand(issue, round), { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
     let lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
     // #804: a list above one page comes as a pages header; each page is its own probe (attested by the probe's line digest), the whole by the header digest
     const header = lines === null ? null : frozenListPagesHeader(lines)
@@ -3941,23 +3949,28 @@ async function readFrozenList(label) {
       // one probe per page, in order; the first page that fails stops the chain (no loop: the probe body keeps its single retry, T486)
       await Array.from({ length: header.pages }, (_, index) => index + 1).reduce((chain, k) => chain.then(async () => {
         if (chunks.length !== k - 1) return
-        const page = await probe('lines', frozenListReadCommand(issue) + ' ' + k, { label: `${label}-p${k}`, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+        const page = await probe('lines', frozenListPageCommand(issue, k, round), { label: `${label}-p${k}`, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
         const rows = page && !page.probeFailed && page.json && Array.isArray(page.json.lines) ? page.json.lines : null
         if (rows !== null && rows.length === 1) chunks.push(String(rows[0] ?? '').trim())
       }), Promise.resolve())
       const line = chunks.length === header.pages ? frozenListAssemble(chunks, header.digest, sha256Hex) : null
       lines = line === null ? null : [line]
+      where = chunks.length === header.pages ? 'digest' : { page: chunks.length + 1, pages: header.pages }
     }
-    const read = lines === null ? { list: null, unread: true } : latestFrozenList(lines)
+    const read = lines === null ? { list: null, unread: true, where, size: frozenListPageChars(round) } : latestFrozenList(lines)
     if (read.unread) trace.push('frozen-list-unread')
     return read
   }
   const first = await readOnce(0)
   return first.unread ? readOnce(1) : first
 }
-function frozenListUnread() {
+function frozenListUnread(read) {
+  const where = read && read.where
+  let detail = ''
+  if (where === 'digest') detail = ' (every page was read but the whole did not match its digest)'
+  else if (where && typeof where === 'object') detail = ` (page ${where.page} of ${where.pages}, pages of ${read.size} characters, copied wrong at every attempt)`
   return {
-    reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
+    reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts${detail}; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
   }
 }
 function planIdsUnrebuildable(problem) {
@@ -4687,7 +4700,7 @@ if (after('plan', entryStage)) {
   // unchanged off-path.
   // #753: the list a previous plan published (null: none). An unreadable one stops the run before Sam (#798).
   const frozenRead = await readFrozenList('frozen-list')
-  if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(), issue, planPath, trace })
+  if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(frozenRead), issue, planPath, trace })
   const frozenPrevious = frozenRead.list
   if (frozenPrevious) publishedListInherited = true
   // #809: Sam is shown, and owes reasons for, her own boxes only; the engine's fixture box is not hers. The version number,
@@ -5036,7 +5049,7 @@ if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'revi
   // Nothing published on a linked branch is refused (#811, after the already-done guard, so a done issue still answers
   // already-done); on an unlinked branch planText decides. Unreadable: nothing runs (#798).
   const publishedRead = await readFrozenList('frozen-list-resume')
-  if (publishedRead.unread) throw new Error(frozenListUnread().reason)
+  if (publishedRead.unread) throw new Error(frozenListUnread(publishedRead).reason)
   const publishedList = publishedRead.list
   linkedListAbsent = !simulate && !publishedList && expectedBranchName === `${branchPrefix}issue-${issue}`
   if (publishedList) {
