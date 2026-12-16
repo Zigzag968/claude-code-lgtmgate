@@ -265,7 +265,7 @@ function isIgnored(projectDirectory, relative) {
 
 // -> an absolute scriptPath to use instead of `name`/`scriptPath`, or null (the call keeps what it named). Throws Deny
 // when a launch file of that name holds other bytes than expected.
-function contextualScript(toolInput, arguments_, projectDirectory, pluginRoot, title) {
+function contextualScript(toolInput, arguments_, launchDirectory, pluginRoot, title) {
   const launch = require('../lib/launch-file.cjs')
   const issue = Number(arguments_.issue)
   if (toolInput.name === undefined && typeof toolInput.scriptPath !== 'string') return null
@@ -279,9 +279,9 @@ function contextualScript(toolInput, arguments_, projectDirectory, pluginRoot, t
   }
   const expected = launch.retitle(source, issue, { title, brief: arguments_.brief })
   if (expected === null) return null
-  const file = launch.launchPath(projectDirectory, issue, expected)
-  if (!isIgnored(projectDirectory, nodePath.relative(projectDirectory, file))) return null
-  const result = launch.ensureLaunchFile(projectDirectory, issue, expected)
+  const file = launch.launchPath(launchDirectory, issue, expected)
+  if (!isIgnored(launchDirectory, nodePath.relative(launchDirectory, file))) return null
+  const result = launch.ensureLaunchFile(launchDirectory, issue, expected)
   if (result.denied) throw new Deny(`the launch file ${result.denied} was modified after it was written; delete it (scripts/runtime/clean-launch-files.cjs) and launch again`)
   return result.path
 }
@@ -308,10 +308,17 @@ function decide(input, environment) {
   const projectDirectory = environment.CLAUDE_PROJECT_DIR || input.cwd
   if (typeof projectDirectory !== 'string' || projectDirectory === '') throw new Deny('the project directory is unknown')
   const pluginRoot = nodePath.resolve(__dirname, '..', '..')
+  // The session reads only its cwd and added dirs: after a restart the project dir is the main checkout while cwd is the
+  // worktree, so the launch copy goes under cwd when cwd lies outside the project dir (#926). Else the project dir.
+  let launchDirectory = projectDirectory
+  if (typeof input.cwd === 'string' && input.cwd !== '') {
+    const relation = nodePath.relative(nodePath.resolve(projectDirectory), nodePath.resolve(input.cwd))
+    if (relation === '..' || relation.startsWith('..' + nodePath.sep) || nodePath.isAbsolute(relation)) launchDirectory = input.cwd
+  }
   const expanded = withDerivedState(expandedArguments(arguments_, projectDirectory, pluginRoot), pluginRoot)
   const title = validateTitle(expanded)
   const updated = { ...toolInput, args: isString ? JSON.stringify(expanded) : expanded }
-  const script = contextualScript(toolInput, expanded, projectDirectory, pluginRoot, title)
+  const script = contextualScript(toolInput, expanded, launchDirectory, pluginRoot, title)
   if (script !== null) {
     delete updated.name
     updated.scriptPath = script

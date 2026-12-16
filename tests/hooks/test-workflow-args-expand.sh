@@ -188,6 +188,16 @@ mk_input "$T3" name ref; hook "$T3"
 expect_deny "launch-tamper-denied" "$(basename "$GEN1")"
 mk_input "$T3" resume ref "ti.scriptPath = \"$GEN1\""; hook "$T3"
 expect_deny "resume-tamper-denied" "$(basename "$GEN1")"
+# the copy is written where the session can read: under cwd when cwd lies outside the project dir (#926)
+new_tree cp ignore; CP="$TMP/cp"; new_tree cw ignore; CW="$TMP/cw"
+mk_input "$CP" name ref
+node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));j.cwd=process.argv[2];fs.writeFileSync(process.argv[1],JSON.stringify(j))' "$TMP/in.json" "$CW"
+hook "$CP"
+CWD_PATH="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(j.hookSpecificOutput.updatedInput.scriptPath||"")' "$OUT")"
+if [ "$RC" = 0 ] && [[ "$CWD_PATH" == "$CW/.pipeline/launch/issue-520-"* ]] && [ -f "$CWD_PATH" ] && [ ! -e "$CP/.pipeline/launch" ]; then pass "launch-cwd-differs (copy under cwd, none under the project dir)"; else fail "launch-cwd-differs (rc=$RC path=$CWD_PATH)"; fi
+mk_input "$CP" name ref; hook "$CP"
+CWD_SAME="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(j.hookSpecificOutput.updatedInput.scriptPath||"")' "$OUT")"
+if [ "$RC" = 0 ] && [[ "$CWD_SAME" =~ ^"$CP"/\.pipeline/launch/issue-520-[0-9a-f]{12}\.js$ ]]; then pass "launch-cwd-same (path unchanged under the project dir)"; else fail "launch-cwd-same (rc=$RC path=$CWD_SAME)"; fi
 
 # a scriptPath given by the call is the source, not the plugin cache
 new_tree t4 ignore; T4="$TMP/t4"
