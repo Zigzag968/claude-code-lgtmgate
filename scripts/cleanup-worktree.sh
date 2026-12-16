@@ -177,9 +177,37 @@ if [ -n "$fl" ]; then
 fi
 
 # Live process (#633): a positive lsof answer refuses. An empty answer, an error or no lsof is no refusal: under a sandbox
-# lsof cannot see the processes of others, so an empty answer proves nothing.
+# lsof cannot see the processes of others, so an empty answer proves nothing. The caller's own chain is no live process:
+# this script, its descendants (lsof itself) and its ancestors (the hook, the shell that launched it) are skipped, since
+# the WorktreeRemove hook and a launch from inside the worktree both run with cwd = the worktree.
+_own_chain=" $$ "
+_p=$$
+while [ -n "$_p" ] && [ "$_p" -gt 1 ] 2>/dev/null; do
+  _p="$(ps -o ppid= -p "$_p" 2>/dev/null | tr -d ' ')"
+  [ -n "$_p" ] && [ "$_p" -gt 1 ] 2>/dev/null && _own_chain="$_own_chain$_p "
+done
+_is_own() { # <pid>: in the ancestor chain, or a descendant of this script
+  local q="$1" n=0
+  case "$_own_chain" in *" $q "*) return 0 ;; esac
+  while [ -n "$q" ] && [ "$q" -gt 1 ] 2>/dev/null && [ "$n" -lt 64 ]; do
+    [ "$q" = "$$" ] && return 0
+    q="$(ps -o ppid= -p "$q" 2>/dev/null | tr -d ' ')"; n=$((n + 1))
+  done
+  return 1
+}
 if command -v lsof >/dev/null 2>&1; then
-  hit="$(lsof -b -w -a -d cwd -Fn 2>/dev/null | awk -v t="$target" 'substr($0,1,1)=="n"{p=substr($0,2); if (p==t || index(p, t "/")==1) {print p; exit}}' || true)"
+  hit=""; lpid=""; lcmd=""
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in
+      p*) lpid="${l#p}"; lcmd="" ;;
+      c*) lcmd="${l#c}" ;;
+      n*) p="${l#n}"
+          if [ "$p" = "$target" ] || [ "${p#"$target"/}" != "$p" ]; then
+            # lsof lists itself (gone by now, so its parent chain cannot be read): skipped by command name
+            [ "$lcmd" = lsof ] || _is_own "$lpid" || { hit="$p"; break; }
+          fi ;;
+    esac
+  done < <(lsof -b -w -a -d cwd -Fpcn 2>/dev/null || true)
   [ -z "$hit" ] || refuse "a live process has its working directory inside the worktree (an empty lsof answer proves nothing under a sandbox)"
 fi
 

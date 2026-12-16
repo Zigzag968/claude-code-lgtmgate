@@ -41,6 +41,7 @@ chmod +x "$BIN/gh"
 cat >"$BIN/lsof" <<'STUB'
 #!/usr/bin/env bash
 printf '%s' "${LSOF_OUT:-}"
+[ -z "${LSOF_SELF_DIR:-}" ] || printf 'p%s\nclsof\nn%s\n' "$$" "$LSOF_SELF_DIR"
 STUB
 chmod +x "$BIN/lsof"
 
@@ -284,6 +285,11 @@ lsof_pos_rc="$RC"; lsof_pos_out="$OUT"; lsof_pos_dir=0; [ -d "$ROOT/wt-lsof" ] &
 FAKE_PULLS="$(pulls_json merged)" LSOF_OUT="" run_script "$MAIN" "$ROOT/wt-lsof"
 check "lsof: positive hit REFUSED" \
   "$([ "$lsof_pos_rc" -eq 1 ] && [ "$lsof_pos_dir" -eq 1 ] && printf '%s' "$lsof_pos_out" | grep -q 'live process' && [ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-lsof" ] && echo 1 || echo 0)"
+
+mkwt wt-lsof-self
+FAKE_PULLS="$(pulls_json merged)" LSOF_SELF_DIR="$ROOT/wt-lsof-self" run_script "$MAIN" "$ROOT/wt-lsof-self"
+check "lsof: the caller's own process chain is no live process" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-lsof-self" ] && echo 1 || echo 0)"
 
 # --- --class mode (own repo and root: only the worktrees built here) ------------------
 
