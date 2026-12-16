@@ -58,6 +58,9 @@ jobs:
         run: bash tests/templates/test-canonical-guards.sh
       - name: Offline flow suite
         run: node scripts/run-flow-suite.cjs
+      - name: Unverified-assumption way out (plan gate)
+        run: |
+          for c in accepted undeclared no-reader way-out; do node tests/scripts/test-unverified-assumption.cjs $c; done
       - name: Offline record/replay harness (raw fixtures, real parsers)
         run: node scripts/run-offline.cjs --all fixtures
       - name: run-offline self-test
