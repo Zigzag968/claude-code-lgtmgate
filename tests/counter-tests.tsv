@@ -7,7 +7,7 @@ tests/hooks/test-PostToolUse-review-attest.sh	hooks/PostToolUse-review-attest.sh
 tests/hooks/test-Stop-supervise-runs.sh	hooks/Stop-supervise-runs.sh
 tests/hooks/test-SubagentStop-worktree-cleanup.sh	hooks/SubagentStop-worktree-cleanup.sh
 tests/hooks/test-block-merge-linked.sh	hooks/block-merge-unchecked.sh
-tests/hooks/test-block-merge-adoption.sh	hooks/block-merge-unchecked.sh
+tests/hooks/test-block-merge-adoption.sh	hooks/block-merge-unchecked.sh	bash tests/hooks/test-block-merge-adoption.sh no-config-open-box
 tests/hooks/test-block-merge-unchecked.sh	hooks/block-merge-unchecked.sh
 tests/hooks/test-deny-destructive-git-nojq.sh	hooks/deny-destructive-git.sh
 tests/hooks/test-deny-destructive-git.sh	hooks/deny-destructive-git.sh
