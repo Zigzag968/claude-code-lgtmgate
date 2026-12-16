@@ -73,7 +73,7 @@
 #      refusal. A valid green replay record on the same base, list, keys and tree stands for the run (#821): no command, no comment.
 #      Either way the commit status `lgtmgate/proof-replay` is then set on the pushed SHA (#822); a failed write only warns (`replay-status`).
 #      The commit status `lgtmgate/proof-replay` is not a CI check in any reading of step 6.
-#   6. no workflow and no required check (mode: no-ci, #771): no wait. Else wait until the PR reports the pushed sha with a check (bounded poll, cli/cli#7401), then ask whether
+#   6. no workflow, no required check, no check run or status (mode: no-ci, #771): no wait. Else wait until the PR reports the pushed sha with a check (bounded poll, cli/cli#7401), then ask whether
 #      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
 #      refuses). Required (mode: required-checks): bounded wait for them to register, then a separately bounded wait
 #      (LEAD_MERGE_REQUIRED_POLL_MAX) until every required name the base lists is reported (a check behind `needs:` registers late), then
@@ -432,7 +432,7 @@ sys.exit(0 if d.get("headRefOid") == os.environ["PUSHED"] and checks else 1)' 2>
   done
   [ "$seen" -eq 1 ] || die "PR #$PR never reported checks for $pushed_sha after $poll_max polls; not merging"
 }
-# #771: no workflow and no required check (scripts/lib/no-ci-gate.sh): nothing will report, so no wait (mode no-ci).
+# #771: no workflow, no required check, no check run or commit status (scripts/lib/no-ci-gate.sh): no wait (mode no-ci).
 mode=""
 if lm_no_ci_repo; then
   mode="no-ci"; echo "lead-merge: $REPO has no workflow and $base_branch requires no status checks (mode: no-ci); not waiting for a reported check"

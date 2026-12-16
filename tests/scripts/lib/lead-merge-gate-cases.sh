@@ -238,6 +238,35 @@ for c in "head run" "head status" "head error" "head truncated" "base run" "base
   [ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out" \
     && ok "no workflow, $c: not provably no CI, still refused" || bad "noci-$c (rc=$rc): $(tail -3 "$D/out")"
 done
+# 11b4. round 2 of the pilot review (#771): each guard has its own case
+nci() { FAKE_ROLLUP='[]' FAKE_PROTECTION="${FAKE_PROTECTION:-none404}" FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$@"; }
+nci_refused() { [ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out"; }
+D="$(setup noci-reviewed)"; main_commit "$D" 0 other.txt x; rv="$(head_of "$D")"
+FAKE_REVIEWED_SHA="$rv" FAKE_REVIEWED_CI=run nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "check run on the reviewed head only (pushed sha empty): still refused" || bad "noci-reviewed (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-deleted)"; git clone -q "$D/origin.git" "$D/other" 2>/dev/null; ( cd "$D/other" && git config user.email t@t && git config user.name t && mkdir -p .github/workflows && echo 'on: push' > .github/workflows/ci.yml && git add -A && git commit -qm wf && git push -q origin main ) >/dev/null 2>&1
+( cd "$D/work" && git fetch -q origin && git merge -q --no-edit origin/main && git rm -q -r .github && git commit -qm 'drop ci' && git push -q origin HEAD ) >/dev/null 2>&1
+nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "the PR deletes .github/workflows that the base has: still refused" || bad "noci-deleted (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-cichecks)"; cfg_ci "$D" '["ci"]'; nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "ciChecks named in the config: still refused" || bad "noci-cichecks (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-badcfg)"; ( cd "$D/work" && mkdir -p .claude && printf 'not json' > .claude/pipeline.config.json && git add -A && git commit -qm cfg && git push -q origin feat/x ) >/dev/null 2>&1; nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "config that is not JSON: still refused" || bad "noci-badcfg (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-plain404)"; FAKE_PROTECTION=none404plain nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "protection read answers a plain Not Found 404: still refused" || bad "noci-plain404 (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-rules100)"; FAKE_PROTECTION=rules100 nci "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "a full page of 100 rules: truncated, still refused" || bad "noci-rules100 (rc=$rc): $(tail -3 "$D/out")"
+for c in runs-error status-error; do
+  D="$(setup "noci-$c")"; FAKE_HEAD_CI=$c nci "$D" "$BASE/good.md"; rc=$?
+  nci_refused && ok "head $c (one read alone fails): still refused" || bad "noci-$c (rc=$rc): $(tail -3 "$D/out")"
+done
+D="$(setup noci-ratelimit404)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=ratelimit404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+nci_refused && ok "rate-limit text naming a 404 on the workflows read: not an absence, still refused" || bad "noci-ratelimit404 (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-dep)"; mkdir -p "$D/issues"; : > "$D/comments.keep"; echo '[]' > "$D/comments.json"; printf 'Bumps eslint.\n' > "$BASE/dep.md"
+for s_ in $(git --git-dir="$D/origin.git" rev-list --reverse "main..feat/x"); do printf '%s\tdependabot[bot]\t1\ttrue\tweb-flow\n' "$s_"; done > "$D/issues/commits.tsv"
+RUN_ENV="FAKE_AUTHOR=dependabot[bot] FAKE_AUTHOR_TYPE=Bot" nci "$D" "$BASE/dep.md"; rc=$?
+[ "$rc" -ne 0 ] && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out" \
+  && ok "Dependabot update, no CI: never mode no-ci, still refused" || bad "noci-dep (rc=$rc): $(tail -3 "$D/out")"
 D="$(setup req-mode-msg)"; FAKE_NOREQ=99 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && grep -qF '(mode: required-checks on main)' "$D/out" && ok "required checks never registered: timeout message names the mode" || bad "required-mode message (rc=$rc): $(tail -3 "$D/out")"
 

@@ -90,14 +90,20 @@ case "$1 $2" in
       replayonly) echo '{"strict":true,"contexts":["lgtmgate/proof-replay"],"checks":[{"context":"lgtmgate/proof-replay","app_id":null}]}' ;;
       none403) echo '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}'
                echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
+      none404plain) echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; # a 404 that may mean "no right to read" (#771)
       error) echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1 ;;
       ratelimit) echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1 ;;
       *) echo '{"message":"Branch not protected","status":"404"}'; echo "gh: Branch not protected (HTTP 404)" >&2; exit 1 ;;
     esac ;;
   "api repos/o/r/commits/"*"/check-runs"*|"api repos/o/r/commits/"*"/status"*) # no-CI proof reads (#771): FAKE_BASE_CI for the remote tip of the base, FAKE_HEAD_CI for any other sha = none (default) | run | status | replay | error | truncated
     csha="${2#repos/o/r/commits/}"; csha="${csha%%/*}"
-    if [ "$csha" = "$(git --git-dir="$FAKE_REMOTE" rev-parse "${FAKE_BASE:-main}")" ]; then ci="${FAKE_BASE_CI:-none}"; else ci="${FAKE_HEAD_CI:-none}"; fi
-    [ "$ci" != error ] || { echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1; }
+    if [ "$csha" = "$(git --git-dir="$FAKE_REMOTE" rev-parse "${FAKE_BASE:-main}")" ]; then ci="${FAKE_BASE_CI:-none}"
+    elif [ "$csha" = "${FAKE_REVIEWED_SHA:-x}" ]; then ci="${FAKE_REVIEWED_CI:-none}" # the reviewed head, when the pushed sha differs (#771)
+    else ci="${FAKE_HEAD_CI:-none}"; fi
+    case "$ci:$2" in # error: both reads fail; runs-error / status-error: one read alone fails
+      error:*|runs-error:*/check-runs*|status-error:*/status*) echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1 ;;
+    esac
+    [ "$ci" != runs-error ] || ci=none; [ "$ci" != status-error ] || ci=none
     case "$2" in
       */check-runs*) # the lib asks `--jq .total_count`: answer the count
         if [ "$ci" = run ]; then n=11; else n=0; fi
@@ -115,12 +121,14 @@ case "$1 $2" in
       none404) echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/repos/contents#get-repository-content","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
       error) echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1 ;;
       ratelimit) echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1 ;;
+      ratelimit404) echo "gh: API rate limit exceeded, retry later (HTTP 404)" >&2; exit 1 ;; # a rate-limit text that also names a 404 (#771)
       *) echo '[{"name":"ci.yml","type":"file"}]' ;;
     esac ;;
   "api repos/o/r/rules/"*) # ruleset probe (#156): payload shape observed on a ruleset-protected branch
     case "${FAKE_PROTECTION:-classic}" in
       ruleset) echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"ci"}]},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;;
       rulesetnoci) echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"non_fast_forward","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"pull_request","parameters":{"required_approving_review_count":0},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;;
+      rules100) jq -nc '[range(100) | {type: "deletion"}]' ;; # a full page: the list may be cut (#771)
       rulesetother) echo '[{"type":"deletion"},{"type":"workflows","parameters":{}}]' ;; # SYNTHETIC: a rule type never observed, a fail-closed test (#771)
       none403) echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
       rulesetreplay) echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lgtmgate/proof-replay"}]}}]' ;;
