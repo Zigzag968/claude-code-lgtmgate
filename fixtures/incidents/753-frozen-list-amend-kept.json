@@ -40,7 +40,6 @@
         "src/slugify.js"
       ],
       "absorbedIssues": [],
-      "acceptanceChecklist": "- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1",
       "acceptanceItems": [
         {
           "text": "`grep -c FOO file` prints exactly 1",
@@ -128,7 +127,6 @@
         "src/slugify.js"
       ],
       "absorbedIssues": [],
-      "acceptanceChecklist": "- [ ] <!-- ac:1 --> `grep -c FOO file` prints at most 2",
       "acceptanceItems": [
         {
           "text": "`grep -c FOO file` prints at most 2",
@@ -190,8 +188,8 @@
       "verify": "VERIFY ok linesha=109f5bdfa5dd389b07f8bbf451b89405a9aee8074a053b8ef08bf25de05fca0b"
     },
     "probe-753-lines-plan-artifact-r0": {
-      "line": "PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
-      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}"
+      "line": "PROBE name=lines exit=0 sha=5107ca67350334db9281bc76016d12e28176598fc6e90bb7ed498488f337bcc9 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"4db7f3bd8867e0afe31f551c0b991804383c966175e6965728831329f2933171\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
+      "verify": "VERIFY ok linesha=323c9ca797b6fd4ca936ffa22f853fff439237b638fceb60c0cff87dd0234f7c"
     }
   },
   "expect": {

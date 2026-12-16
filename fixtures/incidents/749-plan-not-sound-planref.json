@@ -56,7 +56,6 @@
         "workflows/deliver-pipeline.js"
       ],
       "absorbedIssues": [],
-      "acceptanceChecklist": "- [ ] <!-- ac:1 --> [human-gate] the maintainer confirms the escalate carries planRef",
       "acceptanceItems": [
         {
           "text": "the maintainer confirms the escalate carries planRef",
@@ -98,7 +97,6 @@
         "workflows/deliver-pipeline.js"
       ],
       "absorbedIssues": [],
-      "acceptanceChecklist": "- [ ] <!-- ac:1 --> [human-gate] the maintainer confirms the escalate carries planRef",
       "acceptanceItems": [
         {
           "text": "the maintainer confirms the escalate carries planRef",
