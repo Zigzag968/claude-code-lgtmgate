@@ -56,8 +56,9 @@ class NativeLintTest(unittest.TestCase):
 
 
 class NativeWriteSideTest(unittest.TestCase):
-    def test_intake_is_refused_until_the_write_side_ships(self):
-        self.assertIn("lint:status-legacy", backlog_file.validate_intake("a title", "", ["type:bug"], config(), []))
+    def test_intake_sets_no_status_label(self):
+        self.assertEqual(backlog_file.validate_intake("a title", "", ["type:bug"], config(), []), [])
+        self.assertEqual(backlog_file.final_labels(["type:bug"], config()), ["type:bug"])
 
     def test_catchup_adds_no_status_label(self):
         result = backlog_catchup.map_legacy({"type:bug"}, config())
