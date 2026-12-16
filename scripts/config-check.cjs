@@ -4,7 +4,7 @@
 // Warns when a project's .claude/pipeline.config.json is out of date for this engine (#398).
 // Single source of truth for "which keys are recommended, which are retired": the SessionStart hook and
 // /lgtmgate:deliver step 1 both run this script and show its output unchanged.
-// Also warns (#769, #770) about a rule file the engine refuses as agent context and about a commands.test that is not a command.
+// Also warns (#769, #770) about a rule file the engine refuses as agent context and about a commands.test that is not a command, and (#826) about an unset replayPrepare.
 // Read-only, stdlib only, no network, no model call, ALWAYS exit 0 (a failure is a warn line, never a throw).
 //
 // Usage: node scripts/config-check.cjs <path to .claude/pipeline.config.json>
@@ -61,6 +61,8 @@ function check(file) {
   if (environmentLine) lines.push(environmentLine)
   const testLine = testCommandLine(config)
   if (testLine) lines.push(testLine)
+  const prepareLine = replayPrepareLine(config)
+  if (prepareLine) lines.push(prepareLine)
   lines.push(...ruleFileLines(file, config))
   return { lines, retired, missing }
 }
@@ -102,6 +104,13 @@ function testCommandLine(config) {
   if (trimmed !== '' && !/^n\/a(?![\w/])/i.test(trimmed)) return null
   const shown = trimmed === '' ? 'empty' : JSON.stringify(value)
   return `warn: commands.test is not a command (${shown}), so check 3 of the preflight cannot run it and the run ends preflight-stuck; fix before the run: set commands.test to the command that runs your suite (for a repository with no suite, a command that exits 0 such as true) in .claude/pipeline.config.json, then commit and push on the base branch`
+}
+
+// #826: an absent or blank replayPrepare leaves the replay of the first linked pull request with nothing installed in its fresh clone.
+// A line, never a refusal, and not a RECOMMENDED key: the missing counter does not move.
+function replayPrepareLine(config) {
+  if (typeof config.replayPrepare === 'string' && config.replayPrepare.trim() !== '') return null
+  return 'warn: replayPrepare is not set, so the replay of the first linked pull request runs in a fresh clone with nothing installed and the merge is refused (replay-prepare) when every command box is red; fix before the run: set replayPrepare in .claude/pipeline.config.json to the command a fresh clone needs (true when it needs none), then commit and push on the base branch (replay settings are read from the base branch, so a pull request that adds the key does not apply it to its own merge)'
 }
 
 // #769: rule files the engine would refuse. Candidates: agentContext paths and, with projectSpecifics, shared.md and the role files.

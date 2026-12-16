@@ -89,7 +89,7 @@ cp "$PLUGIN/templates/provision-worktree.sh" "$A/scripts/provision-worktree.sh"
 node "$PLUGIN/scripts/runtime/init-specifics.cjs" --root "$A" > /dev/null
 VERSION=$(node -p 'require(process.argv[1]).version' "$PLUGIN/.claude-plugin/plugin.json")
 # the config is the template with baseBranch set, then the keys init-specifics.cjs --config writes (#481): no hand-written copy of them
-node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));c.baseBranch="main";fs.writeFileSync(process.argv[2],JSON.stringify(c,null,2)+"\n")' "$PLUGIN/templates/pipeline.config.template.json" "$A/.claude/pipeline.config.json"
+node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));c.baseBranch="main";c.replayPrepare="true";fs.writeFileSync(process.argv[2],JSON.stringify(c,null,2)+"\n")' "$PLUGIN/templates/pipeline.config.template.json" "$A/.claude/pipeline.config.json"
 node "$PLUGIN/scripts/runtime/init-specifics.cjs" --root "$A" --config > /dev/null
 if [ "$(node -p 'const c=require(process.argv[1]);c.projectSpecifics+"|"+c.minPluginVersion' "$A/.claude/pipeline.config.json")" = ".claude/lgtmgate|$VERSION" ]; then ok "init-config-keys: init leaves projectSpecifics and minPluginVersion=$VERSION in the config"; else bad "init-config-keys: $(cat "$A/.claude/pipeline.config.json")"; fi
 seal "$A"
@@ -105,7 +105,7 @@ old templates/test-deliver-pipeline.js "$B/.claude/workflows/test-deliver-pipeli
 old templates/pr-acceptance.md "$B/.claude/rules/pr-acceptance.md" || OK=0
 old templates/pipeline.config.template.json "$TMP/old-config.json" || OK=0
 if [ "$OK" = 1 ]; then ok "previous-release: the templates of $OLD were read with git show"; else bad "previous-release: commit $OLD is not available in this checkout (fetch full history)"; fi
-node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));c.baseBranch="main";fs.writeFileSync(process.argv[2],JSON.stringify(c,null,2)+"\n")' "$TMP/old-config.json" "$B/.claude/pipeline.config.json" 2>/dev/null
+node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));c.baseBranch="main";c.replayPrepare="true";fs.writeFileSync(process.argv[2],JSON.stringify(c,null,2)+"\n")' "$TMP/old-config.json" "$B/.claude/pipeline.config.json" 2>/dev/null
 printf '# Project\n@.claude/rules/pr-acceptance.md\n' > "$B/CLAUDE.md"
 seal "$B"
 
@@ -175,7 +175,7 @@ no_question b "$TMP/b.report" "$TMP/b.acerr"
 # envconsumer <name> <envSymlink or ->: a consumer whose config is the current template reduced to the recommended keys
 envconsumer() {
   local dir; dir=$(consumer "$1")
-  node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));c.baseBranch="main";c.minPluginVersion=process.argv[3];c.projectSpecifics=".claude/lgtmgate";if(process.argv[4]!=="-")c.preflight={envSymlink:process.argv[4]};fs.writeFileSync(process.argv[2],JSON.stringify(c,null,2)+"\n")' "$PLUGIN/templates/pipeline.config.template.json" "$dir/.claude/pipeline.config.json" "$VERSION" "$2"
+  node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));c.baseBranch="main";c.replayPrepare="true";c.minPluginVersion=process.argv[3];c.projectSpecifics=".claude/lgtmgate";if(process.argv[4]!=="-")c.preflight={envSymlink:process.argv[4]};fs.writeFileSync(process.argv[2],JSON.stringify(c,null,2)+"\n")' "$PLUGIN/templates/pipeline.config.template.json" "$dir/.claude/pipeline.config.json" "$VERSION" "$2"
   echo "$dir"
 }
 TEMPLATE_ENV=$(node -p 'require(process.argv[1]).preflight.envSymlink' "$PLUGIN/templates/pipeline.config.template.json")

@@ -74,22 +74,40 @@ function readArguments(toolInput) {
   return arguments_ && typeof arguments_ === 'object' && !Array.isArray(arguments_) ? { args: arguments_, isString } : null
 }
 
-function expandConfig(arguments_, projectDirectory) {
+// The refusal of a digest mismatch names the file read and, when the launch directory holds another file at the same path, that one (#826).
+function mismatchReason(file, launchCwd, reference, digest) {
+  const base = 'the configuration file changed since the reference was printed (digest mismatch); read ' + file
+  if (typeof launchCwd !== 'string' || launchCwd === '') return base
+  let other
+  try {
+    other = fs.realpathSync(nodePath.resolve(launchCwd, reference.path))
+    if (!fs.statSync(other).isFile() || other === file) return base
+    const matches = crypto.createHash('sha256').update(fs.readFileSync(other)).digest('hex') === digest
+    return base + ' and ' + other + ': ' + (matches
+      ? 'that file matches the reference, so the session checkout is behind the worktree; update it (git merge) or launch from there'
+      : 'it differs too')
+  } catch (error) {
+    return base
+  }
+}
+
+function expandConfig(arguments_, projectDirectory, launchCwd) {
   const reference = arguments_.configRef
   if (!reference || typeof reference !== 'object' || typeof reference.path !== 'string' || !/^[0-9a-f]{64}$/.test(String(reference.digest64))) throw new Deny('the configuration reference is malformed')
   if (arguments_.config !== undefined) throw new Deny('args carries both config and configRef')
   if (!/^[A-Za-z0-9._/-]+$/.test(reference.path) || reference.path.startsWith('/') || reference.path.split('/').includes('..') || !reference.path.endsWith('.json')) throw new Deny('the configuration reference path is not a relative .json path')
   let bytes
+  let file
   try {
     const root = fs.realpathSync(projectDirectory)
-    const file = fs.realpathSync(nodePath.resolve(root, reference.path))
+    file = fs.realpathSync(nodePath.resolve(root, reference.path))
     if (!isInside(root, file)) throw new Deny('the configuration reference path leaves the project')
     bytes = fs.readFileSync(file)
   } catch (error) {
     if (error instanceof Deny) throw error
     throw new Deny('the referenced configuration file cannot be read')
   }
-  if (crypto.createHash('sha256').update(bytes).digest('hex') !== reference.digest64) throw new Deny('the configuration file changed since the reference was printed (digest mismatch)')
+  if (crypto.createHash('sha256').update(bytes).digest('hex') !== reference.digest64) throw new Deny(mismatchReason(file, launchCwd, reference, reference.digest64))
   let parsed
   try { parsed = JSON.parse(bytes.toString('utf8')) } catch (error) { throw new Deny('the referenced configuration is not valid JSON') }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Deny('the referenced configuration is not a JSON object')
@@ -154,11 +172,11 @@ function expandPlan(arguments_, projectDirectory) {
 }
 
 // The args with the references replaced in place (key order kept); planRef stays, planText follows it.
-function expandedArguments(arguments_, projectDirectory, pluginRoot) {
+function expandedArguments(arguments_, projectDirectory, pluginRoot, launchCwd) {
   const out = {}
   const hasConfig = arguments_.configRef !== undefined
   const hasSpecifics = arguments_.projectSpecificsRef !== undefined
-  const config = hasConfig ? expandConfig(arguments_, projectDirectory) : undefined
+  const config = hasConfig ? expandConfig(arguments_, projectDirectory, launchCwd) : undefined
   const specifics = hasSpecifics ? expandSpecifics(arguments_, projectDirectory, pluginRoot) : undefined
   const planText = arguments_.planRef !== undefined ? expandPlan(arguments_, projectDirectory) : undefined
   for (const key of Object.keys(arguments_)) {
@@ -315,7 +333,7 @@ function decide(input, environment) {
     const relation = nodePath.relative(nodePath.resolve(projectDirectory), nodePath.resolve(input.cwd))
     if (relation === '..' || relation.startsWith('..' + nodePath.sep) || nodePath.isAbsolute(relation)) launchDirectory = input.cwd
   }
-  const expanded = withDerivedState(expandedArguments(arguments_, projectDirectory, pluginRoot), pluginRoot)
+  const expanded = withDerivedState(expandedArguments(arguments_, projectDirectory, pluginRoot, input.cwd), pluginRoot)
   const title = validateTitle(expanded)
   const updated = { ...toolInput, args: isString ? JSON.stringify(expanded) : expanded }
   const script = contextualScript(toolInput, expanded, launchDirectory, pluginRoot, title)
