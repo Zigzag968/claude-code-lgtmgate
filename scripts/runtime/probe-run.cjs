@@ -33,8 +33,10 @@
 // --no-reuse runs as usual, stores `call` in the record, then retires every OTHER record of this out directory that
 // carries the same call (an earlier launch's record of the same probe, whatever its label). Exec with --call and no
 // --no-reuse is REPLAY-ONLY: it prints the stored record only when that record holds this call and this command, else
-// it writes a refusal record (exit -1) and runs NOTHING, so a record of another call is never reprinted and a gated write
-// never runs twice. --verify with --call accepts only a record that holds this call (else reason=no-record).
+// it prints a refusal line (exit -1), writes NOTHING (the stored record stays) and runs NOTHING, so a record of another
+// call is never reprinted and a gated write never runs twice (#932). Limit: the call id is the same call id across launches
+// for the same label, round and command, and a mis-copied label or round targets another file and leaves the earlier
+// record in place. --verify with --call accepts only a record that holds this call (else reason=no-record).
 // Without --call every path above is unchanged and records keep their keys.
 // --cmd-b64 <token> (#338): the same command as --cmd, delivered as the standard base64 of its UTF-8 bytes (one bare
 // token, nothing to quote), so a model copying the invocation has no nested single quotes to drop. It replaces --cmd
@@ -419,11 +421,16 @@ function main() {
   if (refuse || !reuse) {
     const fields = { label: a.label, cmd: a.cmd, model: a.model, call: a.call }
     record = refuse || replayOnly ? refusedRecord(fields) : buildRecord(fields)
-    fs.mkdirSync(a.out, { recursive: true })
-    const temporary = `${file}.${process.pid}.tmp`
-    fs.writeFileSync(temporary, JSON.stringify(record))
-    fs.renameSync(temporary, file)
-    if (a.call !== undefined && a.noReuse) retireCall(a.out, file, a.call)
+    if (replayOnly) {
+      // #932: a replay-only refusal is printed, never stored: the record of the first, real run stays as it was.
+      process.stderr.write('probe-run: replay-only refused: no command was run by this attempt; the stored record of this call is unchanged\n')
+    } else {
+      fs.mkdirSync(a.out, { recursive: true })
+      const temporary = `${file}.${process.pid}.tmp`
+      fs.writeFileSync(temporary, JSON.stringify(record))
+      fs.renameSync(temporary, file)
+      if (a.call !== undefined && a.noReuse) retireCall(a.out, file, a.call)
+    }
   }
   process.stdout.write(probeLine(a.parser, record) + '\n')
   process.exit(0)
