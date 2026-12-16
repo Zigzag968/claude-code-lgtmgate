@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.46', cutFrom: '4da6e0a' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.47', cutFrom: 'dc753a8' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1305,8 +1305,99 @@ function readsOnlyTestPaths(command, testPaths) {
   const entries = testPaths.map((entry) => (entry.endsWith('/') ? entry : `${entry}/`))
   return paths.every((path) => testPaths.includes(path) || entries.some((prefix) => path.startsWith(prefix)))
 }
+// #866: the proof replay gives a box REPLAY_SLICE_SECONDS (the `--slice` of lgtmgate-ready-replay, see the readyReplay region,
+// and the 1-to-540 range of scripts/ready-replay.sh). The heuristic counts chained program runs, not seconds (declared limit).
+const REPLAY_SLICE_SECONDS = 540
+const MAX_CHAINED_RUNS = 2
+const QUICK_WORDS = [...READ_ONLY_WORDS, 'cd', 'git', 'gh', 'echo', 'printf', 'export', 'mkdir', 'touch', 'exit', '{', '}', '(', ')', 'cp', 'mv', 'ln', 'rm', 'sed', 'awk', 'sort', 'uniq', 'tr', 'cut', 'tee', 'chmod', 'mktemp', 'set', 'true', 'false', ':', 'trap', 'unset', 'source', '.', 'find', 'date']
+// Shell words that start a link without being the program: skipped, the program after them is judged. `for`, `case` and `select`
+// open a loop or a branch and run nothing themselves.
+const LEAD_WORDS = ['!', '{', '(', 'if', 'then', 'elif', 'else', 'fi', 'while', 'until', 'do', 'done', 'esac', 'time']
+const NO_PROGRAM_HEADS = ['for', 'case', 'select']
+const WORKFLOW_FILE = 'workflows/deliver-pipeline.js'
+const wordsOf = (text) => text.split('\t').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+// The unquoted shape of a command with the inside of every `$( ... )` masked too, so a separator or a space there is not one.
+function maskedShape(command) {
+  const shape = unquotedShape(command)
+  let out = ''
+  let depth = 0
+  for (let index = 0; index < shape.length; index++) {
+    const c = shape[index]
+    if (depth > 0) {
+      if (c === '(') depth++
+      else if (c === ')') { depth--; if (depth === 0) { out += c; continue } }
+      out += '"'
+    } else if (c === '$' && shape[index + 1] === '(') { depth = 1; out += '$('; index++ } else out += c
+  }
+  return out
+}
+// The words of a link: split on spaces, tabs and returns outside quotes and outside `$( ... )`.
+function shellWords(text) {
+  const shape = maskedShape(text)
+  const words = []
+  let word = ''
+  for (let index = 0; index < text.length; index++) {
+    if (shape[index] === ' ' || shape[index] === '\t' || shape[index] === '\r') { if (word !== '') words.push(word); word = '' } else word += text[index]
+  }
+  if (word !== '') words.push(word)
+  return words
+}
+// The links of a command split on unquoted `&&`, `||`, `;` and newline, trimmed, empty ones dropped.
+function chainLinks(command) {
+  const shape = maskedShape(command)
+  const links = []
+  let from = 0
+  for (let index = 0; index < shape.length; index++) {
+    const c = shape[index]
+    const double = (c === '&' || c === '|') && shape[index + 1] === c
+    if (double || c === ';' || c === '\n') {
+      links.push(command.slice(from, index).trim())
+      if (double) index++
+      from = index + 1
+    }
+  }
+  links.push(command.slice(from).trim())
+  return links.filter((link) => link !== '')
+}
+// Program runs of a command: the links whose program (after `!`, `{`, `(`, a leading shell keyword, an optional `command` and
+// `NAME=value` words) is not a quick one. A `NAME=$( ... )` word counts what its inner command runs.
+function chainedRuns(command) {
+  let count = 0
+  for (const link of chainLinks(command)) {
+    const words = shellWords(link)
+    while (words.length > 0) {
+      const head = words[0]
+      const assignment = head.includes('=') && !head.startsWith('=') && !head.startsWith('-')
+      if (!(head === 'command' || LEAD_WORDS.includes(head) || assignment)) break
+      if (assignment && head.includes('$(') && head.endsWith(')')) count += chainedRuns(head.slice(head.indexOf('$(') + 2, head.length - 1))
+      words.shift()
+    }
+    if (words.length > 0 && !NO_PROGRAM_HEADS.includes(words[0]) && !QUICK_WORDS.includes(words[0])) count++
+  }
+  return count
+}
+// #866: the path word of a `git diff --quiet|--exit-code` no-change box that covers workflows/deliver-pipeline.js (the merge
+// script rewrites its const BUILD line before the replay), else null. Needs an r2Scope path covering the file.
+function noChangeDiffPath(command, expectedExit, r2Paths) {
+  if (expectedExit !== 0 || !Array.isArray(r2Paths)) return null
+  const covers = (path) => {
+    const entry = path.endsWith('/') ? path.slice(0, -1) : path
+    return entry !== '' && (entry === WORKFLOW_FILE || WORKFLOW_FILE.startsWith(`${entry}/`))
+  }
+  if (!r2Paths.some((entry) => typeof entry === 'string' && covers(entry))) return null
+  const words = wordsOf(command)
+  const gitAt = words.indexOf('git')
+  if (gitAt < 0 || !words.slice(gitAt + 1).includes('diff')) return null
+  if (!words.includes('--quiet') && !words.includes('--exit-code')) return null
+  if (words.includes('!')) return null
+  const unquote = (word) => (word.length >= 2 && (word[0] === '\'' || word[0] === '"') && word[word.length - 1] === word[0] ? word.slice(1, -1) : word)
+  const plain = words.map(unquote)
+  if (plain.some((word) => (word.startsWith(':(exclude)') || word.startsWith(':!')) && word.includes(WORKFLOW_FILE))) return null
+  const offender = plain.find((word) => !word.startsWith('-') && !word.startsWith(':') && covers(word))
+  return offender === undefined ? null : offender
+}
 // One sentence per contract defect of the entries validateAcceptanceItems accepted, each naming its item.
-function planContractIssues(entries, testPaths = []) {
+function planContractIssues(entries, testPaths = [], r2Paths = []) {
   const issues = []
   entries.forEach((entry, index) => {
     if (entry.humanGate === true) return
@@ -1321,13 +1412,16 @@ function planContractIssues(entries, testPaths = []) {
     if (command !== '' && pipesWithNonZeroExit(command, entry.expectedExit)) add('the command pipes into another command and expects a non-zero exit: the replay runs bash -o pipefail -c, where a pipeline exits with its last failing stage, not its last stage, so the box can be green in a plain shell and replay-red at merge; run the failing command alone (output to a file under $TMPDIR, then read it) or expect the exit the pipeline gives under pipefail')
     if (command !== '' && bareMktemp(command)) add('the command calls mktemp with no path under $TMPDIR, which the sandbox refuses: write mktemp "${TMPDIR:-/tmp}/name.XXXXXX"')
     if (entry.type === 'change' && command !== '' && readsOnlyTestPaths(command, testPaths)) add('the command only reads files under testPaths, which the old version already holds, so it can never fail there (replay-hollow): prove the change with a command that runs or reads code outside testPaths')
+    if (command !== '' && chainedRuns(command) > MAX_CHAINED_RUNS) add(`the command chains ${chainedRuns(command)} program runs (more than ${MAX_CHAINED_RUNS} chained program runs): the replay gives a box ${REPLAY_SLICE_SECONDS} seconds and a box that chains suites can exceed it (replay-slice); split it into one box per run`)
+    const diffPath = command !== '' ? noChangeDiffPath(command, entry.expectedExit, r2Paths) : null
+    if (diffPath !== null) add(`the command asserts no change under ${diffPath} with git diff, but scripts/lead-merge.sh rewrites the const BUILD line of ${WORKFLOW_FILE} before the proof replay, so the box is green at review and red at merge; add the pathspec :(exclude)${WORKFLOW_FILE} or prove the change another way`)
   })
   return issues
 }
 // The script refusals of one Sam return: the structural ones, else the contract ones.
-function itemEntryIssues(entries, testPaths = []) {
+function itemEntryIssues(entries, testPaths = [], r2Paths = []) {
   const structural = validateAcceptanceItems(entries)
-  return structural.length > 0 ? structural : planContractIssues(entries, testPaths)
+  return structural.length > 0 ? structural : planContractIssues(entries, testPaths, r2Paths)
 }
 // The non-gate items keep the contract fields of their entry. Key order: id, text, humanGate, expectedExit, type.
 function withContract(items, entries) {
@@ -4490,7 +4584,7 @@ if (after('plan', entryStage)) {
       // refusal (a human-gate item that carries a command, a malformed item) goes through this same NOT_CONFORMING loop.
       // Valid items are numbered and rendered (ids = positions) for Nick and Morgan below.
       const itemEntries = Array.isArray(sam.acceptanceItems) ? sam.acceptanceItems : null
-      const itemIssues = itemEntries ? itemEntryIssues(itemEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : []) : []
+      const itemIssues = itemEntries ? itemEntryIssues(itemEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : [], r2ScopeOf(config)?.paths ?? []) : []
       const targetIssues = planTargetIssues(sam.plan, sam.targetFiles)
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
       samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
@@ -6378,7 +6472,7 @@ if (after('review', entryStage)) {
         }
         // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
         amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
-        amendIssues = amendEntries ? itemEntryIssues(amendEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : []) : []
+        amendIssues = amendEntries ? itemEntryIssues(amendEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : [], r2ScopeOf(config)?.paths ?? []) : []
         amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(withContract(numberItems(amendEntries), amendEntries), amendEntries, samAmend.plan) : null
         if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
         if (amendIssues.length === 0 || amendAttempt >= maxPlanAttempts) break

@@ -14,8 +14,11 @@ for pair in "templates/probe-run.cjs scripts/runtime/probe-run.cjs" "scripts/age
   check "$1 forwards to $2 (same output and exit code)" "$ok"
 done
 for n in pr-state pr-write preflight; do
+  # pr-state prints a one-second "now" stamp: mask it so two runs a second apart still compare equal
   s_out="$(cd "$ROOT" && bash "templates/$n.sh" --no-such-flag 2>&1 </dev/null)"; s_rc=$?
   r_out="$(cd "$ROOT" && bash "scripts/runtime/$n.sh" --no-such-flag 2>&1 </dev/null)"; r_rc=$?
+  s_out="$(printf '%s' "$s_out" | sed -E 's/"now":"[^"]*"/"now":"X"/')"
+  r_out="$(printf '%s' "$r_out" | sed -E 's/"now":"[^"]*"/"now":"X"/')"
   [ "$s_rc" = "$r_rc" ] && [ "$s_out" = "$r_out" ] && ok=1 || ok=0
   check "templates/$n.sh forwards to scripts/runtime/$n.sh (same output and exit code)" "$ok"
 done

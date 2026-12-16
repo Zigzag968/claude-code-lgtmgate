@@ -22,7 +22,7 @@ expect_paused() { # <label>: exit 4, nothing posted, ticked or set, still in dra
   check_that "$1: the folder is kept" test -d "$SL_FOLDER"
 }
 # a box that outlasts the first slice, then proves it was run again on a clean tree
-sl_slow_box() { printf "non-regression|0|if [ -e '%s/slow' ]; then test ! -e partial; else touch '%s/slow' partial; sleep 60; fi" "$D" "$D"; }
+sl_slow_box() { printf "non-regression|0|bash -c \"if [ -e '%s/slow' ]; then test ! -e partial; else touch '%s/slow' partial; sleep 60; fi\"" "$D" "$D"; }
 sl_resume_setup() { # <name>: replayPrepare and the `bash t.sh` box count their runs, a second box is slow once
   sl_setup "$1"
   rcfg "{\"replayPrepare\": \"echo ran >> '$D/prepared'\"}"
