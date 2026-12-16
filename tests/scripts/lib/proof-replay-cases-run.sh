@@ -106,7 +106,7 @@ case_env() {
 }
 
 case_path() {
-  local prep='mkdir -p tools/bin && ln -s /bin/echo tools/bin/faketool'
+  local prep="mkdir -p tools/bin && echo '#!/bin/sh' > tools/bin/faketool && echo 'echo ok' >> tools/bin/faketool && chmod +x tools/bin/faketool"
   local reduced
   reduced="$(dirname "$(command -v node)"):/usr/bin:/bin"
   rsetup path
