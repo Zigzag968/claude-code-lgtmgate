@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.32', cutFrom: '427a828' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.33', cutFrom: '9852151' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -6022,7 +6022,7 @@ if (after('review', entryStage)) {
       trace.push('boxes-open:no-ids:' + noIdsOpen)
       log('PR #' + pr + ' is ready with ' + noIdsOpen + ' open acceptance box(es) and no ids in this run (#405)')
     }
-    const boxesOpen = noIdsOpen > 0 ? { count: noIdsOpen, reason: 'no-ids', hint: 'The run held no acceptance ids: relaunch the review with a planText that carries the <!-- ac:N --> lines, or tick the boxes by hand after the proofs (a pull request with no frozen list is not replayed at merge).' } : null
+    const boxesOpen = noIdsOpen > 0 ? { count: noIdsOpen, reason: 'no-ids', hint: 'The run held no acceptance ids: relaunch the review with a planText that carries the <!-- ac:N --> lines (only when the issue has a published list: on a linked branch with none that relaunch is refused as frozen-list-absent, so start a fresh plan), or tick the boxes by hand after the proofs (a pull request with no frozen list is not replayed at merge).' } : null
     await updateStatus(verdict.verdict === 'LGTM' ? 'PR Ready' : 'Blocked')
     return { done: await finish(verdict.verdict === 'LGTM' ? STATUS['ready'] : STATUS['escalate'], {
       pr,
