@@ -3,7 +3,7 @@
 // #756: the proof replay of scripts/lead-merge.sh (wired by scripts/lib/proof-replay.sh). It runs the commands of the FROZEN list of a
 // linked pull request in a fresh, full clone of the pushed SHA, and renders the pull request comment. Stdlib only, string operations only.
 //
-//   node proof-replay.cjs keys                     the four configuration keys the replay reads, one per line
+//   node proof-replay.cjs keys                     the five configuration keys the replay reads, one per line
 //   node proof-replay.cjs config < config.json     the replay settings of a pipeline.config.json, defaults applied; rc 1 names a wrong type
 //   node proof-replay.cjs run <list.json> <settings.json> <base> <base-sha> <sha> <results.json>   (cwd: a checkout whose origin is cloned)
 //        rc 0 every box passed; rc 1 a proof refusal, rc 3 an environment refusal, each printed on stdout as `<name><TAB><cause>`
@@ -33,7 +33,7 @@ const { claim, clearFolder, readProgress, writeProgress, keyOf, pinnedBase } = r
 const { replayGitEnvironment, sandboxNames } = require('./sandbox-env.cjs')
 const { RECORD_START, RECORD_END, recordsOf, redIdsOf, boxCodes } = require('./replay-history.cjs')
 
-const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths']
+const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths', 'replayPath']
 const DEFAULT_TIMEOUT = 600
 const PREPARE_ATTEMPTS_PER_TIMEOUT = 3 // an attempt of replayPrepare gets a third of replayTimeout; a timeout is retried once
 const ENVIRONMENT_ALLOWED = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR', 'SSH_AUTH_SOCK']
@@ -61,16 +61,19 @@ const isTextList = (value) => Array.isArray(value) && value.every((entry) => typ
 // The settings of a parsed pipeline.config.json; throws on a wrong type.
 function settingsOf(config) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw new Error('the configuration file is not a JSON object')
-  const settings = { replayPrepare: '', replayEnv: [], replayTimeout: DEFAULT_TIMEOUT, testPaths: [] }
+  const settings = { replayPrepare: '', replayEnv: [], replayTimeout: DEFAULT_TIMEOUT, testPaths: [], replayPath: [] }
   for (const key of KEYS) if (config[key] !== undefined) settings[key] = config[key]
   if (typeof settings.replayPrepare !== 'string') throw new Error('replayPrepare must be a string')
   if (!isTextList(settings.replayEnv)) throw new Error('replayEnv must be an array of environment variable names')
   if (!Number.isInteger(settings.replayTimeout) || settings.replayTimeout <= 0) throw new Error('replayTimeout must be a positive integer (seconds)')
   if (!isTextList(settings.testPaths)) throw new Error('testPaths must be an array of paths')
+  if (!isTextList(settings.replayPath) || settings.replayPath.some((entry) => path.isAbsolute(entry) || entry.startsWith('/') || entry.split(/[\\/]/).includes('..'))) {
+    throw new Error('replayPath must be an array of folders relative to the clone, with no absolute path and no ..')
+  }
   return settings
 }
 
-// What a record was replayed with: the four keys, defaults applied.
+// What a record was replayed with: the five keys, defaults applied.
 const keysDigest = (settings) => crypto.createHash('sha256').update(JSON.stringify(KEYS.map((key) => settings[key]))).digest('hex').slice(0, 16)
 
 // ---- processes -----------------------------------------------------------------------------
@@ -225,6 +228,20 @@ function commandEnvironment(settings, temporary) {
   return environment
 }
 
+// #791: the existing folders of replayPath (relative to the clone), checked once after replayPrepare. A folder that resolves outside the clone is refused.
+function pathFolders(run) {
+  const root = fs.realpathSync(run.shell.cwd)
+  const folders = []
+  for (const entry of run.settings.replayPath) {
+    const folder = path.join(root, entry)
+    if (!fs.existsSync(folder)) continue
+    const real = fs.realpathSync(folder)
+    if (real !== root && !real.startsWith(root + path.sep)) throw environmentRefusal('replay-config', `replayPath folder ${entry} resolves outside the clone`)
+    folders.push(folder)
+  }
+  return folders
+}
+
 async function prepare(run) {
   if (run.settings.replayPrepare === '') return
   // One attempt gets a third of replayTimeout, so a stalled install leaves room for one retry on a clean tree (#865).
@@ -323,6 +340,8 @@ async function replay(list, run) {
   const folders = run.flags.resume ? resumeClone(run, items) : makeClone(run)
   run.shell = { cwd: folders.tree, log: folders.log, timeout: run.settings.replayTimeout, environment: commandEnvironment(run.settings, folders.temporary) }
   await prepare(run)
+  const toolFolders = pathFolders(run)
+  if (toolFolders.length > 0) run.shell.environment.PATH = [...toolFolders, run.shell.environment.PATH].filter(Boolean).join(path.delimiter)
   await runBefore(run)
   for (const item of items) await judgeBox(run, () => proveFinal(run, item))
   refuseUnprepared(run, items)
