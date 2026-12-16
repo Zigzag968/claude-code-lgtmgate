@@ -67,8 +67,8 @@ function settingsOf(config) {
   if (!isTextList(settings.replayEnv)) throw new Error('replayEnv must be an array of environment variable names')
   if (!Number.isInteger(settings.replayTimeout) || settings.replayTimeout <= 0) throw new Error('replayTimeout must be a positive integer (seconds)')
   if (!isTextList(settings.testPaths)) throw new Error('testPaths must be an array of paths')
-  if (!isTextList(settings.replayPath) || settings.replayPath.some((entry) => path.isAbsolute(entry) || entry.startsWith('/') || entry.split(/[\\/]/).includes('..'))) {
-    throw new Error('replayPath must be an array of folders relative to the clone, with no absolute path and no ..')
+  if (!isTextList(settings.replayPath) || settings.replayPath.some((entry) => path.isAbsolute(entry) || entry.startsWith('/') || entry.split(/[\\/]/).includes('..') || entry.includes(path.delimiter))) {
+    throw new Error('replayPath must be an array of folders relative to the clone, with no absolute path, no .. and no PATH separator')
   }
   return settings
 }
@@ -109,7 +109,7 @@ function gitOrRefuse(folder, parameters, name, what) {
 function runShell(command, options) {
   return new Promise((resolve) => {
     const log = fs.openSync(options.log, 'w')
-    const child = spawn('bash', ['-o', 'pipefail', '-c', command], { cwd: options.cwd, env: options.environment, detached: true, stdio: ['ignore', log, log] })
+    const child = spawn(options.bash, ['-o', 'pipefail', '-c', command], { cwd: options.cwd, env: options.environment, detached: true, stdio: ['ignore', log, log] })
     state.child = child
     let timedOut = false
     const timer = setTimeout(() => { timedOut = true; killGroup(child) }, options.timeout * 1000)
@@ -166,6 +166,16 @@ function resetTree(run, tree, step) {
 // The folder of a sliced run: claimed, then its clone reused when the key still matches, else cleared and cloned again. The key holds
 // the tree and the parents of the commit, not its SHA: the merge commit is made again at each call. It also holds whether the call is
 // in a sandbox: a step passed in one never counts for a record made outside it, nor the reverse (#823).
+// #974: the bash that runs the boxes, found on the launcher's PATH before a declared folder is put first on the boxes' PATH.
+function shellOf() {
+  for (const folder of (process.env.PATH || '').split(path.delimiter)) {
+    const file = path.join(folder, 'bash')
+    if (!path.isAbsolute(folder)) continue
+    try { if (fs.statSync(file).isFile()) { fs.accessSync(file, fs.constants.X_OK); return file } } catch { /* next folder */ }
+  }
+  throw environmentRefusal('replay-config', 'bash is not on the PATH of the launcher')
+}
+
 function resumeClone(run, items) {
   const folder = run.flags.resume
   const holder = claim(folder)
@@ -183,6 +193,7 @@ function resumeClone(run, items) {
     if (progress.running) resetTree(run, folders.tree, progress.running)
     if (progress.running && progress.running !== 'prepare' && progress.done.prepare) {
       delete progress.done.prepare
+      delete progress.tools // a redone prepare recomputes the folders
       redo = 'prepare'
     }
   } else {
@@ -310,6 +321,8 @@ function checkOutOldVersion(run) {
     .map((entry) => (entry.endsWith('/') ? entry.slice(0, -1) : entry))
     .filter((entry) => git(run.shell.cwd, ['cat-file', '-e', `${run.sha}:${entry}`]).status === 0)
   if (present.length > 0) gitOrRefuse(run.shell.cwd, ['checkout', '--quiet', run.sha, '--', ...present], 'replay-clone', 'the test files cannot be overlaid')
+  const gone = run.toolFolders.find((folder) => !fs.existsSync(folder))
+  if (gone) throw environmentRefusal('replay-config', `replayPath folder ${path.relative(fs.realpathSync(run.shell.cwd), gone)} is removed on the old version (git does not ignore it), so a change box cannot be judged there`)
 }
 
 async function proveOld(run, item) {
@@ -338,10 +351,11 @@ async function replay(list, run) {
   for (const item of items) run.results.boxes[item.id] = {}
   if (!run.flags.resume) checkDisk() // a sliced run claims its folder before anything
   const folders = run.flags.resume ? resumeClone(run, items) : makeClone(run)
-  run.shell = { cwd: folders.tree, log: folders.log, timeout: run.settings.replayTimeout, environment: commandEnvironment(run.settings, folders.temporary) }
+  run.shell = { bash: shellOf(), cwd: folders.tree, log: folders.log, timeout: run.settings.replayTimeout, environment: commandEnvironment(run.settings, folders.temporary) }
   await prepare(run)
-  const toolFolders = pathFolders(run)
-  if (toolFolders.length > 0) run.shell.environment.PATH = [...toolFolders, run.shell.environment.PATH].filter(Boolean).join(path.delimiter)
+  run.toolFolders = run.slice?.progress.tools ?? pathFolders(run)
+  if (run.slice) run.slice.progress.tools = run.toolFolders
+  if (run.toolFolders.length > 0) run.shell.environment.PATH = [...run.toolFolders, run.shell.environment.PATH].filter(Boolean).join(path.delimiter)
   await runBefore(run)
   for (const item of items) await judgeBox(run, () => proveFinal(run, item))
   refuseUnprepared(run, items)
