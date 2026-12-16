@@ -1,6 +1,6 @@
 # Trial record: reads of the merge script (#962)
 
-Real-environment trial (`.claude/rules/slice-trial.md`): the real `gh` (authenticated, real network) against the real repository `Zigzag968/claude-code-lgtmgate`, base `main`. The real functions `api_probe`, `base_requires_checks`, `required_check_names` (from `scripts/lead-merge.sh`), `lm_branch_protected` (from `scripts/lib/no-ci-gate.sh`) and `issue_refs` (from `scripts/lib/merge-gates.sh`) are extracted from this branch by a small script kept under `$TMPDIR` and run with `REPO=Zigzag968/claude-code-lgtmgate`, `base_branch=main`. Reads only: no issue, pull request, comment or merge was created or changed anywhere.
+Real-environment trial (`.claude/rules/slice-trial.md`): the real `gh` (authenticated, real network) against the real repository `Zigzag968/claude-code-lgtmgate`, base `main`. The real functions `api_probe`, `base_requires_checks`, `required_check_names` (from `scripts/lib/base-checks.sh`), `lm_branch_protected` (from `scripts/lib/no-ci-gate.sh`) and `issue_refs` (from `scripts/lib/merge-gates.sh`) are extracted from this branch by a small script kept under `$TMPDIR` and run with `REPO=Zigzag968/claude-code-lgtmgate`, `base_branch=main`. Reads only: no issue, pull request, comment or merge was created or changed anywhere.
 
 Tools: `git version 2.54.0 (Apple Git-157)`, `gh version 2.101.0 (2026-09-15)`.
 
