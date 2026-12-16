@@ -12,6 +12,7 @@
   "ciChecks": ["guards", "smoke-install"],
   "replayPrepare": "npm ci && python3 -m venv .venv && .venv/bin/pip install ruff==0.16.10",
   "testPaths": ["tests/", "templates/test-deliver-pipeline.js"],
+  "docsPaths": ["README.md", "docs/", "ARCHITECTURE.md", "VISION.md"],
   "replayTimeout": 900,
   "oneWayDoorKinds": ["status", "agent", "hook", "seam"],
   "engineRepo": true,
