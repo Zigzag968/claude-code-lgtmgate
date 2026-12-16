@@ -21,9 +21,9 @@ function read(file) {
   try { return fs.readFileSync(file, 'utf8') } catch { return null }
 }
 
-function run(root, out, opts = {}) {
-  const rulePath = opts.rule || path.join(root, RULE_REL)
-  const samPath = opts.sam || path.join(root, 'agents/sam.md')
+function run(root, out, options = {}) {
+  const rulePath = options.rule || path.join(root, RULE_REL)
+  const samPath = options.sam || path.join(root, 'agents/sam.md')
   const problems = []
   const rule = read(rulePath)
   if (rule === null) problems.push(`${rulePath} unreadable`)
@@ -43,7 +43,7 @@ function run(root, out, opts = {}) {
 module.exports = { RULE_PHRASES, SAM_FORBIDDEN, run }
 
 if (require.main === module) {
-  const arg = (name) => { const at = process.argv.indexOf(name); return at > -1 ? process.argv[at + 1] : undefined }
+  const argumentOf = (name) => { const at = process.argv.indexOf(name); return at > -1 ? process.argv[at + 1] : undefined }
   const root = path.resolve(__dirname, '../..')
-  process.exitCode = run(root, console.log, { rule: arg('--rule'), sam: arg('--sam') }) > 0 ? 3 : 0
+  process.exitCode = run(root, console.log, { rule: argumentOf('--rule'), sam: argumentOf('--sam') }) > 0 ? 3 : 0
 }
