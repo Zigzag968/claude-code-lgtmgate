@@ -55,3 +55,30 @@ D="$(cl_setup cm-keep)"; mkdir -p "$D/work/.claude"; printf '{"worktreeCleanup":
 [ "$rc" -eq 0 ] && [ -d "$D/wtroot/wt" ] && grep -q 'worktreeCleanup' "$D/out" && grep -q 'to remove this merged worktree' "$D/out" && ! grep -q 'lead-merge: REMOVED ' "$D/out" \
   && ok "cleanup: worktreeCleanup false prints the offer line, worktree kept, rc=0" \
   || bad "cleanup worktreeCleanup false (rc=$rc): $(tail -5 "$D/out")"
+
+# B1: status.showUntrackedFiles=no must not hide a new untracked file, neither at the clean-tree check nor in the removal guard
+D="$(cl_setup cm-untracked-hidden)"; git -C "$D/work" config status.showUntrackedFiles no
+FAKE_DIRTY_FILE="$D/wtroot/wt/left-behind.txt" cl_run "$D"; rc=$?
+[ "$rc" -eq 0 ] && [ -d "$D/wtroot/wt" ] && grep -q 'class dirty' "$D/out" \
+  && ok "cleanup: status.showUntrackedFiles=no does not hide an untracked file, worktree kept, rc=0" \
+  || bad "cleanup showUntrackedFiles=no (rc=$rc): $(tail -5 "$D/out")"
+
+D="$(cl_setup cm-untracked-before)"; git -C "$D/work" config status.showUntrackedFiles no; : > "$D/wtroot/wt/new-file.txt"
+cl_run "$D"; rc=$?
+[ "$rc" -ne 0 ] && grep -q 'working tree not clean' "$D/out" \
+  && ok "merge: status.showUntrackedFiles=no does not hide an untracked file at the clean-tree check" \
+  || bad "merge showUntrackedFiles=no clean check (rc=$rc): $(tail -5 "$D/out")"
+
+# B3: a long `git worktree list` must not give SIGPIPE (rc 141) to the first-line reads under pipefail
+D="$(cl_setup cm-many-worktrees)"
+mkdir -p "$D/many"
+for i in $(seq 1 200); do git -C "$D/work" worktree add -q --detach "$D/many/detached-worktree-with-a-long-name-$i" main || break; done
+cl_run "$D"; rc=$?
+[ "$rc" -eq 0 ] && [ ! -d "$D/wtroot/wt" ] && grep -q 'lead-merge: REMOVED ' "$D/out" \
+  && ok "cleanup: 200 registered worktrees, no SIGPIPE, REMOVED, rc=0" \
+  || bad "cleanup with 200 worktrees (rc=$rc): $(tail -5 "$D/out")"
+
+D="$(cl_setup cm-unreadable-config)"; mkdir -p "$D/work/.claude"; printf '{"worktreeCleanup": ' > "$D/work/.claude/pipeline.config.local.json"; cl_run "$D"; rc=$?
+[ "$rc" -eq 0 ] && [ -d "$D/wtroot/wt" ] && grep -q 'cannot be read or parsed' "$D/out" && ! grep -q 'worktreeCleanup is false' "$D/out" \
+  && ok "cleanup: an unreadable config keeps the worktree and says so, rc=0" \
+  || bad "cleanup unreadable config (rc=$rc): $(tail -5 "$D/out")"

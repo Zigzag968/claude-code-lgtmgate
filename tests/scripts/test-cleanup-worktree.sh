@@ -291,6 +291,72 @@ FAKE_PULLS="$(pulls_json merged)" LSOF_SELF_DIR="$ROOT/wt-lsof-self" run_script 
 check "lsof: the caller's own process chain is no live process" \
   "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-lsof-self" ] && echo 1 || echo 0)"
 
+# --- #633 review round 2: untracked files hidden by config, unreadable state files, friction log checks that cannot run ------
+
+git -C "$MAIN" config status.showUntrackedFiles no
+mkwt wt-hidden
+: >"$ROOT/wt-hidden/new-untracked.txt"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-hidden"
+check "status.showUntrackedFiles=no does not hide an untracked file: REFUSED class dirty" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-hidden" ] && printf '%s' "$OUT" | grep -q 'class dirty' && echo 1 || echo 0)"
+git -C "$MAIN" config --unset status.showUntrackedFiles
+
+# a state file that is empty, truncated, unreadable or without a status is no proof of a finished run
+n=93
+for form in empty truncated unreadable nostatus; do
+  git -C "$MAIN" worktree add -q -b "feat/issue-$n" "$ROOT/wt-form-$form" main
+  mkdir -p "$ROOT/wt-form-$form/.pipeline"
+  : >"$ROOT/wt-form-$form/.pipeline/activity.json"
+  case "$form" in
+    empty) : >"$ROOT/wt-form-$form/.pipeline/issue-$n.json" ;;
+    truncated) printf '{"status":"merg' >"$ROOT/wt-form-$form/.pipeline/issue-$n.json" ;;
+    unreadable) printf '{"status":"merged"}\n' >"$ROOT/wt-form-$form/.pipeline/issue-$n.json"; chmod 000 "$ROOT/wt-form-$form/.pipeline/issue-$n.json" ;;
+    nostatus) printf '{"issue":%s}\n' "$n" >"$ROOT/wt-form-$form/.pipeline/issue-$n.json" ;;
+  esac
+  FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-form-$form"
+  check "state: $form state file with a fresh activity file is not finished, REFUSED in-flight" \
+    "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-form-$form" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
+  n=$((n + 1))
+done
+
+# friction log: a configured key whose check cannot run keeps the worktree with a stated reason
+mkwt wt-flx
+printf -- '- [ ] still to treat\n' >"$ROOT/wt-flx/FRICTION.md"
+mkdir -p "$MAIN/.claude"
+printf '{"frictionLog":' >"$MAIN/.claude/pipeline.config.local.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-flx"
+check "friction log: unparsable config REFUSED, the reason says so" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-flx" ] && printf '%s' "$OUT" | grep -q 'cannot be parsed' && echo 1 || echo 0)"
+rm -f "$MAIN/.claude/pipeline.config.local.json"
+
+printf '{"frictionLog":"FRICTION.md"}\n' >"$MAIN/.claude/pipeline.config.local.json"
+rm -f "$ROOT/wt-flx/FRICTION.md"; : >"$ROOT/wt-flx/FRICTION.md"; chmod 000 "$ROOT/wt-flx/FRICTION.md"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-flx"
+check "friction log: unreadable log REFUSED, the reason says so" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-flx" ] && printf '%s' "$OUT" | grep -q 'FRICTION.md cannot be read' && echo 1 || echo 0)"
+chmod 600 "$ROOT/wt-flx/FRICTION.md"
+
+printf -- '- [ ] still to treat\n' >"$ROOT/wt-flx/my  log.md"
+printf '.pipeline/\nFRICTION.md\nmy  log.md\n' >"$MAIN/.git/info/exclude"
+printf '{"frictionLog":"my  log.md"}\n' >"$MAIN/.claude/pipeline.config.local.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-flx"
+check "friction log: a path with two spaces is read as written, untreated entry REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-flx" ] && printf '%s' "$OUT" | grep -q 'untreated entry' && echo 1 || echo 0)"
+
+# jq absent: a PATH with the needed tools but no jq (the gh stub answers MERGED without jq)
+NOJQ="$WORK/nojq"; mkdir -p "$NOJQ"
+for t in git awk sed tr grep find head cat ps dirname basename bash sh env rm mkdir sort lsof cut wc date; do
+  [ "$t" = lsof ] && { ln -sf "$BIN/lsof" "$NOJQ/lsof"; continue; }
+  tp="$(command -v "$t" 2>/dev/null || true)"; [ -z "$tp" ] || ln -sf "$tp" "$NOJQ/$t"
+done
+printf '#!/usr/bin/env bash\necho MERGED\n' >"$NOJQ/gh"; chmod +x "$NOJQ/gh"
+printf '{"frictionLog":"FRICTION.md"}\n' >"$MAIN/.claude/pipeline.config.local.json"
+OUT="$(cd "$MAIN" && PATH="$NOJQ" bash "$SCRIPT" "$ROOT/wt-flx" 2>&1)"; RC=$?
+check "friction log: jq absent REFUSED, the reason says so" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-flx" ] && printf '%s' "$OUT" | grep -q 'jq is not installed' && echo 1 || echo 0)"
+rm -f "$MAIN/.claude/pipeline.config.local.json"
+printf '.pipeline/\nFRICTION.md\n' >"$MAIN/.git/info/exclude"
+
 # --- --class mode (own repo and root: only the worktrees built here) ------------------
 
 MAIN2="$WORK/main2"
@@ -389,6 +455,20 @@ check "default layout: path outside .claude/worktrees REFUSED" \
 HOOK="$SCRIPT_DIR/../hooks/worktree-remove.sh"
 check "default layout: WorktreeRemove hook only calls the script" \
   "$(grep -q 'exec bash' "$HOOK" && grep -q 'cleanup-worktree.sh' "$HOOK" && ! grep -vE '^[[:space:]]*#' "$HOOK" | grep -qE 'git worktree remove|rm -r' && echo 1 || echo 0)"
+# a RELATIVE worktreeRoot (the init default) is resolved from the main checkout; #734 default layout applies only with no root
+MAIN4="$WORK/main4"
+mkdir -p "$MAIN4/.claude"
+git -C "$MAIN4" init -q -b main
+git -C "$MAIN4" commit -q --allow-empty -m init
+printf '{"worktreeRoot":"wts"}\n' >"$MAIN4/.claude/pipeline.config.json"
+git -C "$MAIN4" worktree add -q -b feat/rel "$MAIN4/wts/rel" main
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN4" "$MAIN4/wts/rel"
+check "relative worktreeRoot: a worktree under it is accepted and REMOVED" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$MAIN4/wts/rel" ] && ! printf '%s' "$OUT" | grep -q 'no worktreeRoot configured' && echo 1 || echo 0)"
+git -C "$MAIN4" worktree add -q -b feat/rel-out "$WORK/elsewhere4" main
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN4" "$WORK/elsewhere4"
+check "relative worktreeRoot: a worktree outside it is REFUSED naming the root, not the default layout" \
+  "$([ "$RC" -eq 1 ] && [ -d "$WORK/elsewhere4" ] && printf '%s' "$OUT" | grep -q 'not under the worktree root' && ! printf '%s' "$OUT" | grep -q 'no worktreeRoot configured' && echo 1 || echo 0)"
 export LGTMGATE_WORKTREE_ROOT="$saved_root"
 
 # --- static guards: never --force, never branch -D, no GraphQL ------------------------
