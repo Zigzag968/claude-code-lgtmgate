@@ -8791,6 +8791,56 @@ await testCase('T533h dev-done and needs-revision carry the planRef: an echoed o
     || { ok: true }
 })
 
+// T933 (#933) — a non-terminal review-stage result carries a usable planRef, or planRefAbsent (reason + rebuild command).
+const t933Stops = (text) => {
+  const lines = t182Lines(T182_ITEMS)
+  return [
+    ['review-died', 'review-died', { mode: 'auto', simulate: { morgan: [null] } }],
+    ['escalate', 'escalate', { mode: 'auto', simulate: { morgan: [{ verdict: 'REQUIRED_CHANGES', items: ['a', 'b'] }, { verdict: 'REQUIRED_CHANGES', items: ['a', 'b'] }] } }],
+    ['needs-revision', 'needs-revision', { mode: 'semi', simulate: { morgan: [{ verdict: 'REQUIRED_CHANGES', items: ['x'] }] } }],
+    ['preflight-stuck', 'preflight-stuck', { mode: 'auto', simulate: { preflight: [{ pass: false, issues: ['x'] }, { pass: false, issues: ['x'] }], morgan: [{ verdict: 'LGTM' }] } }],
+    ['ready-pending-human', 'ready-pending-human', { mode: 'semi', simulate: { morgan: [{ verdict: 'REQUIRED_CHANGES', items: [lines[1]], boxes: [{ id: 1, proven: true, proof: '0' }, { id: 2, proven: false, proof: '' }, { id: 3, proven: true, proof: 'failed=0' }] }] } }],
+  ].map(([name, status, overrides]) => ({ name, status, overrides: { entryStage: 'review', prNumber: 933, ...overrides }, text, bare: name !== 'ready-pending-human' }))
+}
+await testCase('T933a every non-terminal review-stage result carries a well formed planRef, or planRefAbsent with the rebuild command', async () => {
+  const sha = t533Sha()
+  if (!sha) return t533Skip('T933a')
+  const text = t750Plan([1, 2, 3])
+  for (const stop of t933Stops(text)) {
+    const withText = await run({ ...stop.overrides, planText: text })
+    const failure = eq(`${stop.name} status`, withText.status, stop.status)
+      || eq(`${stop.name} planRef`, withText.planRef, { issue: 1, digest: sha(text) })
+      || ((withText.planRefAbsent === undefined) ? null : { ok: false, msg: `${stop.name}: planRefAbsent beside a planRef` })
+    if (failure) return failure
+    if (!stop.bare) continue // box ids come from the plan text: a human-gate stop cannot happen without one
+    const withoutText = await run(stop.overrides)
+    const absent = withoutText.planRefAbsent
+    const failure2 = eq(`${stop.name} bare status`, withoutText.status, stop.status)
+      || ((withoutText.planRef === undefined) ? null : { ok: false, msg: `${stop.name}: planRef with no plan in hand` })
+      || ((absent && typeof absent.reason === 'string' && absent.reason !== '') ? null : { ok: false, msg: `${stop.name}: planRefAbsent.reason missing` })
+      || includes(`${stop.name} rebuild`, String(absent && absent.rebuild), '--stage review')
+      || includes(`${stop.name} rebuild`, String(absent && absent.rebuild), '--pr 933')
+      || includes(`${stop.name} rebuild`, String(absent && absent.rebuild), '--plan-file')
+      || includes(`${stop.name} rebuild`, String(absent && absent.rebuild), '.pipeline/plans/issue-1-sam.md')
+    if (failure2) return failure2
+  }
+  return { ok: true }
+})
+await testCase('T933b a review relaunch from the planRef of a result alone gives the status of the full form', async () => {
+  const sha = t533Sha()
+  if (!sha) return t533Skip('T933b')
+  const text = t750Plan([1, 2, 3])
+  const overrides = { entryStage: 'review', prNumber: 933, mode: 'semi', simulate: { morgan: [{ verdict: 'REQUIRED_CHANGES', items: ['x'] }] } }
+  const first = await run({ ...overrides, planText: text })
+  if (!first.planRef) return { ok: false, msg: 'the first result carries no planRef' }
+  const message = await t533Message({ ...overrides, ...{ planText: text, planRef: first.planRef } })
+  const again = await run({ ...overrides, planText: text, planRef: first.planRef })
+  return (message === null ? null : { ok: false, msg: `relaunch from the planRef threw: ${message}` })
+    || eq('same status', again.status, first.status)
+    || eq('same planRef', again.planRef, first.planRef)
+    || { ok: true }
+})
+
 // T545 (#545) — run-state launch arguments. `title`, `parallel` and `decided` are checked by the engine before any agent call
 // (`launch-argument-invalid`); `merged` and `epic` are written by the expansion hook (never typed) and rendered as lines in the
 // Theo, Sam and Nick prompts. The hook side is tested in tests/hooks/test-workflow-args-expand.sh.
