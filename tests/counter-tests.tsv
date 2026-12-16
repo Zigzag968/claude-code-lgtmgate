@@ -23,7 +23,7 @@ tests/scripts/test-capture-incident.sh	scripts/capture-incident.cjs
 tests/scripts/test-cleanup-worktree.sh	scripts/cleanup-worktree.sh
 tests/scripts/test-config-check.sh	scripts/config-check.cjs
 tests/scripts/test-consumer-defects.sh	scripts/consumer-defects.sh
-tests/scripts/test-consumer-first-run.sh	scripts/init-specifics.cjs
+tests/scripts/test-consumer-first-run.sh	scripts/config-check.cjs
 tests/scripts/test-consumer-reference.sh	scripts/lib/consumer-reference.cjs
 tests/scripts/test-context-audit.sh	scripts/runtime/context-audit.cjs
 tests/scripts/test-context-print.sh	scripts/runtime/agent-context.cjs
@@ -35,7 +35,7 @@ tests/scripts/test-eval-credential.sh	scripts/run-probe-evals-docker.sh
 tests/scripts/test-eval-freshness.sh	scripts/eval-digest.cjs
 tests/scripts/test-eval-isolation.sh	scripts/run-probe-evals-docker.sh
 tests/scripts/test-eval-preflight.sh	scripts/eval-preflight.sh
-tests/scripts/test-frozen-list.sh	scripts/guards.cjs
+tests/scripts/test-frozen-list.sh	scripts/runtime/pr-write.sh
 tests/scripts/test-gate-check.sh	scripts/gate-check.sh
 tests/scripts/test-git-env-scrub.sh	scripts/lib/git-scrub.cjs
 tests/scripts/test-guards.sh	scripts/guards.cjs
@@ -51,9 +51,9 @@ tests/scripts/test-lead-merge-parent.sh	scripts/lead-merge.sh
 tests/scripts/test-lead-merge-recount.sh	scripts/readme-recount.cjs
 tests/scripts/test-lead-merge.sh	scripts/lead-merge.sh
 tests/scripts/test-list-active-runs.sh	scripts/list-active-runs.sh
-tests/scripts/test-marker-parity.sh	workflows/deliver-pipeline.js
+tests/scripts/test-marker-parity.sh	tests/scripts/lib/harness.sh
 tests/scripts/test-merge-base-in.sh	scripts/lead-merge.sh
-tests/scripts/test-merge-own-commits.sh	workflows/deliver-pipeline.js
+tests/scripts/test-merge-own-commits.sh	scripts/lib/review-check.sh
 tests/scripts/test-merged-dependencies.sh	scripts/runtime/merged-dependencies.cjs
 tests/scripts/test-needs-gate.sh	scripts/needs-gate.cjs
 tests/scripts/test-pii-write.sh	scripts/runtime/pr-write.sh
@@ -74,7 +74,7 @@ tests/scripts/test-run-offline.sh	scripts/run-offline.cjs
 tests/scripts/test-run-state.sh	scripts/list-active-runs.sh
 tests/scripts/test-runtime-stubs.sh	templates/probe-run.cjs
 tests/scripts/test-self-reference-scope.sh	scripts/lead-merge.sh
-tests/scripts/test-stable-version.sh	workflows/deliver-pipeline.js
+tests/scripts/test-stable-version.sh	scripts/run-flow-suite.cjs	git -c user.name=counter -c user.email=counter@example.invalid commit -qam stub && bash tests/scripts/test-stable-version.sh
 tests/scripts/test-template-drift.sh	scripts/template-drift.cjs
 tests/scripts/test-tick-equivalence.sh	scripts/runtime/pr-body-splice.cjs
 tests/scripts/test-verify-workflow-launch.sh	scripts/verify-workflow-launch.sh
