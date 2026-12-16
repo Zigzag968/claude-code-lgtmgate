@@ -244,8 +244,8 @@ case_reference() {
   local keys key
   D="$BASE/reference"; mkdir -p "$D"
   keys="$(node "$ROOT/scripts/lib/proof-replay.cjs" keys 2> "$D/out")"
-  check_that "reference: the script names four keys" test "$(printf '%s\n' "$keys" | grep -c .)" = 4
-  check_that "reference: each key has one line in docs/consumer-reference.md" rows_of "$ROOT/docs/consumer-reference.md" replayPrepare replayEnv replayTimeout testPaths
+  check_that "reference: the script names five keys" test "$(printf '%s\n' "$keys" | grep -c .)" = 5
+  check_that "reference: each key has one line in docs/consumer-reference.md" rows_of "$ROOT/docs/consumer-reference.md" replayPrepare replayEnv replayTimeout testPaths replayPath
   for key in $keys; do check_that "reference: the key $key the script reads has its line" rows_of "$ROOT/docs/consumer-reference.md" "$key"; done
 }
 
