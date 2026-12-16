@@ -33,13 +33,15 @@
 #     rc 3 the body holds a NUL byte (message on stderr; `$(...)` would drop it silently)
 #   acceptance_check_body   reads a PR body on stdin
 #     rc 0  every box in the block(s) between <!-- acceptance:start --> / <!-- acceptance:end --> is checked
-#     rc 1  at least one unchecked `- [ ]` box (each one listed on stderr)
+#     rc 1  at least one unchecked box (`- [ ]`, `* [ ]`, `1. [ ]`, quoted...) (each one listed on stderr)
 #     rc 3  no block, or an ambiguous body (the reason is on stderr)
 #   acceptance_has_markers  stdin body -> rc 0 iff the start marker is present (hook fail-open use);
 #     a plain grep, fenced or not, on purpose: a body whose real block is hidden by a fence is checked and
 #     refused rather than waved through (fail-closed)
 
 _acc_start_re='<!--[[:space:]]*acceptance:start[[:space:]]*-->'
+# An open box: `- [ ]` or another list marker (`*`, `+`, `1.`, `1)`), behind any quote marks, with blanks inside the brackets.
+_acc_open_re='^[[:space:]]*(>[[:space:]]*)*([-*+]|[0-9]+[.)])[[:space:]]*\[[[:space:]]+\]'
 _acc_end_re='<!--[[:space:]]*acceptance:end[[:space:]]*-->'
 
 # One scan for both readers. A line is "ambiguous" when it could be read differently by this awk (bytes, ASCII blanks only) and by the
@@ -156,7 +158,7 @@ _acc_check_stdin() {
     echo 'acceptance-check: acceptance markers missing (<!-- acceptance:start --> / <!-- acceptance:end -->) outside fenced code blocks; a marker pair inside a ``` or ~~~ fence is ignored, and a fence never closed hides the rest of the body.' >&2
     return 3
   fi
-  open="$(printf '%s\n' "$block" | grep -E '^[[:space:]]*-[[:space:]]*\[ \]' || true)"
+  open="$(printf '%s\n' "$block" | grep -E "$_acc_open_re" || true)"
   if [ -n "$open" ]; then
     echo "acceptance-check: unchecked acceptance items:" >&2
     printf '%s\n' "$open" | sed 's/^/  /' >&2

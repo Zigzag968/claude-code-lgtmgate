@@ -3,7 +3,7 @@
 # REST-only gh with a call log. Usage: bash tests/hooks/test-block-merge-linked.sh [section]
 #   sections: prefix-set no-config refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate non-literal-method
 #   chained repo-flag-position number-after-flag graphql non-literal-number obfuscated-merge directory-change
-#   redirection no-jq no-node hook-input x-equals-put script-after-cd candidate-404 incident-861 target-prefix
+#   redirection no-jq no-node hook-input x-equals-put script-after-cd candidate-404 candidate-bound directory-forms incident-861 target-prefix
 # With a section name only that section runs, and the run FAILS when the name matches no section. Offline, bash 3.2 compatible.
 # Trailer: [test-block-merge-linked] passed=<n> failed=<n>
 set -uo pipefail
@@ -455,6 +455,29 @@ if sect candidate-404; then
   REF=custom/x XENV="FAKE_C404=999" t "a 404 see candidate is skipped on the script path" 0 see999.md "bash scripts/lead-merge.sh 5"
   REF=custom/x C9="$T/c9-custom.json" XENV="FAKE_C404=999" t "a 404 candidate beside the linking one still refuses" 2 both.md "gh pr merge 5" "$MP"
   REF=custom/x XENV="FAKE_C502=999" t "any other candidate read failure refuses" 2 refs999.md "gh pr merge 5" "$MR" "candidate issue #999"
+fi
+
+if sect candidate-bound; then
+  mkb refs8.md 'Refs #101, #102, #103, #104, #105, #106, #107, #108' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests pass' "$AE"
+  mkb refs9.md 'Refs #101, #102, #103, #104, #105, #106, #107, #108, #109' '' "$AS" '- [x] <!-- ac:1 --> **ac:1** the tests pass' "$AE"
+  REF=custom/x t "8 candidate issues in the header pass" 0 refs8.md "gh pr merge 5"
+  REF=custom/x t "more than 8 candidate issues are refused" 2 refs9.md "gh pr merge 5" "$MR" "more than 8 candidate issues"
+  if grep -q '/issues/10[0-9]/comments' "$T/calls"; then echo "FAIL: the 9 candidates were refused after a candidate read"; FAIL=$((FAIL+1)); else echo "PASS: the 9 candidates were refused before any candidate read"; PASS=$((PASS+1)); fi
+fi
+
+if sect directory-forms; then
+  TG="$T/o/target"; OT="$T/o/other"; TR="$T/o/trail"; TR2="$T/o/trail  "
+  mkdir -p "$T/o"
+  clone "$TG" o/target; clone "$OT" o/other; clone "$TR" o/other; clone "$TR2" o/target
+  LMS="bash scripts/lead-merge.sh 5"; CD="cannot be determined"; PA="BLOCKED by pr-acceptance gate"
+  RES="FAKE_RESOLVE=1"; OTHER_OK="$RES FAKE_OTHER_BODY=$T/linked-ok.md"
+  for form in "cd $OT && chdir $TG && $LMS" "noglob cd $TG && $LMS" "nocorrect cd $TG && $LMS" "time -p cd $TG && $LMS" "cd $OT && noglob chdir $TG && $LMS"; do
+    WD="$OT" XENV="$OTHER_OK" t "directory form refused: ${form%%bash scripts*}" 2 linked-ok.md "$form" "$CD"
+  done
+  WD="$OT" XENV="$OTHER_OK" t "a direct merge after chdir must name -R" 2 linked-ok.md "chdir $TG && gh pr merge 5" "must name its repository"
+  WD="$OT" XENV="$OTHER_OK" t "control: a plain cd is judged on the target" 2 linked-noblock.md "cd $TG && $LMS" "$PA"
+  WD="$OT" XENV="$OTHER_OK" t "a quoted cd target keeps its trailing blanks" 2 linked-noblock.md "cd \"$TR2\" && $LMS" "$PA"
+  on_repo "the trailing-blank directory reads o/target only" o/target
 fi
 
 # the incident of #861: the prefix of the working directory decided the link, so a linked pull request with nothing in its body merged
