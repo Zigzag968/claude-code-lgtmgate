@@ -196,8 +196,8 @@ if sect bounded; then
   expect_eq "a forced candidate: pull request, candidate comments, review comments: 3 reads" "$(reads)" 3
   REF=custom/x C9="$T/c9-custom.json" t "a forced branch recorded in the candidate's list: linked, refused" 2 cand.md "gh pr merge 5" "BLOCKED by merge-path gate"
   expect_eq "a forced candidate that links: 2 reads (the refusal needs no review read)" "$(reads)" 2
-  t "the script path of a linked PR reads the pull request and the target config" 0 linked-ok.md "bash scripts/lead-merge.sh 5"
-  expect_eq "linked script path: 2 reads" "$(reads)" 2
+  t "the script path of a linked PR reads the pull request and the target config (base, then default)" 0 linked-ok.md "bash scripts/lead-merge.sh 5"
+  expect_eq "linked script path: 3 reads" "$(reads)" 3
   TIMEOUT="$(jq -r '[.. | objects | select((.command // "") | contains("block-merge-unchecked.sh")) | .timeout][0]' "$ROOT/hooks/plugin-hooks.json")"
   expect_eq "the hook timeout in hooks/plugin-hooks.json is 30 (is '$TIMEOUT')" "$TIMEOUT" 30
   START=$SECONDS
