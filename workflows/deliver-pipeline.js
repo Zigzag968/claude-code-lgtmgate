@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.63', cutFrom: '1f8fc9c' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.65', cutFrom: '9378924' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -4540,6 +4540,31 @@ const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can
 // The plan-check judge's input (#727): the plan text, then the criteria. The verdict is the judge's (haiku); a test pins what reaches it.
 // One line per non-gate box: its id, type, expected exit code and command, which the plan text does not carry (P-29).
 // `skipIds` (#808): the boxes unchanged since the published list, which are not judged again.
+// #803: the written way out of the observed-payload rule. The line is read by script (unverifiedAssumptionIssues); the model
+// still judges whether the named box really exercises the reader. A real payload stays required whenever it can be captured read-only.
+const UNVERIFIED_ASSUMPTION_FORMAT = 'unverified-assumption: <external input> — reader ac:<N> — <why no payload could be captured read-only here>'
+const UNVERIFIED_ASSUMPTION_RULE = `WAY OUT when no REAL payload can be captured read-only: cite a committed capture fixture, or a reconstructed one labelled as reconstructed; else write at column 0 of the plan the line \`${UNVERIFIED_ASSUMPTION_FORMAT}\`, where ac:<N> is a command box (not a human gate) that runs the reader of that input. The line is read by script. A real example is still required whenever it can be captured read-only.`
+function unverifiedAssumptionIssues(plan, entries) {
+  if (!Array.isArray(entries)) return { issues: [], declared: [] }
+  const issues = []
+  const declared = []
+  const prefix = 'unverified-assumption:'
+  for (const line of String(plan).split('\n')) {
+    if (!line.toLowerCase().startsWith(prefix)) continue
+    const parts = line.slice(prefix.length).trim().split(' — ')
+    const reader = parts.length >= 3 ? parts[1].trim() : ''
+    const digits = reader.toLowerCase().startsWith('reader ac:') ? reader.slice('reader ac:'.length) : ''
+    const id = digits !== '' && [...digits].every((c) => c >= '0' && c <= '9') ? Number(digits) : 0
+    const reason = parts.slice(2).join(' — ').trim()
+    const entry = id > 0 && parts[0].trim() !== '' && reason !== '' ? entries[id - 1] : null
+    if (entry && entry.humanGate !== true && typeof entry.command === 'string' && entry.command.trim() !== '') {
+      declared.push({ input: parts[0].trim(), id, reason })
+    } else {
+      issues.push(`The line \`${line.trim()}\` is not a usable declaration: it must read \`${UNVERIFIED_ASSUMPTION_FORMAT}\` and ac:<N> must be an acceptance box that is not a human gate and carries a command; see docs/consumer-reference.md (plan-unverified-assumption-refused).`)
+    }
+  }
+  return { issues, declared }
+}
 function boxFormLines(entries, skipIds = []) {
   const lines = []
   ;(Array.isArray(entries) ? entries : []).forEach((entry, index) => {
@@ -4562,16 +4587,18 @@ function hideAcceptedGates(plan, entries, accepted) {
   }).join('\n')
 }
 // `accepted` (#808): { version, ids } of the boxes identical to the latest published list, or null.
-function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries, accepted, fencePlan) {
+function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries, accepted, fencePlan, declared = []) {
   const kept = accepted && accepted.ids.length > 0 ? accepted : null
   const boxes = boxFormLines(entries, kept ? kept.ids : [])
   return `You are a cheap, binary conformance gate on Sam's plan for issue #${issueNumber} — verify it against the plan text below (authoritative; do NOT re-read the issue from GitHub).\n\n` +
     `PLAN:\n${fencePlan(kept ? hideAcceptedGates(plan, entries, kept) : plan)}\n\n` +
     (boxes.length > 0 ? `BOXES (the type, the expected exit code and the command of each non-gate box; judge BOX FORM on these):\n${boxes.join('\n')}\n\n` : '') +
-    `Verify: (1) a corpus/asset spec is cited when one exists, for human-facing/asset lanes; (2) any external interface is cited from a REAL observed payload, never reconstructed; (3) human-facing/asset lanes have a written output example + named content contracts. Lanes with no human-facing/asset deliverable (pure backend/mechanical) auto-pass item (3) as N/A.\n` +
+    `Verify: (1) a corpus/asset spec is cited when one exists, for human-facing/asset lanes; (2) any external interface is cited from a REAL observed payload, never reconstructed${declared.length > 0 ? ' (EXCEPTION: an input listed under DECLARED UNVERIFIED INPUTS was declared on a script-checked line; for those only, (2) is met when the named box command runs the reader of that input and a reason is given, else NOT_CONFORMING; every other external interface still needs a REAL observed payload)' : ''}; (3) human-facing/asset lanes have a written output example + named content contracts. Lanes with no human-facing/asset deliverable (pure backend/mechanical) auto-pass item (3) as N/A.\n` +
     `(4) CONFORMANCE COMPLETENESS: the plan MUST contain an acceptance-checklist section. A criterion is an ORPHAN only when it names a concrete deliverable or behavior that no plan step addresses => NOT_CONFORMING (list each orphan in issues). Standard boilerplate verification criteria — full regression/test suite green, lint clean, format-check clean, scope-guard/diff-stat checks — are gate-level (satisfied by the project's own build/test/format commands, never authored as a dedicated plan step) and are EXEMPT from this check; never flag them as orphans. No acceptance-checklist section at all => NOT_CONFORMING.\n` +
     `(5) ACCEPTANCE PROOF CHECK: NOT_CONFORMING (list each offending item in issues) when an acceptance item has no executed command with its verbatim quoted output in the plan (Proof log), or is phrased as an external-world state or a "no known X" / "absence of Y" claim about anything outside the diff. EXEMPTION: a read-only confirmation of an action that was already authorized and executed (a run-status query, a policy read, a log read) is conforming although it reads the outside world, when its Proof-log entry is its command (with the verbatim output when the action happened before planning and the command can run in the worktree, otherwise the command alone with the words "not runnable at planning") and the item text cites the earlier human decision inline; every other external-world state and every "no known X" claim stays NOT_CONFORMING. When you refuse a read-only confirmation item for a missing inline citation or command, put the REWRITTEN item (text with the inline citation, plus the command) in \`issues\`, so Sam can paste it in the amendment round. ${readOnlyRule} ${humanGateNote}\n` +
     `(6) MINIMALITY: for each mechanism the plan adds (guard, flag, module, config key, test class), name the stated need in the issue or the captured real defect it answers. A mechanism with no traceable need is listed in \`issues\` (name the mechanism) and the verdict is NOT_CONFORMING. EXEMPT: the issue's own acceptance items and standard boilerplate (suite green, scope guard); a speculative "might happen later" need does not count as a stated need.\n` +
+    (declared.length > 0 ? `DECLARED UNVERIFIED INPUTS:\n${declared.map((d) => `- ${d.input} (reader box ac:${d.id}): ${d.reason}`).join('\n')}\n` : '') +
+    `${UNVERIFIED_ASSUMPTION_RULE}\n` +
     (kept ? `UNCHANGED BOXES (published list version ${kept.version}): ${kept.ids.map((id) => `ac:${id}`).join(', ')} were accepted when that version was published and are identical now. Do not judge them again: no issue about their wording, their human-gate tag, their form or their Proof log entry. Judge every other box and the rest of the plan as above.\n` : '') +
     `Return { verdict: 'CONFORMING'|'NOT_CONFORMING', issues: string[] } — issues empty when CONFORMING.`
 }
@@ -4620,7 +4647,7 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
     `\`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@.pipeline/issue-${issue}-comment.md\`; otherwise create it with \`gh issue comment ${issue} --body-file .pipeline/issue-${issue}-comment.md\`. Reuse the id returned by the listing; never reconstruct it. Never stack a second plan comment on the issue. ` +
     `Then return GO/NO-GO, the COMPLETE text of the artifact in the \`plan\` field (NEVER a summary or pointer to the artifact; the plan gate judges only this field and refuses a plan lacking an acceptance item's line, see the ACCEPTANCE ITEMS RULE below), and the artifact path in \`planPath\` (use "${planPath}"), and \`targetFiles\`: the worktree-RELATIVE paths your steps modify, delete or create (repo-relative, no absolute path, no \`..\`; at most 25 paths, more is refused; when your plan touches no file, return an empty list AND write the line \`targetFiles: none\` in the plan). ${ACCEPTANCE_ITEMS_RULE}\n\n` +
     `OUTPUT-SPEC GATE: if this is a human-facing deliverable (asset/render/copy/UI-visible), the plan MUST start from a concrete OUTPUT EXAMPLE with named content contracts, and MUST cite any existing corpus/asset spec (precedent: a similar prior deliverable, if one exists). If no spec exists, propose the contract for human validation — do not skip it.\n` +
-    `OBSERVED-INTERFACES RULE: any step consuming an external interface MUST cite a REAL observed payload. REUSE a provided field (e.g. \`qr_url\`) over reconstructing it — reconstruction is a plan defect.\n` +
+    `OBSERVED-INTERFACES RULE: any step consuming an external interface MUST cite a REAL observed payload. REUSE a provided field (e.g. \`qr_url\`) over reconstructing it — reconstruction is a plan defect. ${UNVERIFIED_ASSUMPTION_RULE}\n` +
     `VERSION RULE: do NOT bump .claude-plugin/plugin.json or the BUILD line; the Lead's scripts/lead-merge.sh bumps at merge time.${designStepBlock}${frozenBlock}${fixBlock}${auditFixBlock}${reviewFixBlock}`
 }
 
@@ -4739,7 +4766,12 @@ if (after('plan', entryStage)) {
       const fileIssues = itemEntries && artifactSeen && artifactSeen.itemsFile
         ? frozenItemsFileIssues({ issue, entries: itemEntries, reasons: sam.listChangeReasons, line: artifactSeen.itemsFile, hash: sha256Hex })
         : []
-      const scriptIssues = itemsAbsentIssues.concat(itemIssues, targetIssues, documentIssues, proofIssues, listIssues, absentIssues, fileIssues)
+      const assumption = unverifiedAssumptionIssues(sam.plan, itemEntries)
+      const scriptIssues = itemsAbsentIssues.concat(itemIssues, targetIssues, documentIssues, proofIssues, listIssues, absentIssues, fileIssues, assumption.issues)
+      if (assumption.issues.length > 0) {
+        trace.push(`plan-unverified-assumption-refused:${planPass}`)
+        log('Plan-verification gate: an `unverified-assumption` line is not usable — refusing without a plan-check call')
+      }
       if (fileIssues.length > 0) {
         trace.push(`plan-items-file-refused:${planPass}`)
         log(`Plan-verification gate: ${fileIssues.length} items data file problem(s) found by the script — refusing without a plan-check call`)
@@ -4796,7 +4828,7 @@ if (after('plan', entryStage)) {
           }
         : await callAgentSafe(
         'planCheck',
-        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted, (text) => defence('plan', text)),
+        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted, (text) => defence('plan', text), assumption.declared),
         { schema: PLAN_CHECK, label: `plan-check-${issue}-${planPass}`, model: 'haiku' },
         planPass,
       )

@@ -20,10 +20,11 @@ case "$*" in
   "pr view"*|"api graphql"*) echo "fake gh: $* must not be called" >&2; exit 97 ;;
   "api repos/"*"/pulls?state=open"*) echo 5 ;;
   "api repos/"*"/issues/"*"/comments"*) cat "$FAKE_COMMENTS" ;;
+  "api repos/"*"/contents/.claude/pipeline.config.json"*) echo '{}' ;;
   "api repos/"*"/pulls/5") python3 -c '
 import json, sys
 body = open(sys.argv[1], encoding="utf-8", errors="surrogateescape").read()
-print(json.dumps({"body": body, "head": {"ref": sys.argv[2], "sha": open(sys.argv[3]).read().strip()}}))' "$FAKE_BODY" "${FAKE_REF:-feat/x}" "$FAKE_HEAD" ;;
+print(json.dumps({"body": body, "head": {"ref": sys.argv[2], "sha": open(sys.argv[3]).read().strip()}, "base": {"ref": "main"}}))' "$FAKE_BODY" "${FAKE_REF:-feat/x}" "$FAKE_HEAD" ;;
   *) echo "fake gh: unexpected: $*" >&2; exit 99 ;;
 esac
 FAKE

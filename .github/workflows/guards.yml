@@ -58,6 +58,9 @@ jobs:
         run: bash tests/templates/test-canonical-guards.sh
       - name: Offline flow suite
         run: node scripts/run-flow-suite.cjs
+      - name: Unverified-assumption way out (plan gate)
+        run: |
+          for c in accepted undeclared no-reader way-out; do node tests/scripts/test-unverified-assumption.cjs $c; done
       - name: Offline record/replay harness (raw fixtures, real parsers)
         run: node scripts/run-offline.cjs --all fixtures
       - name: run-offline self-test
@@ -270,6 +273,11 @@ jobs:
         run: bash tests/hooks/test-block-merge-unchecked.sh
       - name: block-merge hook, linked pull requests regression test
         run: bash tests/hooks/test-block-merge-linked.sh
+      - name: block-merge hook, adoption gate regression test
+        run: |
+          for c in no-config-open-box no-config-no-review config-502 config-on-base config-default-only; do
+            bash tests/hooks/test-block-merge-adoption.sh "$c" || exit 1
+          done
       - name: probe eval cases offline validation
         run: bash tests/scripts/test-probe-evals.sh
       - name: gate-check script regression test
