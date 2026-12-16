@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Regression test for #931: the merge script judges the commits it did not review by their tree, not by their subject or parents, and
 # no python3 of the ready-replay or plugin-versions scripts imports a json.py of the current directory. Offline.
-# Usage: test-merge-own-commits.sh [<case>]   (local-ahead, merge-extra, bump-subject, pyshadow; exit 2 on another name)
+# Usage: test-merge-own-commits.sh [<case>]   (local-ahead, merge-extra, merge-lines, bump-subject, bump-lines, messages, pyshadow; exit 2 on another name)
 # Cases: local-ahead  a local commit above origin/<head> that is not the script's own refuses the merge before any push, an own bump
 #                     commit stays accepted and is pushed;
 #        merge-extra  review_own_commits_only accepts a plain merge of the base and a merge whose version conflict is resolved, and
 #                     refuses a merge of the base that also adds a file;
+#        merge-lines  a merge of the base that also changes a version file outside its version line is refused;
 #        bump-subject a commit with the bump subject touching another file is refused on the normal and the dependency-update path;
+#        bump-lines   a bump-subject commit that changes a version file outside its version line, or renames a file onto one, is refused
+#                     on both paths, and a genuine bump of both version lines is accepted on both;
+#        messages     the three lead-merge.sh refusals that ask for a fix and a re-run say the new head must be reviewed;
 #        pyshadow     a json.py in the current directory is not run by plugin-versions.sh nor ready-replay.sh.
 set -uo pipefail
 # repo-bound GIT_* variables leak in from a hook; a scratch repo must not act on the surrounding repo (#687)
@@ -15,8 +19,8 @@ for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ONLY="${1:-}"
 case "$ONLY" in
-  ''|local-ahead|merge-extra|bump-subject|pyshadow) ;;
-  *) echo "unknown case: $ONLY (local-ahead, merge-extra, bump-subject, pyshadow)" >&2; exit 2 ;;
+  ''|local-ahead|merge-extra|merge-lines|bump-subject|bump-lines|messages|pyshadow) ;;
+  *) echo "unknown case: $ONLY (local-ahead, merge-extra, merge-lines, bump-subject, bump-lines, messages, pyshadow)" >&2; exit 2 ;;
 esac
 # shellcheck source=lib/harness.sh
 . "$ROOT/tests/scripts/lib/harness.sh"
@@ -44,6 +48,12 @@ scratch() {
 }
 # bump_files <dir>: the version line of plugin.json moves to 9.9.9
 bump_files() { ( cd "$1" && sed -i.bak 's/0.8.80/9.9.9/' .claude-plugin/plugin.json && rm -f .claude-plugin/*.bak ); }
+
+dep() { # <reviewed>: lm_dep_before_push with die stubbed, HEAD = the checkout
+  ( cd "$R" && die() { echo "$*" >&2; exit 1; } && PR=7 && LM_DEP_HEAD="$1" && LM_BASE_SHA="$(git rev-parse main)" && export PR LM_DEP_HEAD LM_BASE_SHA && lm_dep_before_push ) >/dev/null 2>&1
+}
+# own_ok: review_own_commits_only from the first parent of HEAD, in $R
+own_ok() { ( cd "$R" && review_own_commits_only "$(git rev-parse HEAD^1)" HEAD main ) >/dev/null 2>&1; }
 
 if want local-ahead; then
   D="$(setup local-ahead)"; : > "$D/comments.keep"
@@ -78,10 +88,19 @@ if want merge-extra; then
     && ok "merge-extra: a merge whose conflicting version file is resolved is accepted" || bad "merge-extra conflict: refused"
 fi
 
+if want merge-lines; then
+  # a merge of the base is judged by its lines: a version file is trusted for its version line only (#931)
+  scratch ml-code; ( cd "$R" && git merge -q --no-commit --no-ff main && echo 'unreviewed()' >> workflows/deliver-pipeline.js && git add -A && git commit -qm 'Merge main' ) >/dev/null 2>&1
+  own_ok && bad "merge-lines: a merge adding code to deliver-pipeline.js was accepted" || ok "merge-lines: a merge adding a code line to deliver-pipeline.js is refused"
+  scratch ml-key; ( cd "$R" && git merge -q --no-commit --no-ff main && sed -i.bak 's/"x": 1/"x": 1,\n  "y": 2/' .claude-plugin/plugin.json && rm -f .claude-plugin/*.bak && git add -A && git commit -qm 'Merge main' ) >/dev/null 2>&1
+  own_ok && bad "merge-lines: a merge adding a key to plugin.json was accepted" || ok "merge-lines: a merge adding a second key line to plugin.json is refused"
+  scratch ml-tail; ( cd "$R" && git merge -q --no-commit --no-ff main && printf "const BUILD = { version: '9.9.9' }; evil()\n" > workflows/deliver-pipeline.js && git add -A && git commit -qm 'Merge main' ) >/dev/null 2>&1
+  own_ok && bad "merge-lines: a BUILD line carrying code was accepted" || ok "merge-lines: a BUILD line with code after the object is refused"
+  scratch ml-ok; ( cd "$R" && git merge -q --no-commit --no-ff main && sed -i.bak "s/0.8.80/9.9.9/" workflows/deliver-pipeline.js && rm -f workflows/*.bak && git add -A && git commit -qm 'Merge main' ) >/dev/null 2>&1
+  own_ok && ok "merge-lines: a merge that moves only the BUILD version line is accepted" || bad "merge-lines: a version-line-only merge was refused"
+fi
+
 if want bump-subject; then
-  dep() { # <reviewed>: lm_dep_before_push with die stubbed, HEAD = the checkout
-    ( cd "$R" && die() { echo "$*" >&2; exit 1; } && PR=7 && LM_DEP_HEAD="$1" && LM_BASE_SHA="$(git rev-parse main)" && export PR LM_DEP_HEAD LM_BASE_SHA && lm_dep_before_push ) >/dev/null 2>&1
-  }
   scratch bump
   echo changed > "$R/p"; bump_files "$R"
   ( cd "$R" && git add -A && git commit -qm 'chore: bump 9.9.9 (lead-merge)' ) >/dev/null 2>&1
@@ -94,6 +113,34 @@ if want bump-subject; then
   rev="$(git -C "$R" rev-parse HEAD^)"
   ( cd "$R" && review_own_commits_only "$rev" HEAD main ) && dep "$rev" \
     && ok "bump-subject: a bump commit touching only the version file passes both paths" || bad "bump-subject: a genuine bump commit was refused"
+fi
+
+if want bump-lines; then
+  scratch bl-code
+  bump_files "$R"; echo 'unreviewed()' >> "$R/workflows/deliver-pipeline.js"
+  ( cd "$R" && git add -A && git commit -qm 'chore: bump 9.9.9 (lead-merge)' ) >/dev/null 2>&1
+  rev="$(git -C "$R" rev-parse HEAD^)"
+  ( cd "$R" && review_own_commits_only "$rev" HEAD main ) && bad "bump-lines: normal path accepted code added to deliver-pipeline.js" \
+    || ok "bump-lines: the normal path refuses a bump subject adding a code line to a version file"
+  dep "$rev" && bad "bump-lines: dependency path accepted code added to deliver-pipeline.js" || ok "bump-lines: the dependency path refuses a bump subject adding a code line to a version file"
+  scratch bl-rename
+  ( cd "$R" && cp workflows/deliver-pipeline.js p && git rm -q workflows/deliver-pipeline.js && git add -A && git commit -qm 'feat: move' \
+    && mkdir -p workflows && git mv p workflows/deliver-pipeline.js && git commit -qm 'chore: bump 9.9.9 (lead-merge)' ) >/dev/null 2>&1
+  rev="$(git -C "$R" rev-parse HEAD^)"
+  ( cd "$R" && review_own_commits_only "$rev" HEAD main ) && bad "bump-lines: normal path accepted a rename onto a version file" \
+    || ok "bump-lines: the normal path refuses a bump subject renaming a file onto a version file"
+  dep "$rev" && bad "bump-lines: dependency path accepted a rename onto a version file" || ok "bump-lines: the dependency path refuses a bump subject renaming a file onto a version file"
+  scratch bl-ok
+  bump_files "$R"; sed -i.bak "s/.*/const BUILD = { plugin: 'lgtmgate', version: '9.9.9', cutFrom: 'abc1234' }/" "$R/workflows/deliver-pipeline.js"; rm -f "$R"/workflows/*.bak
+  ( cd "$R" && git add -A && git commit -qm 'chore: bump 9.9.9 (lead-merge)' ) >/dev/null 2>&1
+  rev="$(git -C "$R" rev-parse HEAD^)"
+  ( cd "$R" && review_own_commits_only "$rev" HEAD main ) && dep "$rev" \
+    && ok "bump-lines: a genuine bump of both version lines passes both paths" || bad "bump-lines: a genuine bump commit was refused"
+fi
+
+if want messages; then
+  [ "$(command grep -cF 'have the new head reviewed' "$ROOT/scripts/lead-merge.sh")" -eq 3 ] \
+    && ok "messages: the three fix-and-re-run refusals say the new head must be reviewed" || bad "messages: lead-merge.sh does not carry three 'have the new head reviewed'"
 fi
 
 if want pyshadow; then
