@@ -26,7 +26,7 @@ A replay comment whose verdict states a proof outcome starts with one machine li
 ```
 
 - `sha`: the commit proved. `base`: the base tip merged into it. `tree`: the git tree of `sha`. `list`: the frozen list version.
-- `keys`: the first 16 hex digits of the sha256 of the JSON array of `replayPrepare`, `replayEnv`, `replayTimeout` and `testPaths`, defaults applied.
+- `keys`: the first 16 hex digits of the sha256 of the JSON array of `replayPrepare`, `replayEnv`, `replayTimeout`, `testPaths` and `replayPath`, defaults applied.
 - `sandbox`: `no` when the replay ran outside the harness sandbox, `yes` inside it (the ready replay only).
 - `verdict`: `green`; `red` (`replay-red`, `replay-timeout`, `replay-fixture`); `proof-wrong` (`replay-hollow` on the merge replay; a wrong proof on the ready replay, Ready replay). `red`: the refused box ids, or `none`; a refused fixture box is named too.
 - `codes`: `id:expected:first:final:old` per red box, comma separated, `-` for a code that does not exist; the field is there when `red` names a box.
@@ -111,6 +111,8 @@ Only these variables of the launching session reach a command: `HOME`, `PATH`, `
 
 Inside a sandbox (ready replay), these reach the commands too: `SANDBOX_RUNTIME`; the certificate variables `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `PIP_CERT`, `GIT_SSL_CAINFO`, `AWS_CA_BUNDLE`, `CARGO_HTTP_CAINFO`, `DENO_CERT`, `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE`, `NIX_SSL_CERT_FILE`; the proxy variables `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY`, `FTP_PROXY`, `RSYNC_PROXY`, `GRPC_PROXY`, `http_proxy`, `https_proxy`, `no_proxy`, `all_proxy`, `ftp_proxy`, `grpc_proxy`, `DOCKER_HTTP_PROXY`, `DOCKER_HTTPS_PROXY`, `CLOUDSDK_PROXY_ADDRESS`, `CLOUDSDK_PROXY_PORT`, `CLOUDSDK_PROXY_TYPE`, `CLOUDSDK_PROXY_USERNAME`, `CLOUDSDK_PROXY_PASSWORD`; and `GIT_SSH_COMMAND`, `SRT_SSH_PROXY_COMMAND`, `GIT_CONFIG_PARAMETERS`.
 
+After `replayPrepare`, the existing folders of `replayPath` (relative to the clone) come first on `PATH` of every command, so a tool the preparation installed there is found (a Python venv: `.venv/bin`). With the key absent, `PATH` is unchanged. An absolute path or a `..` segment is refused by the config reader, a folder that resolves outside the clone (a symbolic link) is the refusal `replay-config`. Like the other replay keys it is read from the default branch, so the pull request that adds the key does not use it in its own replay.
+
 What is not cleaned: the tools found on `PATH`, the caches under the real `HOME`, the credentials those give access to, and the files a box leaves in the clone for the next box.
 
 ## Empty `replayPrepare`
@@ -135,7 +137,7 @@ When `replayPrepare` is empty and every command box is red, the replay refuses `
 - A background process survives: the process group is killed at the timeout only, and a detached process or a killed replay process leaves the clone behind.
 - The sandbox detection reads the `SANDBOX_RUNTIME` variable only.
 - A waived fixture box stays open.
-- A tool installed by `replayPrepare` is not on `PATH` of the commands (#791).
+- The folders of `replayPath` are checked once, after `replayPrepare`: a link a box creates later is not seen.
 - The replay has no global duration bound.
 - A required check that reads the ticks of the body cannot pass before the merge.
 - A record is a pull request comment, not a signed statement: a record forged under the merging account is not covered.

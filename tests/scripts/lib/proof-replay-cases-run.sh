@@ -51,7 +51,7 @@ case_config() {
   rlist 'change|0|bash t.sh' 'non-regression|0|test -f prep.txt'; rbody; rrun
   expect_merge "config: the settings are those of the default branch, a branch-only value is ignored"
   defaults="$(printf '{}' | node "$ROOT/scripts/lib/proof-replay.cjs" config 2>/dev/null)"
-  check_that "config: a missing key takes its default" test "$defaults" = '{"replayPrepare":"","replayEnv":[],"replayTimeout":600,"testPaths":[]}'
+  check_that "config: a missing key takes its default" test "$defaults" = '{"replayPrepare":"","replayEnv":[],"replayTimeout":600,"testPaths":[],"replayPath":[]}'
   rsetup config-bad; rcfg '{"replayTimeout": "soon"}'; rlist 'change|0|bash t.sh'; rbody; rrun
   expect_refusal "config: a wrong type refuses before any push" replay-config 3
   check_that "config: nothing pushed" test ! -s "$D/pushes"
@@ -103,6 +103,22 @@ case_env() {
     'non-regression|0|test "$(git log -1 --format=%s)" = "chore: bump 0.8.81 (lead-merge)"'
   rbody; OFFLINE_STRICT=1 MY_ALLOWED=yes rrun
   expect_merge "env: fresh clone of the pushed SHA, allow-listed variables only, real HOME and inherited PATH"
+}
+
+case_path() {
+  local prep="mkdir -p tools/bin && echo '#!/bin/sh' > tools/bin/faketool && echo 'echo ok' >> tools/bin/faketool && chmod +x tools/bin/faketool"
+  local reduced
+  reduced="$(dirname "$(command -v node)"):/usr/bin:/bin"
+  rsetup path
+  DIRECT_PATH="$reduced" direct "{\"replayPrepare\": \"$prep\", \"replayPath\": [\"tools/bin\"]}" faketool
+  check_that "path: a tool prepared in a declared folder is found on a reduced PATH" test "$rc" -eq 0
+  DIRECT_PATH="$reduced" direct "{\"replayPrepare\": \"$prep\"}" faketool
+  check_that "path: with the key absent the same command fails closed" test "$rc" -eq 1 && check_that "path: the failure is a proof refusal" grep -qF replay-red "$D/direct.out"
+  check_that "path: an absolute folder is refused by the config reader" test "$(printf '{"replayPath":["/usr/bin"]}' | node "$ROOT/scripts/lib/proof-replay.cjs" config >/dev/null 2>&1; echo $?)" = 1
+  check_that "path: a .. segment is refused by the config reader" test "$(printf '{"replayPath":["a/../b"]}' | node "$ROOT/scripts/lib/proof-replay.cjs" config >/dev/null 2>&1; echo $?)" = 1
+  check_that "path: a missing key reads as an empty list" test "$(printf '{}' | node "$ROOT/scripts/lib/proof-replay.cjs" config | grep -c '"replayPath":\[\]')" = 1
+  DIRECT_PATH="$reduced" direct '{"replayPrepare": "mkdir -p tools && ln -s / tools/bin", "replayPath": ["tools/bin"]}' true
+  check_that "path: a symlink out of the clone is a replay-config refusal, exit 3" test "$rc" -eq 3 -a "$(cut -f1 "$D/direct.out")" = replay-config
 }
 
 case_sandbox() {
