@@ -19,7 +19,7 @@ fresh() {
   mkdir -p "$scratch/workflows" "$scratch/scripts/lib" "$scratch/scripts/runtime" "$scratch/hooks" "$scratch/docs"
   cp "$ROOT/workflows/deliver-pipeline.js" "$scratch/workflows/"
   cp "$ROOT/scripts/runtime/agent-context.cjs" "$scratch/scripts/runtime/"
-  cp "$ROOT/scripts/lib/agent-context-text.cjs" "$ROOT/scripts/lib/agent-context-lanes.cjs" "$scratch/scripts/lib/"
+  cp "$ROOT/scripts/lib/agent-context-text.cjs" "$ROOT/scripts/lib/agent-context-lanes.cjs" "$ROOT/scripts/lib/no-ci-gate.sh" "$scratch/scripts/lib/"
   cp "$ROOT"/hooks/*.sh "$scratch/hooks/"
   cp "$ROOT/docs/consumer-reference.md" "$scratch/docs/"
   cp "$ROOT/scripts/consumer-reference-baseline.json" "$scratch/scripts/"

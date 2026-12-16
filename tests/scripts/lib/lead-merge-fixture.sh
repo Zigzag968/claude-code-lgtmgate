@@ -84,6 +84,15 @@ case "$1 $2" in
     [ "${FAKE_LOGIN:-lead}" != unreadable ] || { echo "gh: HTTP 502" >&2; exit 1; }
     echo "${FAKE_LOGIN:-lead}" ;;
   "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit | replayonly | rulesetreplay
+    case "$2" in */protection*) ;; *) # the branch read of the no-CI gate (#771), `--jq .protected`: FAKE_BRANCH_READ = true | false | 403 | 404 | 500 | empty; default follows FAKE_PROTECTION (a protection or a ruleset = true)
+      br="${FAKE_BRANCH_READ:-}"
+      if [ -z "$br" ]; then case "${FAKE_PROTECTION:-classic}" in classic|classic2|replayonly|ruleset|rulesetreplay) br=true ;; *) br=false ;; esac; fi
+      case "$br" in
+        true|false) echo "$br"; exit 0 ;;
+        empty) exit 0 ;;
+        404) echo '{"message":"Branch not found","status":"404"}'; echo "gh: Branch not found (HTTP 404)" >&2; exit 1 ;;
+        *) echo "gh: HTTP $br" >&2; exit 1 ;;
+      esac ;; esac
     case "${FAKE_PROTECTION:-classic}" in
       classic) echo '{"strict":true,"contexts":["ci"],"checks":[{"context":"ci","app_id":null}]}' ;;
       classic2) echo '{"strict":true,"contexts":["ci","guards"],"checks":[{"context":"ci","app_id":null},{"context":"guards","app_id":null}]}' ;;
@@ -94,9 +103,31 @@ case "$1 $2" in
       ratelimit) echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1 ;;
       *) echo '{"message":"Branch not protected","status":"404"}'; echo "gh: Branch not protected (HTTP 404)" >&2; exit 1 ;;
     esac ;;
+  "api repos/o/r/commits/"*"/check-runs"*|"api repos/o/r/commits/"*"/status"*) # no-CI proof reads (#771): FAKE_REVIEWED_CI for FAKE_REVIEWED_SHA, FAKE_HEAD_CI for any other sha = none (default) | run | status | replay | error | truncated
+    csha="${2#repos/o/r/commits/}"; csha="${csha%%/*}"
+    if [ "$csha" = "${FAKE_PRHEAD_SHA:-x}" ]; then ci="${FAKE_PRHEAD_CI:-none}" # the head of the PR before the script push (#771)
+    elif [ "$csha" = "${FAKE_REVIEWED_SHA:-x}" ]; then ci="${FAKE_REVIEWED_CI:-none}" # the reviewed head, when the pushed sha differs (#771)
+    else ci="${FAKE_HEAD_CI:-none}"; fi
+    case "$ci:$2" in # error: both reads fail; runs-error / status-error: one read alone fails
+      error:*|runs-error:*/check-runs*|status-error:*/status*) echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1 ;;
+    esac
+    [ "$ci" != runs-error ] || ci=none; [ "$ci" != status-error ] || ci=none
+    case "$2" in
+      */check-runs*) # the lib asks `--jq .total_count`: answer the count
+        if [ "$ci" = run ]; then n=11; else n=0; fi
+        case "$*" in *--jq*) echo "$n" ;; *) echo "{\"total_count\":$n,\"check_runs\":[]}" ;; esac ;;
+      *)
+        case "$ci" in
+          status) echo '{"state":"success","statuses":[{"context":"ci/external","state":"success"}],"total_count":1}' ;;
+          replay) echo '{"state":"success","statuses":[{"context":"lgtmgate/proof-replay","state":"success"}],"total_count":1}' ;;
+          truncated) echo '{"state":"success","statuses":[{"context":"lgtmgate/proof-replay","state":"success"}],"total_count":3}' ;;
+          *) echo '{"state":"pending","statuses":[],"total_count":0}' ;;
+        esac ;;
+    esac ;;
   "api repos/o/r/rules/"*) # ruleset probe (#156): payload shape observed on a ruleset-protected branch
     case "${FAKE_PROTECTION:-classic}" in
       ruleset) echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"ci"}]},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;;
+      rulesetnoci) echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"non_fast_forward","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"pull_request","parameters":{"required_approving_review_count":0},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;;
       none403) echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
       rulesetreplay) echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lgtmgate/proof-replay"}]}}]' ;;
       *) echo '[]' ;;

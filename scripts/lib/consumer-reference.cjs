@@ -69,6 +69,8 @@ function extractConfig(root) {
     const body = assembler.slice(start, assembler.indexOf('\n}\n', start))
     for (const match of body.matchAll(/(?<![.\w])config\.([A-Za-z]+)/g)) names.add(match[1])
   }
+  // scripts/lead-merge.sh reads `noCi` (and `ciChecks`) from the base config through python's cfg.get("<key>")
+  for (const match of readText(root, 'scripts/lib/no-ci-gate.sh').matchAll(/\bcfg\.get\("([A-Za-z]+)"\)/g)) names.add(match[1])
   return sorted(names)
 }
 

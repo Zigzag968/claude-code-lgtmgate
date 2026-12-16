@@ -4,7 +4,8 @@
 
 # mkrc <dir>: a minimal root holding copies of what the rule reads.
 mkrc() {
-  mkdir -p "$1/workflows" "$1/templates" "$1/scripts/runtime" "$1/docs"
+  mkdir -p "$1/workflows" "$1/templates" "$1/scripts/runtime" "$1/scripts/lib" "$1/docs"
+  cp "$REPO_ROOT/scripts/lib/no-ci-gate.sh" "$1/scripts/lib/no-ci-gate.sh"
   cp "$REPO_ROOT/README.md" "$1/README.md"
   cp "$REPO_ROOT/docs/configuration.md" "$1/docs/configuration.md"
   cp "$REPO_ROOT/workflows/deliver-pipeline.js" "$1/workflows/deliver-pipeline.js"
