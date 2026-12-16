@@ -134,6 +134,10 @@
       "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=46778dcadbebee68de6b537f851a3ed7cfc1cf8d944611e37c7988885196aa48 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
       "verify": "VERIFY ok linesha=baa14752e2fc7aee44bab1ffa2eb8bd64a0f05f9add916a4ca8bb696060c74f4"
     },
+    "probe-123-pr-write-frozen-list-v1-r1": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=46778dcadbebee68de6b537f851a3ed7cfc1cf8d944611e37c7988885196aa48 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=baa14752e2fc7aee44bab1ffa2eb8bd64a0f05f9add916a4ca8bb696060c74f4"
+    },
     "probe-123-lines-ready-replay-r1": {
       "line": "PROBE name=lines exit=0 sha=37bcce7c6d45f6507337df4d2907e33af2b542ed1393e3752ad371966f1aba37 cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-01-01T01:00:00Z.1 0 no 0 -\"]}",
       "verify": "VERIFY ok linesha=6dd56686b2372f04642b97ee54f0684e74eeb009c45cd30203b7f4c79ad9c153"
