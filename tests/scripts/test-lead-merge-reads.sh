@@ -48,6 +48,35 @@ if want rules-paged; then
   D="$(setup paged-ok)"; FAKE_PROTECTION=rulespaged FAKE_LATE_NAME=guards FAKE_LATE_AFTER=0 run "$D" "$BASE/good.md"; rc=$?
   [ "$rc" -eq 0 ] && merged && grep -q 'pr checks 7 -R o/r --required' "$D/log" && ! grep -qF 'no-required-checks' "$D/out" \
     && ok "rules-paged: both pages read, the checks register, merged with --required" || bad "rules-paged ok (rc=$rc): $(tail -3 "$D/out")"
+  # a paged read that ends empty or half way is never "no rule" (#962): the script refuses, and so do both library functions
+  for m in emptytext halfread; do
+    D="$(setup "paged-$m")"; FAKE_PROTECTION=none404 FAKE_RULES=$m FAKE_BRANCH_READ=true run "$D" "$BASE/good.md"; rc=$?
+    cant_tell && ok "rules-paged: rules read '$m', base protected: refused" || bad "rules-paged-$m (rc=$rc): $(tail -3 "$D/out")"
+  done
+  mkdir -p "$BASE/fgh"
+  cat > "$BASE/fgh/gh" <<'GHEOF'
+#!/usr/bin/env bash
+case "$2" in
+  */protection/required_status_checks) echo "gh: Branch not protected (HTTP 404)"; exit 1 ;;
+  */rules/branches/*) case "$FAKE_RULES" in
+      emptytext) exit 0 ;;
+      halfread) echo '[{"type":"deletion"}]'; echo "gh: Not Found (HTTP 404)"; exit 1 ;;
+      pages) echo '[{"type":"deletion"}]'; echo '[]'; exit 0 ;;
+    esac ;;
+  *) echo true ;;
+esac
+GHEOF
+  chmod +x "$BASE/fgh/gh"
+  libcall() { # <function> <FAKE_RULES>: rc of the library function against the fake gh, in a clean shell
+    ( export PATH="$BASE/fgh:$PATH" REPO=o/r base_branch=main REPLAY_STATUS=lgtmgate/proof-replay FAKE_RULES="$2"
+      . "$ROOT/scripts/lib/no-ci-gate.sh"; . "$ROOT/scripts/lib/base-checks.sh"; "$1" >/dev/null 2>&1 )
+  }
+  for m in emptytext halfread; do
+    libcall base_requires_checks $m; r1=$?; libcall required_check_names $m; r2=$?
+    [ "$r1" -eq 2 ] && [ "$r2" -eq 2 ] && ok "rules-paged: '$m': base_requires_checks and required_check_names return 2" || bad "rules-paged-lib-$m (rc=$r1/$r2)"
+  done
+  libcall required_check_names pages; r1=$?
+  [ "$r1" -eq 0 ] && ok "rules-paged: two pages still read (rc 0)" || bad "rules-paged-lib-pages (rc=$r1)"
 fi
 
 if want protection-unreadable; then
@@ -59,6 +88,8 @@ if want protection-unreadable; then
     D="$(setup "unr-$c")"; FAKE_PROTECTION=none404 FAKE_CLASSIC=$c FAKE_RULES=unreadable FAKE_BRANCH_READ=true run "$D" "$BASE/good.md"; rc=$?
     cant_tell && ok "protection-unreadable: classic answer '$c', no rule readable, base protected: refused" || bad "unr-$c (rc=$rc): $(tail -3 "$D/out")"
   done
+  D="$(setup unr-notenabled)"; FAKE_PROTECTION=none404 FAKE_CLASSIC=notenabled FAKE_RULES=empty FAKE_BRANCH_READ=true run "$D" "$BASE/good.md"; rc=$?
+  mode_none && ! grep -qF "$NOTICE" "$D/out" && ok "protection-unreadable: Required status checks not enabled is conclusive none, even when the base reads protected" || bad "unr-notenabled (rc=$rc): $(tail -3 "$D/out")"
   D="$(setup unr-empty-rules)"; FAKE_PROTECTION=none404 FAKE_CLASSIC=notfound FAKE_RULES=empty FAKE_BRANCH_READ=true run "$D" "$BASE/good.md"; rc=$?
   cant_tell && ok "protection-unreadable: Not Found, no rule at all, base protected: refused" || bad "unr-empty-rules (rc=$rc): $(tail -3 "$D/out")"
   for b in 500 empty; do
@@ -192,6 +223,9 @@ if want texts; then
   lacks "lead-merge.sh header no longer says every issue found is checked" scripts/lead-merge.sh 'every issue found is checked'
   has "SKILL.md names the Branch not protected answer" skills/deliver/SKILL.md 'Branch not protected'
   has "consumer-reference.md has the protection-unreadable entry" docs/consumer-reference.md 'protection-unreadable'
+  has "consumer-reference.md names the not-enabled line" docs/consumer-reference.md 'gh: Required status checks not enabled (HTTP 404)'
+  has "consumer-reference.md names the observed source" docs/consumer-reference.md 'pr0d1r2/pklith/issues/116'
+  has "consumer-reference.md says the notice is printed for verdict no only" docs/consumer-reference.md 'require no check (verdict `no`)'
   has "guards.yml runs this suite" .github/workflows/guards.yml 'tests/scripts/test-lead-merge-reads.sh'
   has "counter-tests.tsv registers this suite" tests/counter-tests.tsv 'test-lead-merge-reads.sh'
 fi

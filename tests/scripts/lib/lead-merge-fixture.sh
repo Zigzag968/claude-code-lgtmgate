@@ -98,6 +98,7 @@ case "$1 $2" in
     case "${FAKE_CLASSIC:-}" in # #962: the classic protection read answers something other than `Branch not protected`: notfound | forbidden | odd | garbage
       notfound) echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
       forbidden) echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1 ;;
+      notenabled) echo '{"message":"Required status checks not enabled","status":"404"}'; echo "gh: Required status checks not enabled (HTTP 404)" >&2; exit 1 ;;
       odd) echo '{"message":"Something else","status":"404"}'; echo "gh: Something else (HTTP 404)" >&2; exit 1 ;;
       garbage) echo "<html>not json</html> (HTTP 404)" >&2; exit 1 ;;
     esac
@@ -135,6 +136,8 @@ case "$1 $2" in
   "api repos/o/r/rules/"*) # ruleset probe (#156): payload shape observed on a ruleset-protected branch
     case "${FAKE_RULES:-}" in # #962: the rules answer under a classic read that is not readable: empty | unreadable | nocheck | check
       empty) echo '[]'; exit 0 ;;
+      emptytext) exit 0 ;; # gh exits 0 and prints nothing (zero pages)
+      halfread) echo '[{"type":"deletion"}]'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; # page 1, then a failure
       unreadable) echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1 ;;
       nocheck) FAKE_PROTECTION=rulesetnoci ;;
       check) FAKE_PROTECTION=ruleset ;;

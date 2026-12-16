@@ -16,13 +16,20 @@ api_probe() {
     [ -n "$flag" ] || { printf '%s' "$out"; return 0; }
     printf '%s' "$out" | python3 -c '
 import json, sys
-text, dec, i, rows = sys.stdin.read(), json.JSONDecoder(), 0, []
+text, dec, i, rows, n = sys.stdin.read(), json.JSONDecoder(), 0, [], 0
 while text[i:].strip():
     page, i = dec.raw_decode(text, len(text) - len(text[i:].lstrip()))
     assert isinstance(page, list)
     rows += page
+    n += 1
+assert n > 0
 print(json.dumps(rows))' 2>/dev/null && return 0
     echo "lead-merge: gh api repos/$REPO/$1 gave a page that is not a JSON array" >&2; return 2
+  fi
+  # A read that stopped after a page was printed (#962) is half read: rc 2 whatever the error, never 403/404.
+  if [ -n "$flag" ]; then
+    local first="${out#"${out%%[![:space:]]*}"}"
+    case "$first" in "["*) echo "lead-merge: gh api repos/$REPO/$1 stopped after a page: $out" >&2; return 2 ;; esac
   fi
   case "$out" in *"rate limit"*) ;; *"(HTTP 403)"*|*"(HTTP 404)"*) printf '%s' "$out"; return 1 ;; esac
   echo "lead-merge: gh api repos/$REPO/$1 failed: $out" >&2; return 2
@@ -30,7 +37,9 @@ print(json.dumps(rows))' 2>/dev/null && return 0
 # base_requires_checks: rc 0 = ${base_branch:-} requires status checks, 1 = none, 2 = probe inconclusive. Two sources, the two
 # `gh pr checks --required` reads: classic protection (200 only with required status checks enabled) and rulesets (every page of
 # `rules/branches/<base>`, a rule of type required_status_checks). The replay status alone is none; an unreadable body is required.
-# Classic 403/404 (#962): only the exact line `gh: Branch not protected (HTTP 404)` (observed, not documented) is "none", the rules
+# Classic 403/404 (#962): only the exact lines `gh: Branch not protected (HTTP 404)` and `gh: Required status checks not enabled
+# (HTTP 404)` (observed, not documented; the second: https://github.com/pr0d1r2/pklith/issues/116, a protection with no
+# required status check) are "none", the rules
 # then decide (yes 0, else 1); any other is "not readable": readable rules decide (yes 0, no 1 + one notice line); no rule or an
 # unreadable list: `branches/<base>` .protected exactly false = 1, else 2. Limit: a classic protection hidden from the token
 # next to a readable ruleset with no status check reads as none (GitHub refuses the merge, only the wait is wrong).
@@ -43,7 +52,7 @@ import json, os, sys
 d = json.load(sys.stdin)
 names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
 sys.exit(0 if names and all(n == os.environ["STATUS"] for n in names) else 1)' 2>/dev/null || return 0 ;;
-    1) case "$body" in *"gh: Branch not protected (HTTP 404)") ;; *) classic=unreadable ;; esac ;;
+    1) case "$body" in *"gh: Branch not protected (HTTP 404)"|*"gh: Required status checks not enabled (HTTP 404)") ;; *) classic=unreadable ;; esac ;;
     *) return 2 ;;
   esac
   rc=0
