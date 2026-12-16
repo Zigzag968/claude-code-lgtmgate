@@ -81,5 +81,10 @@ pv "$WT" "$BASE/l7.json" --loaded-root "$AT_T" --check
 has 'exit=0' && has STALE-WORKTREE-RECORD && ! has 'claude plugin' && ! has 'remedy:' \
   && ok "informational worktree record: no command" || bad "informational: $OUT"
 
+list "$BASE/l8.json" "$(entry "$BETA" "$OLD" local true "$BASE/other")" "$(entry "$BETA" "$OLD" user true)" "$(entry "$BETA" "$T" local true "$REPO")"
+pv "$REPO" "$BASE/l8.json" --loaded-root "$AT_OLD"
+safe && has 'OTHER-PROJECT' && has 'SHADOWED' && has "remedy: claude plugin update $BETA --scope user (from $REPO), then restart the session" \
+  && ok "unrelated project record listed first: the remedy names the scope of the record that applies" || bad "unrelated first: $OUT"
+
 echo "[plugin-versions-remedy test] passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
