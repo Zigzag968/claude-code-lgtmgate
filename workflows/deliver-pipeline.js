@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.39', cutFrom: '2e37886' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.40', cutFrom: 'c0fd68f' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -2378,7 +2378,9 @@ function oneWayDoorSignals(plan, targetFiles, context = {}) {
     ...kinds.map(k => `- ${k}: ${found.get(k)}`),
     `Plan artifact: ${context.planPath || '(none)'}`,
     'Stopped at the design step (design-step-required): the maintainer decides before dev.',
-    `Relaunch with architectureDecisionApproved:true once the decision is recorded.`,
+    context.atEntry === true
+      ? `Relaunch with architectureDecisionApproved:true once the decision is recorded.`
+      : `Once the decision is recorded, relaunch with entryStage:'plan', proceedThrough:'plan' and architectureDecisionApproved:true (the plan publishes the acceptance list), then with entryStage:'dev', architectureDecisionApproved:true and the planText of the plan-ready result (a dev relaunch with no published list is refused: frozen-list-absent).`,
   ].slice(0, 10)
   return { kinds, summary }
 }
@@ -4121,8 +4123,9 @@ if (after('plan', entryStage)) {
         'This issue meets the design-step trigger (>=2 of persistent-state/auth-security/deploy-config, or an ' +
         'immature vendor API) but no architecture decision has been approved yet. Relaunch either with ' +
         `proceedThrough:'plan' and a brief scoped to the design-options one-pager only (stops at plan-ready ` +
-        'for human sign-off before the full plan is written), or with architectureDecisionApproved:true if ' +
-        'that pass already happened and was approved.',
+        'for human sign-off before the full plan is written). Once the decision is recorded, relaunch at ' +
+        "entryStage:'plan' with proceedThrough:'plan' and architectureDecisionApproved:true (the plan publishes the acceptance list), " +
+        "then relaunch at entryStage:'dev' with architectureDecisionApproved:true and the plan-ready planText.",
     })
   }
 }
@@ -4739,7 +4742,7 @@ if ((entryStage === 'dev' || entryStage === 'review') && !architectureDecisionAp
       reason: `Theo's design-step trigger fired for this issue and no architecture decision was approved (the plan carries \`design-step: required\`): relaunch at entryStage='${entryStage}' with architectureDecisionApproved:true once the decision is recorded`,
     })
   }
-  const entryDoor = oneWayDoorSignals(planText, entryFacts.targets, { issue, planPath, paths: config.oneWayDoorPaths, kinds: config.oneWayDoorKinds })
+  const entryDoor = oneWayDoorSignals(planText, entryFacts.targets, { issue, planPath, paths: config.oneWayDoorPaths, kinds: config.oneWayDoorKinds, atEntry: true })
   if (entryDoor.kinds.length > 0) {
     log(`R3 one-way-door at entryStage='${entryStage}': planText adds ${entryDoor.kinds.join(' + ')} — architecture decision not approved`)
     trace.push(`one-way-door-entry:${entryDoor.kinds.join('+')}`)
