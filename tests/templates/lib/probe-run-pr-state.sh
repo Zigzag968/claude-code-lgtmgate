@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # pr-state.sh end to end, case (j) (sourced by tests/templates/test-probe-run.sh, never executed).
 # (j) pr-state.sh end to end (#84): stub gh first on PATH. No network.
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 PS="$ROOT/scripts/runtime/pr-state.sh"
 if command -v jq >/dev/null 2>&1; then
   PSD="$WORK/ps"; mkdir -p "$PSD/bin" "$PSD/wt"
@@ -184,6 +185,41 @@ GHEOF
   ' "$PR")"
   [ "$out_open" = "OK" ] && ok=1
   check "[405] pr-state parser keeps acceptanceOpen (an integer >= 0), drops the key otherwise" "$ok"
+
+  # [786] strayFiles (#789): the untracked or modified paths of the worktree outside .pipeline/, with no pull request and no network
+  mkdir -p "$PSD/wtg/.pipeline"; git -C "$PSD/wtg" init -q 2>/dev/null
+  ok=0
+  [ "$(bash "$PS" --worktree "$PSD/wtg" | jq -c '.strayFiles')" = '[]' ] && ok=1
+  check "[786] pr-state.sh: a clean git worktree with no --pr -> strayFiles []" "$ok"
+  : > "$PSD/wtg/stray.tmp"; : > "$PSD/wtg/.pipeline/nick-pr-body-issue-1.md"; mkdir -p "$PSD/wtg/sub"; : > "$PSD/wtg/sub/b.txt"
+  ok=0
+  [ "$(bash "$PS" --worktree "$PSD/wtg" | jq -c '.strayFiles | sort')" = '["stray.tmp","sub/b.txt"]' ] && ok=1
+  check "[786] pr-state.sh: untracked files are listed one by one, .pipeline/ is not" "$ok"
+  ok=0
+  [ "$(bash "$PS" --worktree "$PSD/wt" | jq -c '.strayFiles')" = 'null' ] && [ "$(PATH="$PSD/bin:$PATH" bash "$PS" --pr 7 --repo o/r | jq -c 'has("strayFiles")')" = 'false' ] && ok=1
+  check "[786] pr-state.sh: a directory that is no git work tree -> strayFiles null; no --worktree -> no strayFiles key" "$ok"
+  # [786] bodyFirstLine and bodyHasAcceptance: from the body of the same gh call
+  OUT11="$(GH_ACC="$(printf 'Closes #5, Refs #9\r\nx\n<!-- acceptance:start -->\n- [ ] a\n<!-- acceptance:end -->')" PATH="$PSD/bin:$PATH" bash "$PS" --pr 7 --worktree "$PSD/wt" --repo o/r)"
+  OUT12="$(GH_ACC="$(printf 'Closes #5\nno block here')" PATH="$PSD/bin:$PATH" bash "$PS" --pr 7 --worktree "$PSD/wt" --repo o/r)"
+  ok=0
+  [ "$(printf '%s' "$OUT11" | jq -c '[.bodyFirstLine, .bodyHasAcceptance]')" = '["Closes #5, Refs #9",true]' ] \
+    && [ "$(printf '%s' "$OUT12" | jq -c '[.bodyFirstLine, .bodyHasAcceptance]')" = '["Closes #5",false]' ] && ok=1
+  check "[786] pr-state.sh: bodyFirstLine is the first line (CR stripped), bodyHasAcceptance needs both markers" "$ok"
+  ok=0
+  [ "$(printf '%s' "$OUT4" | jq -c '[.bodyFirstLine, .bodyHasAcceptance]')" = '[null,null]' ] && ok=1
+  check "[786] pr-state.sh: failing gh -> bodyFirstLine and bodyHasAcceptance null" "$ok"
+  ok=0
+  out_786="$(node -e '
+    const { PARSERS } = require(process.argv[1])
+    const p = (o) => PARSERS["pr-state"](JSON.stringify(o), "", 0)
+    const kept = p({ strayFiles: ["a"], bodyFirstLine: "x", bodyHasAcceptance: false })
+    const dropped = p({ strayFiles: [1], bodyFirstLine: 3, bodyHasAcceptance: "yes" })
+    const none = p({ strayFiles: null, bodyFirstLine: null, bodyHasAcceptance: null })
+    const has = (v) => ["strayFiles", "bodyFirstLine", "bodyHasAcceptance"].filter((k) => k in v).length
+    process.stdout.write(kept.strayFiles[0] === "a" && kept.bodyFirstLine === "x" && kept.bodyHasAcceptance === false && has(dropped) === 0 && has(none) === 0 ? "OK" : "BAD")
+  ' "$PR")"
+  [ "$out_786" = "OK" ] && ok=1
+  check "[786] pr-state parser keeps strayFiles, bodyFirstLine and bodyHasAcceptance only when well formed" "$ok"
 
   # [184] ciState: the state of every check on the head, derived from the statusCheckRollup of the same gh call
   ci_of() { PATH="$PSD/bin:$PATH" GH_CI="$1" bash "$PS" --pr 7 --worktree "$PSD/wt" --repo o/r | jq -r '.ciState'; }
