@@ -77,11 +77,12 @@ check_that() { # <label> <command>...: ok when the command succeeds
   local label="$1"; shift
   if "$@"; then ok "$label"; else bad "$label: $(tail -n 4 "$D/out" 2>/dev/null)"; fi
 }
-# direct <settings-json> <command> [sha]: the replay engine alone on the pushed head, one non-regression box; sets rc, writes $D/direct.out
+# direct <settings-json> <command> [sha]: the replay engine alone on the pushed head, one box (DIRECT_TYPE, default non-regression); sets rc, writes $D/direct.out
+# Optional knobs: DIRECT_PATH (PATH of the launcher), DIRECT_MORE (more commands, one per line, ids 2..n), DIRECT_SLICE and DIRECT_DEADLINE (a sliced run: folder, epoch seconds)
 direct() {
   local sha="${3:-$(head_of "$D")}"
   printf '%s' "$1" | node "$ROOT/scripts/lib/proof-replay.cjs" config > "$D/settings.json" 2>/dev/null
-  node -e 'console.log(JSON.stringify({ version: 1, items: [{ id: 1, text: "a", humanGate: false, expectedExit: 0, type: "non-regression", command: process.argv[1] }] }))' "$2" > "$D/list.json"
-  ( cd "$D/work" && env -u SANDBOX_RUNTIME ${DIRECT_PATH:+PATH="$DIRECT_PATH"} node "$ROOT/scripts/lib/proof-replay.cjs" run "$D/list.json" "$D/settings.json" main "$sha" "$sha" "$D/results.json" ) > "$D/direct.out" 2> "$D/out"
+  node -e 'const type = process.env.DIRECT_TYPE || "non-regression"; const commands = [process.argv[1], ...(process.env.DIRECT_MORE || "").split("\n").filter(Boolean)]; console.log(JSON.stringify({ version: 1, items: commands.map((command, index) => ({ id: index + 1, text: "a", humanGate: false, expectedExit: 0, type, command })) }))' "$2" > "$D/list.json"
+  ( cd "$D/work" && env -u SANDBOX_RUNTIME ${DIRECT_PATH:+PATH="$DIRECT_PATH"} node "$ROOT/scripts/lib/proof-replay.cjs" run "$D/list.json" "$D/settings.json" main "$sha" "$sha" "$D/results.json" ${DIRECT_SLICE:+--resume "$DIRECT_SLICE" --deadline "$DIRECT_DEADLINE"} ) > "$D/direct.out" 2> "$D/out"
   rc=$?
 }
