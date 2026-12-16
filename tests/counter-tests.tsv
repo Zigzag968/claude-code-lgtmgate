@@ -84,3 +84,4 @@ tests/templates/test-canonical-guards.sh	scripts/guards.cjs
 tests/templates/test-gh-pipeline-status.sh	templates/gh-pipeline-status.sh
 tests/templates/test-probe-run.sh	scripts/runtime/probe-run.cjs
 tests/templates/test-provision-worktree.sh	templates/provision-worktree.sh
+tests/scripts/test-unverified-assumption.cjs	workflows/deliver-pipeline.js	node tests/scripts/test-unverified-assumption.cjs accepted

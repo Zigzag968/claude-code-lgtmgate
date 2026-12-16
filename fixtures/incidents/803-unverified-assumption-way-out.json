@@ -1,0 +1,167 @@
+{
+  "name": "803-unverified-assumption-way-out",
+  "note": "Issue 803. RECONSTRUCTED, not a capture: the refusal text is rebuilt from the issue account of the plan of #797, where `tool_input.command` was consumed with no observed payload and no way out was written. Scout 1: no declaration, the plan check refuses for the missing REAL observed payload. Scout 2: the plan declares the input on an `unverified-assumption:` line naming a command box that runs the reader; the plan check receives the exemption (DECLARED UNVERIFIED INPUTS). The judgement of the plan-check controller is a model and is not replayed offline.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 803,
+    "brief": "a hook reads tool_input.command",
+    "worktreePath": "/wt/root/issue-803",
+    "config": {},
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-803-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-803-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=c4a91a2a1f62579bf4cae555e6ea73d4631a07089140f4893785fa20ecf66acc json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=c4a91a2a1f62579bf4cae555e6ea73d4631a07089140f4893785fa20ecf66acc json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-803-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-803-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=373d5090a15f6f259be62d0443d1f333724c593b5500ef5bbf014b10fdc4a47b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=373d5090a15f6f259be62d0443d1f333724c593b5500ef5bbf014b10fdc4a47b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-803-pr-write-run-state-plan-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=6fa2876838ff2663d606a832fe4262be9f2a48cc2217eecf47b7affa2abf4c3e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=6fa2876838ff2663d606a832fe4262be9f2a48cc2217eecf47b7affa2abf4c3e json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-803-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "diagnose-issue-803": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate has no written way out of the observed-payload rule",
+      "actualCause": "the rule has no declaration path",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-803-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. hooks/guard.sh: read `tool_input.command` from the PreToolUse payload\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the reader handles the payload shape\nproof-command ac:1: node tests/reader.cjs\n- [ ] <!-- ac:2 --> the manifest still exists\nproof-command ac:2: test -f package.json\n",
+      "rationale": "",
+      "targetFiles": [
+        "hooks/guard.sh"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the reader handles the payload shape",
+          "humanGate": false,
+          "command": "node tests/reader.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the manifest still exists",
+          "humanGate": false,
+          "command": "test -f package.json",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ]
+    },
+    "scout-issue-803-2": {
+      "decision": "GO",
+      "plan": "## Plan\n1. hooks/guard.sh: read `tool_input.command` from the PreToolUse payload\nunverified-assumption: PreToolUse tool_input.command — reader ac:1 — nested sessions are silent under the sandbox\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the reader handles the payload shape\nproof-command ac:1: node tests/reader.cjs\n- [ ] <!-- ac:2 --> the manifest still exists\nproof-command ac:2: test -f package.json\n",
+      "rationale": "",
+      "targetFiles": [
+        "hooks/guard.sh"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the reader handles the payload shape",
+          "humanGate": false,
+          "command": "node tests/reader.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the manifest still exists",
+          "humanGate": false,
+          "command": "test -f package.json",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ]
+    },
+    "plan-check-803-1": {
+      "verdict": "NOT_CONFORMING",
+      "issues": [
+        "item 2: `tool_input.command` is consumed by the step but cited from no REAL observed payload (reconstructed); cite a real payload or declare it"
+      ]
+    },
+    "plan-check-803-2": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-803-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=9f6370e968d81bab3ea00608a14a65daa12797e25787f6147183e5769dd6f539 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=209782372d6964412554ed1b28bdb65a278c3c587a8168daa1662df8375f3710"
+    },
+    "probe-803-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=8e428a9be885bb6075511ea38bf937845745f0cd81a39b4ee5e88c4b970367a1 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=19b08957e59fb7a40ec68f8229ef1ed0278587f38b9de9c624c6a530d31720f2"
+    },
+    "probe-803-lines-plan-artifact-r0": [
+      {
+        "line": "PROBE name=lines exit=0 sha=1d1e624f443e04c65200610ae68323d8f9d1074d525d7636c875e592da4f4c60 cmd=c7a880c6c073638f994259221a0350de8a48ef109532ef7bc69eec5d1a3c1bb3 json={\"lines\":[\"c0226cc67e18be6618667072f03d6f2ca64a27bb80bc9b7225fc3ef97ab7d703\",\"b1ce13d07b0f65a85cfc61adbf78f8288f80361d659f423f4fa83c942b555482\"]}",
+        "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=1d1e624f443e04c65200610ae68323d8f9d1074d525d7636c875e592da4f4c60 cmd=c7a880c6c073638f994259221a0350de8a48ef109532ef7bc69eec5d1a3c1bb3 json={\"lines\":[\"c0226cc67e18be6618667072f03d6f2ca64a27bb80bc9b7225fc3ef97ab7d703\",\"b1ce13d07b0f65a85cfc61adbf78f8288f80361d659f423f4fa83c942b555482\"]}"
+      },
+      {
+        "line": "PROBE name=lines exit=0 sha=d4e0e8cf21b4c2b8592a405c04c3b4cc45a447ef3e9603574aa42e23505e031c cmd=c7a880c6c073638f994259221a0350de8a48ef109532ef7bc69eec5d1a3c1bb3 json={\"lines\":[\"5dff9e84988d5e826a224d12dbf78e4ce316f4ecb4295d809ea0d6db2a34405a\",\"b1ce13d07b0f65a85cfc61adbf78f8288f80361d659f423f4fa83c942b555482\"]}",
+        "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=d4e0e8cf21b4c2b8592a405c04c3b4cc45a447ef3e9603574aa42e23505e031c cmd=c7a880c6c073638f994259221a0350de8a48ef109532ef7bc69eec5d1a3c1bb3 json={\"lines\":[\"5dff9e84988d5e826a224d12dbf78e4ce316f4ecb4295d809ea0d6db2a34405a\",\"b1ce13d07b0f65a85cfc61adbf78f8288f80361d659f423f4fa83c942b555482\"]}"
+      }
+    ]
+  },
+  "expect": {
+    "status": "plan-ready",
+    "trace": [
+      "branch-prefix-fallback-default",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "promptIncludes": [
+      {
+        "label": "plan-check-803-1",
+        "includes": [
+          "REAL observed payload",
+          "unverified-assumption: <external input> — reader ac:<N>",
+          "- box ac:1: type=change expectedExit=0 command=\"node tests/reader.cjs\""
+        ]
+      },
+      {
+        "label": "plan-check-803-2",
+        "includes": [
+          "DECLARED UNVERIFIED INPUTS",
+          "- PreToolUse tool_input.command (reader box ac:1): nested sessions are silent under the sandbox",
+          "REAL observed payload"
+        ]
+      },
+      {
+        "label": "scout-issue-803-2",
+        "includes": [
+          "REAL observed payload"
+        ]
+      }
+    ],
+    "logsInclude": [
+      "looping back to Sam"
+    ]
+  }
+}
