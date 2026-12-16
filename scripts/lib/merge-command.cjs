@@ -257,13 +257,16 @@ function interpret(ws, out) {
 }
 
 // The words of a simple command from its verb on: assignments, reserved words and the `command` / `builtin` prefixes with their options
-// are skipped (`command cd` and `builtin cd` move the shell). `command -v` and `-V` only look a name up: no verb.
+// are skipped (`command cd` and `builtin cd` move the shell), as are `noglob`, `nocorrect` and the options of `time`. `command -v` and `-V` only look a name up: no verb.
 function fromVerb(ws) {
-  let k = 0, prefixed = false;
+  let k = 0, prefixed = false, timed = false;
   for (; k < ws.length; k++) {
     const t = ws[k].text;
     if (t === 'command' || t === 'builtin') prefixed = true;
     else if (prefixed && t.startsWith('-')) { if (/^-p*[vV]/.test(t)) return []; }
+    else if (timed && t.startsWith('-')) continue; // `time -p`
+    else if (t === 'noglob' || t === 'nocorrect') continue;
+    else if (t === 'time') timed = true;
     else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(t) && !RESERVED.has(t)) break;
   }
   return ws.slice(k);
@@ -274,7 +277,7 @@ function movesDirectory(ws) {
   const [verb, ...rest] = fromVerb(ws);
   if (!verb) return false;
   const base = path.basename(verb.text);
-  if (base === 'cd' || base === 'pushd') return true;
+  if (['cd', 'pushd', 'chdir'].includes(base)) return true;
   return base === 'git' && rest.some((w) => w.text === '-C' || (w.text.startsWith('-C') && w.text.length > 2));
 }
 
@@ -287,7 +290,7 @@ function followDirectory(command, shell) {
   if (shell.leading && plain && !command.nested && ['&&', ';', '\n'].includes(command.end)) { shell.directory = target.text; return; }
   shell.leading = false;
   const [first] = fromVerb(command);
-  if (first && ['cd', 'pushd', 'popd'].includes(path.basename(first.text))) shell.unknown = true;
+  if (first && ['cd', 'pushd', 'popd', 'chdir'].includes(path.basename(first.text))) shell.unknown = true;
 }
 
 // A script finding with its directory; refused when the directory is unknown and no usable -R names the repository.

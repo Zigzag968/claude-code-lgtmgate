@@ -11,6 +11,9 @@
 # `cd`, `pushd` or `git -C` with no `-R` is refused (the hook's own repository is not the merge's). The script path after a `cd` is
 # judged in the directory it moved to (a leading `cd <literal absolute path> &&`, the Lead's gesture); a directory that cannot be
 # determined refuses unless the call names `-R`.
+# More than 8 candidate issues in the header refuse (the candidate reads are bounded, so they cannot outrun the hook timeout).
+# Limit written, without node: `gh api graphql` with `enablePullRequestAutoMerge` passes (the case patterns below do not match it),
+# `GH pr merge` is not detected on a case-insensitive file system, and `*/merge*` refuses a harmless `git merge feature/merge-fix`.
 # Without node (or merge-command.cjs) nothing can be parsed: the command string is cut out of the input and only a command matching
 # `*lead-merge*`, `*gh*merge*` or `*/merge*` refuses; anything else, and an input in which no command is found, passes. A missing jq
 # refuses a merge only.
@@ -179,6 +182,8 @@ EOF
   fi
   if [ "$linked" = unlinked ]; then
     cands="$(printf '%s\n' "$body" | node "$LC" refs 2>/dev/null)" || unreadable "the closing references of pull request #$prnum"
+    set -- $cands
+    [ "$#" -le 8 ] || unreadable "the closing references of pull request #$prnum (more than 8 candidate issues: their reads could outrun the hook timeout)"
     set -- "$head_ref" "$prefix"
     for m in $cands; do
       candidate_rc=0; lm_candidate_comments "$repo" "$m" "$LT_ROOT/$m.json" 2>/dev/null || candidate_rc=$?
@@ -252,7 +257,10 @@ while IFS= read -r line; do
   case "$line" in
     "refuse "*) refused_word "${line#refuse }" ;;
     "merge "*)
-      read -r _ kind prnum repo selector directory <<< "$line" # the last field, a directory, may hold spaces
+      # Split by expansion, not `read`: the last field, a directory, may hold spaces and keeps its trailing blanks.
+      rest="${line#merge }"; kind="${rest%% *}"; rest="${rest#* }"; prnum="${rest%% *}"; rest="${rest#* }"
+      repo="${rest%% *}"; selector=""; directory=""
+      case "$rest" in *" "*) rest="${rest#* }"; selector="${rest%% *}"; case "$rest" in *" "*) directory="${rest#* }" ;; esac ;; esac
       check_merge "$kind" "$prnum" "$repo" "$selector" "$directory" </dev/null ;;
   esac
 done <<EOF
