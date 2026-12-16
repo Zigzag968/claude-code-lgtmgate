@@ -25,16 +25,19 @@ cat > "$A/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 echo "$*" >> "$GHSTATE/calls.log"
 [ -f "$GHSTATE/fail" ] && exit 1
+# #806: a call that names acme/widgets uses its own comments file; with widgets-only, every call for another repository fails
+CF="$GHSTATE/comments.json"
+case "$*" in *acme/widgets*) CF="$GHSTATE/widgets.json" ;; *) [ -f "$GHSTATE/widgets-only" ] && exit 1 ;; esac
 # fail-readback: the comment listing fails once a comment exists (the render, before the post, still reads)
 [ -f "$GHSTATE/fail-readback" ] && [ "$1" = api ] && [ "$(jq 'length' "$GHSTATE/comments.json")" != 0 ] && exit 1
 case "$1 $2" in
-  "issue view") jq -c '{comments: .}' "$GHSTATE/comments.json" ;;
+  "issue view") jq -c '{comments: .}' "$CF" ;;
   "issue comment")
     f=""; while [ $# -gt 0 ]; do [ "$1" = "--body-file" ] && f="$2"; shift; done
-    jq --rawfile b "$f" '. + [{body: $b}]' "$GHSTATE/comments.json" > "$GHSTATE/comments.next" && mv "$GHSTATE/comments.next" "$GHSTATE/comments.json" ;;
-  "api repos/{owner}/{repo}/issues/753/comments")
+    jq --rawfile b "$f" '. + [{body: $b}]' "$CF" > "$GHSTATE/comments.next" && mv "$GHSTATE/comments.next" "$CF" ;;
+  "api repos/{owner}/{repo}/issues/753/comments"|"api repos/acme/widgets/issues/753/comments")
     expr=""; while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && expr="$2"; shift; done
-    jq -r "$expr" "$GHSTATE/comments.json" ;;
+    jq -r "$expr" "$CF" ;;
 esac
 exit 0
 FAKE
@@ -46,7 +49,7 @@ echo '[]' > "$GHSTATE/comments.json"
 for name in sha256Hex acceptanceItems frozenList; do
   awk -v n="$name" '$0 ~ "^// --- " n ":start" {grab=1} grab {print} grab && $0 ~ "^// --- " n ":end" {exit}' "$REPO_ROOT/workflows/deliver-pipeline.js"
 done > "$A/engine.js"
-echo 'module.exports = { sha256Hex, numberItems, withContract, bindCommands, withR2Item, fixtureItemText, renderFrozenList, diffFrozenList }' >> "$A/engine.js"
+echo 'module.exports = { sha256Hex, numberItems, withContract, bindCommands, withR2Item, fixtureItemText, renderFrozenList, diffFrozenList, frozenListAssemble, frozenListPageDecode, frozenListPagesHeader, frozenFileFingerprint, frozenItemsFileIssues, unescapedItemsData }' >> "$A/engine.js"
 node -e 'require(process.argv[1])' "$A/engine.js" 2>/dev/null || { bad "setup: the engine blocks were not found in workflows/deliver-pipeline.js"; echo "[test-frozen-list] passed=$PASS failed=$FAIL"; exit 1; }
 
 # expect.js <engine> <version> <items-file> <sam-file> <previous-items-file|->: the digest the engine sends, then the body size
@@ -246,6 +249,116 @@ cp "$A/real.json" "$plans/issue-753-items.json"; cp "$A/real-sam.md" "$plans/iss
 OUT="$(publish 1 "$DIGESTR")"
 [ "$(printf '%s' "$OUT" | res)" = "written/" ] && [ "$(published)" = "$(jq -c '[.acceptanceItems[].command]' "$A/real.json")" ] \
   && ok "#881 a literal escape sequence in a command is kept" || bad "#881 a literal escape sequence in a command is kept ($OUT)"
+
+# #806: --repo reaches every read and write of the op (the fake gh answers only for acme/widgets, every other repository fails)
+echo '[]' > "$GHSTATE/comments.json"; cp "$A/good.json" "$GHSTATE/widgets.json"; : > "$GHSTATE/widgets-only"
+use "$A/items2.json"
+OUT="$(publish 2 "$DIGEST2" --repo acme/widgets)"
+check "--repo acme/widgets: version 2 is written there ($OUT)" "written/" "$OUT"
+[ "$(jq 'length' "$GHSTATE/widgets.json")" = 2 ] && [ "$(count)" = 0 ] && ok "--repo acme/widgets: one comment appended there, none in the default repository" || bad "--repo acme/widgets: one comment appended there, none in the default repository ($(jq 'length' "$GHSTATE/widgets.json") / $(count))"
+OUT="$(publish 2 "$DIGEST2")"
+[ "$(printf '%s' "$OUT" | jq -r .result)" = failed ] && ok "--repo acme/widgets: without it the default repository is used and fails" || bad "--repo acme/widgets: without it the default repository is used and fails ($OUT)"
+[ "$(jq 'length' "$GHSTATE/widgets.json")" = 2 ] && ok "--repo acme/widgets: nothing more written there" || bad "--repo acme/widgets: nothing more written there"
+rm -f "$GHSTATE/widgets-only"
+
+# #804: a list above 3000 code points is read in pages
+cat > "$A/paged-make.js" <<'JS'
+const fs = require('fs')
+const filler = 'quotes " and backslashes \\ and a tilde ~ and café — and spaces; '
+const items = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, text: ('case ' + (i + 1) + ': ' + filler.repeat(3)).trim(), humanGate: false, expectedExit: 0, type: 'change', command: 'command grep -F "é — x" f' + (i + 1) }))
+const body = '<!-- pipeline-frozen-list:issue-753 v=1 -->\nAgent note\n\n```json\n' + JSON.stringify({ version: 1, items }) + '\n```\n'
+fs.writeFileSync(process.argv[2], JSON.stringify([{ body }]))
+fs.writeFileSync(process.argv[3], JSON.stringify(items))
+JS
+node "$A/paged-make.js" "$A/paged-comments.json" "$A/paged-items.json"
+cp "$A/paged-comments.json" "$GHSTATE/comments.json"
+( cd "$A/wt" && node "$FL" read 753 ) > "$A/paged-header.out" 2>&1
+cat > "$A/paged-check.js" <<'JS'
+const fs = require('fs'), cp = require('child_process')
+const [, , fl, wt, header, expected, engineFile] = process.argv
+const e = require(engineFile)
+const head = JSON.parse(fs.readFileSync(header, 'utf8'))
+const fail = (why) => { console.log(why); process.exit(1) }
+if (!(head.pages >= 2) || Object.keys(head).length !== 2) fail('header ' + JSON.stringify(head))
+const chunks = []
+for (let k = 1; k <= head.pages; k++) {
+  const page = cp.execFileSync('node', [fl, 'read', '753', String(k)], { cwd: wt, encoding: 'utf8' }).trim()
+  if (page === '' || page.includes(' ') || page.includes('"') || page.includes('\\')) fail('page ' + k + ' is not plain')
+  chunks.push(page)
+}
+const line = e.frozenListAssemble(chunks, head.digest, e.sha256Hex)
+if (line === null) fail('the pages do not join to the digest')
+if (JSON.stringify(JSON.parse(line).items) !== fs.readFileSync(expected, 'utf8')) fail('items differ')
+if (e.frozenListAssemble(chunks.map((c, i) => (i === 1 ? 'x' + c.slice(1) : c)), head.digest, e.sha256Hex) !== null) fail('an altered page was accepted')
+if (e.frozenListPageDecode('a~z') !== null || e.frozenListPageDecode('a~') !== null) fail('a bad escape was decoded')
+if (e.frozenListPagesHeader([JSON.stringify(head)]) === null || e.frozenListPagesHeader([line]) !== null) fail('header detection')
+JS
+node "$A/paged-check.js" "$FL" "$A/wt" "$A/paged-header.out" "$A/paged-items.json" "$A/engine.js" > "$A/paged.out" 2>&1 \
+  && ok "paged read reassembles: header, plain pages decoded and joined to the digest, an altered page refused" || bad "paged read reassembles ($(cat "$A/paged.out"))"
+( cd "$A/wt" && node "$FL" read 753 99 ) > "$A/paged-range.out" 2>&1
+[ "$(cat "$A/paged-range.out")" = "FROZEN-LIST-ERROR" ] && ok "paged read reassembles: a page out of range prints the error line" || bad "paged read reassembles: out of range ($(cat "$A/paged-range.out"))"
+( cd "$A/wt" && node "$FL" read 753 0 ) > "$A/paged-zero.out" 2>&1
+[ "$(cat "$A/paged-zero.out")" = "FROZEN-LIST-ERROR" ] && ok "paged read reassembles: page 0 prints the error line" || bad "paged read reassembles: page 0 ($(cat "$A/paged-zero.out"))"
+# a list within one page keeps printing its one line, whatever page is asked for is an error
+cp "$A/good.json" "$GHSTATE/comments.json"
+( cd "$A/wt" && node "$FL" read 753 ) > "$A/small.out" 2>&1
+[ "$(jq -r '.version' "$A/small.out")" = 1 ] && [ "$(jq 'has("pages")' "$A/small.out")" = false ] && ok "paged read reassembles: a list within one page prints the unchanged single line" || bad "paged read reassembles: small list ($(cat "$A/small.out"))"
+
+# #749: a raw em dash and ellipsis in a command and a text publish with the engine's digest and read back with the same commands
+cat > "$A/dash.json" <<'JSON'
+{ "acceptanceItems": [
+  { "text": "the verdict reads PASS — T749…", "humanGate": false, "expectedExit": 0, "type": "change", "command": "command grep -F 'PASS — T749…' out.md" },
+  { "text": "the guards pass", "humanGate": false, "expectedExit": 0, "type": "non-regression", "command": "node scripts/guards.cjs" }
+], "listChangeReasons": [] }
+JSON
+printf '%s\n' "proof-command ac:1: command grep -F 'PASS — T749…' out.md" "proof-command ac:2: node scripts/guards.cjs" > "$A/dash-sam.md"
+read -r DIGESTD _ <<<"$(node "$A/expect.js" "$A/engine.js" 1 "$A/dash.json" "$A/dash-sam.md" -)"
+echo '[]' > "$GHSTATE/comments.json"
+cp "$A/dash.json" "$plans/issue-753-items.json"; cp "$A/dash-sam.md" "$plans/issue-753-sam.md"
+OUT="$(publish 1 "$DIGESTD")"
+( cd "$A/wt" && node "$FL" read 753 ) > "$A/dash-read.out" 2>&1
+[ "$(printf '%s' "$OUT" | res)" = "written/" ] && [ "$(jq -c '[.items[].command]' "$A/dash-read.out")" = "$(jq -c '[.acceptanceItems[].command]' "$A/dash.json")" ] \
+  && [ "$(cd "$A/wt" && node "$FL" verify 753 1 "$DIGESTD")" = ok ] \
+  && ok "em dash publishes and reads back with the same commands and digest" || bad "em dash publishes and reads back ($OUT / $(cat "$A/dash-read.out"))"
+
+# #804: the FILE-ITEMS line of plan-digest.cjs, the fingerprint of the items data file
+PD="$REPO_ROOT/templates/plan-digest.cjs"
+cat > "$A/fp.js" <<'JS'
+const fs = require('fs')
+const [, , engineFile, file] = process.argv
+const e = require(engineFile)
+const data = JSON.parse(fs.readFileSync(file, 'utf8'))
+const fp = e.frozenFileFingerprint(data, e.sha256Hex)
+process.stdout.write(`FILE-ITEMS ${fp.digest} ${fp.digest} ${fp.boxes.join(',')} ${fp.reasons}`)
+JS
+fileitems() { ( cd "$A/wt" && node "$PD" 753 ) | sed -n 3p; }
+cp "$A/dash.json" "$plans/issue-753-items.json"
+[ "$(cd "$A/wt" && node "$PD" 753 | wc -l | tr -d ' ')" = 3 ] && ok "FILE-ITEMS: plan-digest prints a third line after the two digests" || bad "FILE-ITEMS: plan-digest prints a third line"
+[ "$(fileitems)" = "$(node "$A/fp.js" "$A/engine.js" "$A/dash.json")" ] && ok "FILE-ITEMS: equal to the engine's fingerprint for a matching file" || bad "FILE-ITEMS: matching file ($(fileitems))"
+sed 's/PASS — T749…/PASS - T749.../' "$A/dash.json" > "$A/dash-hyphen.json"
+cp "$A/dash-hyphen.json" "$plans/issue-753-items.json"
+WANTD="$(node "$A/fp.js" "$A/engine.js" "$A/dash.json")"
+GOTD="$(fileitems)"
+set -- $WANTD; WD="$2"; WB="$4"
+set -- $GOTD; GD="$2"; GB="$4"
+[ "$GD" != "$WD" ] && [ "${GB%%,*}" != "${WB%%,*}" ] && [ "${GB#*,}" = "${WB#*,}" ] && ok "FILE-ITEMS: a file with the em dash replaced by a hyphen differs by its digest and by box 1 only" || bad "FILE-ITEMS: hyphen file ($GOTD vs $WANTD)"
+cp "$A/uni-doubled.json" "$plans/issue-753-items.json"
+set -- $(fileitems); GD="$2"; GE="$3"
+set -- $(node "$A/fp.js" "$A/engine.js" "$A/uni.json"); [ "$GD" != "$2" ] && [ "$GE" = "$2" ] && ok "FILE-ITEMS: a doubled-escape file is equal through the second digest" || bad "FILE-ITEMS: doubled-escape file"
+rm -f "$plans/issue-753-items.json"
+[ "$(fileitems)" = "FILE-ITEMS -" ] && ok "FILE-ITEMS: a missing file prints FILE-ITEMS -" || bad "FILE-ITEMS: missing file ($(fileitems))"
+# the engine's refusal names the box and the character, and stays silent on a match and on an absent line
+cat > "$A/issues.js" <<'JS'
+const fs = require('fs')
+const [, , engineFile, returnedFile, line] = process.argv
+const e = require(engineFile)
+const data = JSON.parse(fs.readFileSync(returnedFile, 'utf8'))
+const out = e.frozenItemsFileIssues({ issue: 753, entries: data.acceptanceItems, reasons: data.listChangeReasons, line, hash: e.sha256Hex })
+process.stdout.write(JSON.stringify(out))
+JS
+OUT="$(node "$A/issues.js" "$A/engine.js" "$A/dash.json" "$GOTD")"
+case "$OUT" in *'ac:1 '*'U+2014'*'U+2026'*'plan-not-conforming'*) ok "FILE-ITEMS: the refusal names ac:1, U+2014 and U+2026 and points to plan-not-conforming" ;; *) bad "FILE-ITEMS: refusal ($OUT)" ;; esac
+[ "$(node "$A/issues.js" "$A/engine.js" "$A/dash.json" "$WANTD")" = "[]" ] && [ "$(node "$A/issues.js" "$A/engine.js" "$A/dash.json" "FILE-ITEMS -")" = "[]" ] && [ "$(node "$A/issues.js" "$A/engine.js" "$A/dash.json" "")" = "[]" ] && ok "FILE-ITEMS: a match, a dash line and an absent line are not refused" || bad "FILE-ITEMS: silent cases"
 
 echo "[test-frozen-list] passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
