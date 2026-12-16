@@ -161,7 +161,9 @@ at the second occurrence of such an edit.
   Limit written: tools other than Bash (a file write, an MCP call) are not seen by the hook; follow-up #774.
   Limit written: `sudo` and `nohup` are wrappers like `env` and `xargs`: `sudo gh pr merge 5` and `nohup gh pr merge 5` are not parsed.
   Limit written: a query string on the merge path (`pulls/5/merge?x=y`) is not read as the merge path; the hook sees no merge there.
-  Limit written: the hook has a timeout (30 s, `hooks/plugin-hooks.json`); a hook that runs past it is not a refusal, so a merge whose reads take longer than that is outside the guarantee.
+  The candidate reads are bounded so they cannot outrun the hook timeout (30 s, `hooks/plugin-hooks.json`; a hook that runs past it is not a refusal): a header with more than 8 candidate issues refuses (`BLOCKED by merge-read gate`, "more than 8 candidate issues"); remedy: cut the header references (move them below the first `## `).
+  Limit written: without node (or `scripts/lib/merge-command.cjs`) nothing is parsed and only a command matching `*lead-merge*`, `*gh*merge*` or `*/merge*` refuses: `gh api graphql` with `enablePullRequestAutoMerge` passes, `GH pr merge` is not detected on a case-insensitive file system, and `*/merge*` refuses a harmless `git merge feature/merge-fix`.
+  Limit written: `noglob`, `nocorrect`, `chdir` and `time -p` before a `cd` make the directory unknown (the script call refuses unless `-R`; a direct merge after them must name `-R`); a quoted `cd` target keeps its trailing blanks.
   Limit written: a hook crash (any exit code other than 0 or 2) lets the call through.
   The verdict line (after the marker and the leading attribution lines): `Ready to merge` counts only as its start (`Not ready to merge` reads as unknown).
 

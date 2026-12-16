@@ -24,6 +24,13 @@ acc() { # name want-rc stderr-substring (may be empty) body
 }
 REAL_OK0="$(accb "$S0" '- [x] <!-- ac:1 --> a' "$E0")"
 REAL_OPEN0="$(accb "$S0" '- [x] <!-- ac:1 --> a' '- [ ] <!-- ac:2 --> open' "$E0")"
+# #796: an open box in any list form GitHub renders is open (rc 1); a checked one in the same forms is not
+for m in '* [ ] a' '+ [ ] a' '1. [ ] a' '1) [ ] a' '> - [ ] a' '> > * [ ] a' '- [  ] a' $'-\t[ ] a'; do
+  acc "open box form '$m' is refused" 1 "unchecked" "$(accb "$S0" "$m" "$E0")"
+done
+for m in '* [x] a' '1. [x] a' '- [X] a' '> - [x] a'; do
+  acc "checked box form '$m' passes" 0 "" "$(accb "$S0" "$m" "$E0")"
+done
 # B1: a closing fence followed by a blank the engine trims (trim()) but the shell does not
 for w in "$FF" "$VT" "$NB" "$BOM" "$U2003" "$U2028" "$U3000"; do
   case "$w" in "$FF") wn="form feed" ;; "$VT") wn="vertical tab" ;; "$NB") wn="U+00A0" ;; "$BOM") wn="U+FEFF" ;; "$U2003") wn="U+2003" ;; "$U2028") wn="U+2028" ;; *) wn="U+3000" ;; esac
