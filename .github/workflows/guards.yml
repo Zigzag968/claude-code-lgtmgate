@@ -10,7 +10,8 @@ name: guards
 #   - guards-lead-merge : runtime stubs, worktree and run-state scripts, guards.cjs test, lead-merge tests
 #   - guards-replay     : ready replay, marker, plugin-versions, doctor, consumer, eval tests and
 #     scripts/gate-check.sh e2 --ci (the E2 gate metrics that are evidence in the repository)
-# Job `guards` needs the four, runs always() and fails unless every result is success (scripts/needs-gate.cjs).
+# Job `guards-counter-tests` (#899) runs the counter-test of every launcher, in 4 shards.
+# Job `guards` needs the four and that one, runs always() and fails unless every result is success (scripts/needs-gate.cjs).
 # Job `smoke-install` loads the plugin through the real `claude` CLI.
 # The all-tests-wired check in guards.cjs fails if a test suite is added without a step here.
 #
@@ -75,6 +76,8 @@ jobs:
         run: bash tests/scripts/test-git-env-scrub.sh
       - name: needs-gate test
         run: bash tests/scripts/test-needs-gate.sh
+      - name: counter-tests runner test
+        run: bash tests/scripts/test-counter-tests.sh
 
   guards-hooks:
     # #910: one of 4 parallel slices of the old single guards job; the final `guards` job below gates on all of them.
@@ -282,10 +285,34 @@ jobs:
       - name: E2 gate metrics, structural (eval results and canary runs are not in CI)
         run: bash scripts/gate-check.sh e2 --ci
 
+  guards-counter-tests:
+    # #899: every test launcher fails when its subject is broken (tests/counter-tests.tsv, scripts/lib/counter-tests.cjs); sharded to bound the wall time.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the scratch clone and the version floor read the history
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install pinned tooling (audit)
+        run: |
+          npm ci
+          pipx install ruff==0.16.10
+      - name: Counter-test of every launcher (shard)
+        run: node scripts/lib/counter-tests.cjs run --shard ${{ matrix.shard }}/4
+
   guards:
     # The required status check of the main-protection ruleset. It needs every slice and fails unless each result is exactly
     # success: always() so that a failed, cancelled or skipped slice still runs this job (never skipped, which would pass the check).
-    needs: [guards-core, guards-hooks, guards-lead-merge, guards-replay]
+    needs: [guards-core, guards-hooks, guards-lead-merge, guards-replay, guards-counter-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -299,7 +326,7 @@ jobs:
       - name: Every needed job succeeded
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: node scripts/needs-gate.cjs guards-core guards-hooks guards-lead-merge guards-replay
+        run: node scripts/needs-gate.cjs guards-core guards-hooks guards-lead-merge guards-replay guards-counter-tests
 
   smoke-install:
     # First-install regression guard (legacy#60): MAINTAINING.md §3's documented command

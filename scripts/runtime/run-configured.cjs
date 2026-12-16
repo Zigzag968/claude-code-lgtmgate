@@ -9,7 +9,8 @@
 //
 // Usage:
 //   node run-configured.cjs test --worktree /abs/dir
-//   node run-configured.cjs baseline --worktree /abs/dir --base <branch>
+//   node run-configured.cjs baseline --worktree /abs/dir --base <branch> [--pr <n>]
+//   node run-configured.cjs test --worktree /abs/dir --pr <n>
 //   node run-configured.cjs build --worktree /abs/dir
 //   node run-configured.cjs format --worktree /abs/dir [--file <relative path>]...
 //
@@ -36,7 +37,12 @@
 // `note:` line (a real command whose program is missing, e.g. a venv not created, lands here too).
 // Limit: a sentence whose first word is a real program (`make the build`) is run as a command.
 // The command text is never read from an argument or the environment and never printed on stdout.
-// Limit: nothing here detects an edit of the configured command in the worktree (#879); docs/consumer-reference.md says so.
+// --pr <n> (test and baseline only, #879): the base ref comes from the pull request (`gh api repos/{owner}/{repo}/pulls/<n>`,
+// .base.ref, gh run in the worktree), the config is read at that ref over REST (`contents/.claude/pipeline.config.json?ref=<ref>`),
+// and the command that runs is the one of that ref. Refused (exit 125): --pr on another key or not a positive integer, a base ref
+// or a config that cannot be read (gh failing, invalid JSON, a key missing or blank at the ref), a --base that differs from the
+// base ref, a worktree text of the key that differs from the base ref (`... differs from the base ref ...; land the edit on <ref>
+// first, then relaunch`). Without --pr nothing changes. Limit: build and format are read from the worktree (no PR at dev time).
 
 const fs = require('fs')
 const path = require('path')
@@ -57,12 +63,15 @@ const refuse = (reason) => {
 
 // Returns { key, worktree, base } or { error }.
 const parseArguments = (argv) => {
-  const parsed = { key: null, worktree: null, base: null, files: [] }
+  const parsed = { key: null, worktree: null, base: null, pr: null, files: [] }
   for (let index = 0; index < argv.length; index++) {
     const argument_ = argv[index]
     if (argument_ === '--worktree' || argument_ === '--base') {
       if (index + 1 >= argv.length) return { error: `${argument_} needs a value` }
       parsed[argument_.slice(2)] = argv[++index]
+    } else if (argument_ === '--pr') {
+      if (index + 1 >= argv.length) return { error: '--pr needs a value' }
+      parsed.pr = argv[++index]
     } else if (argument_ === '--file') {
       if (index + 1 >= argv.length) return { error: '--file needs a value' }
       parsed.files.push(argv[++index])
@@ -145,13 +154,8 @@ const isInstruction = (text, worktree, environment) => {
   return kind.status !== 0
 }
 
-const readCommand = (worktree, key) => {
-  let config
-  try {
-    config = JSON.parse(fs.readFileSync(path.join(worktree, '.claude', 'pipeline.config.json'), 'utf8'))
-  } catch (error) {
-    return { error: 'the worktree configuration .claude/pipeline.config.json is unreadable or invalid' }
-  }
+// The command of KEYS[key] in a parsed config, or { error }.
+const extractCommand = (config, key) => {
   const [section, name] = KEYS[key]
   const command = config && config[section] ? config[section][name] : undefined
   if (typeof command !== 'string' || command.trim() === '') {
@@ -160,12 +164,54 @@ const readCommand = (worktree, key) => {
   return { command }
 }
 
+const readCommand = (worktree, key) => {
+  let config
+  try {
+    config = JSON.parse(fs.readFileSync(path.join(worktree, '.claude', 'pipeline.config.json'), 'utf8'))
+  } catch (error) {
+    return { error: 'the worktree configuration .claude/pipeline.config.json is unreadable or invalid' }
+  }
+  return extractCommand(config, key)
+}
+
+// #879: the trust anchor is the pull request's base ref, read over REST (gh resolves owner/repo from the worktree).
+const ghRead = (worktree, endpoint, extra) => {
+  const result = spawnSync('gh', ['api', ...extra, endpoint], { cwd: worktree, encoding: 'utf8' })
+  if (result.error) return { error: result.error.message }
+  if (result.status !== 0) return { error: (String(result.stderr || '').split('\n')[0] || `gh exited ${result.status}`).trim() }
+  return { text: String(result.stdout) }
+}
+
+// Returns { command, ref } (the command of the base ref) or { error } (the refusal reason).
+const readBaseAnchor = (worktree, pr, key, base, worktreeCommand) => {
+  const reference = ghRead(worktree, `repos/{owner}/{repo}/pulls/${pr}`, ['--jq', '.base.ref'])
+  const baseReference = reference.error ? '' : reference.text.trim()
+  if (reference.error || baseReference === '') return { error: `cannot read the base ref of pull request #${pr}: ${reference.error || 'empty answer'}` }
+  if (base !== null && base !== baseReference) return { error: `--base ${base} differs from the base ref ${baseReference} of pull request #${pr}` }
+  const where = `.claude/pipeline.config.json at the base ref ${baseReference} of pull request #${pr}`
+  const raw = ghRead(worktree, `repos/{owner}/{repo}/contents/.claude/pipeline.config.json?ref=${encodeURIComponent(baseReference)}`, ['-H', 'Accept: application/vnd.github.raw'])
+  if (raw.error) return { error: `cannot read ${where}: ${raw.error}` }
+  let config
+  try { config = JSON.parse(raw.text) } catch (error) { return { error: `cannot read ${where}: invalid JSON` } }
+  const read = extractCommand(config, key)
+  if (read.error) return { error: `cannot read ${where}: ${read.error}` }
+  if (worktreeCommand !== read.command) {
+    const [section, name] = KEYS[key]
+    return { error: `${section}.${name} of the worktree differs from the base ref ${baseReference} of pull request #${pr}; land the edit on ${baseReference} first, then relaunch` }
+  }
+  return { command: read.command, ref: baseReference }
+}
+
 function main(argv) {
   const parsed = parseArguments(argv)
   if (parsed.error) return refuse(parsed.error)
   if (!Object.prototype.hasOwnProperty.call(KEYS, parsed.key || '')) return refuse('the key must be test, baseline, build or format')
   if (!parsed.worktree || !path.isAbsolute(parsed.worktree) || !fs.existsSync(parsed.worktree)) {
     return refuse('--worktree must be an existing absolute directory')
+  }
+  if (parsed.pr !== null) {
+    if (parsed.key !== 'test' && parsed.key !== 'baseline') return refuse('--pr is only for test or baseline')
+    if (!/^[1-9][0-9]*$/.test(parsed.pr)) return refuse('--pr must be a positive integer')
   }
   const environment = { ...process.env }
   if (parsed.key === 'baseline') {
@@ -184,8 +230,14 @@ function main(argv) {
       if (!fs.existsSync(path.join(parsed.worktree, file))) return refuse(`--file does not exist under the worktree: ${file}`)
     }
   }
-  const read = readCommand(parsed.worktree, parsed.key)
-  if (read.error) return refuse(read.error)
+  let read = readCommand(parsed.worktree, parsed.key)
+  if (parsed.pr !== null) {
+    // the base ref is the PR's, never the worktree's: BASE_BRANCH of the baseline command is the one read from the PR
+    const anchor = readBaseAnchor(parsed.worktree, parsed.pr, parsed.key, parsed.base, read.error ? null : read.command)
+    if (anchor.error) return refuse(anchor.error)
+    read = { command: anchor.command }
+    if (parsed.key === 'baseline') environment.BASE_BRANCH = anchor.ref
+  } else if (read.error) return refuse(read.error)
   if (isInstruction(read.command, parsed.worktree, environment)) {
     fs.writeSync(2, `run-configured: refused: ${parsed.key} is an instruction, not a runnable command\n`)
     fs.writeSync(2, `run-configured: instruction: ${read.command.trim().split('\n').join('\\n')}\n`)

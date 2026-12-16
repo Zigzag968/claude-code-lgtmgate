@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.58', cutFrom: 'ebd7f2a' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.60', cutFrom: 'da335e1' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -492,9 +492,11 @@ const baselineCommand = regressionGuard.baselineCmd || ''
 // #867: the first issue of a check-3 failure when the session refused the script call (nothing ran: not a red test)
 const CHECK3_NOT_RUN = 'check-3-not-run:'
 // #867/#869: a configured command is run by scripts/runtime/run-configured.cjs by key; the model types one short line and never the configured text.
-const configuredLine = (key) =>
+// #879: at the review stage the line carries --pr (test and baseline): the script then runs the command of the pull request's base ref.
+const configuredLine = (key, pr) =>
   `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
-  (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
+  (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '') +
+  ((key === 'test' || key === 'baseline') && pr !== undefined && pr !== null ? ` --pr ${Number(pr)}` : '')
 // #869: a configured value that is a sentence, not a command, is refused by the script with this first stderr line and
 // a `run-configured: instruction:` line; only this refusal is followed as the instruction (as before the script), any other stops.
 const INSTRUCTION_REFUSAL = 'is an instruction, not a runnable command'
@@ -5864,12 +5866,12 @@ if (after('review', entryStage)) {
 
   // Regression guard — baseline SET-DIFF, not a grep/function-count check.
   // #869: both suites run through scripts/runtime/run-configured.cjs by key; the not-run rule keeps a refused call from passing silently.
-  const guardTestRun = commands.test ? `the line \`${configuredLine('test')}\`` : `\`${testCommand}\``
+  const guardTestRun = commands.test ? `the line \`${configuredLine('test', pr)}\`` : `\`${testCommand}\``
   const guardNotRunRule =
     ` NOT-RUN RULE (regression guard): if the session refuses a script line (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, the guard did NOT run: verdict REQUIRED_CHANGES, the FIRST items entry \`regression-guard-not-run: <the refusal text, verbatim>\`, and try no other form (never a silent pass).${instructionRefusalRule} `
   const regressionGuardStep = baselineCommand
     ? `run the REGRESSION GUARD as a baseline SET-DIFF (no checkout/stash beyond what the command does):\n` +
-      `  1) capture the ${baseBranch} baseline by running this exact line (the script exports WORKTREE and BASE_BRANCH itself and runs the configured command that writes the baseline test log; the command it shows on stderr is information only, never run it yourself):\n     ${configuredLine('baseline')}\n` +
+      `  1) capture the ${baseBranch} baseline by running this exact line (the script exports WORKTREE and BASE_BRANCH itself and runs the configured command that writes the baseline test log; the command it shows on stderr is information only, never run it yourself):\n     ${configuredLine('baseline', pr)}\n` +
       `  2) list the files the PR adds, which survive the baseline overlay: \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`\n` +
       `  3) run the suite on HEAD via ${guardTestRun} and collect its {failures, errors} by fully-qualified test NAME;\n` +
       `  4) DIFF the {failures, errors} SETS (HEAD minus baseline) by test name. ANY test name that fails or errors on HEAD but is NOT in the baseline log is a NEW regression => verdict REQUIRED_CHANGES (REGRESSION_DETECTED if a previously-passing test now fails).\n` +
@@ -5890,7 +5892,7 @@ if (after('review', entryStage)) {
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
       `or its source file is in \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`. ` +
       `Failures whose exact name is in the baseline log (and not in that list) are PRE-EXISTING: check 3 PASSES and each is listed in issues[] as advisory \`pre-existing failure: <name>\`.\n` +
-      `${configuredLine('baseline')}\n`
+      `${configuredLine('baseline', pr)}\n`
     : `BASELINE RULE: no regression baseline is configured (regressionGuard.baselineCmd is empty), so any failing or erroring test fails check 3.\n`
 
   // Artifact-proof gate — lane-agnostic, shared by both Morgan prompts below (initial +
@@ -5962,7 +5964,7 @@ if (after('review', entryStage)) {
     }
     log(`Preflight check-3 command as run: ${ran}`)
     if (commands.test) {
-      if (!ran.includes(configuredLine('test'))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
+      if (!ran.includes(configuredLine('test', pr))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
       return
     }
     const head = String(testCommand).split(';')[0].trim()
@@ -5997,7 +5999,7 @@ if (after('review', entryStage)) {
           `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
           `Report in \`testCommandRun\` the line you ran, verbatim: a line that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
           `--- BEGIN CHECK-3 COMMAND (run verbatim) ---\n` +
-          `${configuredLine('test')}\n` +
+          `${configuredLine('test', pr)}\n` +
           `--- END CHECK-3 COMMAND ---\n`
         : `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
           `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +

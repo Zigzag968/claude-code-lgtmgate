@@ -16,6 +16,7 @@
   "replayTimeout": 900,
   "oneWayDoorKinds": ["status", "agent", "hook", "seam"],
   "engineRepo": true,
+  "agentContext": { "Sam": [".claude/rules/slice-trial.md"] },
   "r2Scope": { "issueType": "bug", "paths": ["workflows/"], "fixtureDir": "fixtures/incidents" },
   "oneWayDoorPaths": [
     "hooks/**",
