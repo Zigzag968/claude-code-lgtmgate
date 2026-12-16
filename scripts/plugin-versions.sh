@@ -228,6 +228,8 @@ for l in decl_lines:
     problems += 1
 if hit:
     r = (next((h for h in hit if h in good), None)
+         # a record that applies to this project beats an unrelated project's record sharing the installPath
+         or next((h for h in hit if h["applies"]), None)
          or next((h for h in hit if h["proj"] != "-" and os.path.realpath(h["proj"]) == main), None)
          or hit[0])
     stale = r["version"] != target
