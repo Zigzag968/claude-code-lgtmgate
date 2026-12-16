@@ -167,12 +167,12 @@ function spliceAcceptanceBlock(body, checklist) {
 // The fence a line leaves open after `fence` (the fence open before it, '' for none): a line opening with 3+ backticks or
 // tildes (up to 3 spaces of indent, no backtick in the info string of a backtick fence) opens one, a line closing it
 // with the same character, at least as long, closes it. String operations only.
-function fenceAfter(line, fence) {
+function fenceAfter(line, openFence) {
   const t = line.trimStart()
   const c = t[0]
   let run = 0
   if ((c === '`' || c === '~') && line.length - t.length <= 3) while (t[run] === c) run += 1
-  if (fence !== '') return run >= fence.length && c === fence[0] && t.slice(run).trim() === '' ? '' : fence
+  if (openFence !== '') return run >= openFence.length && c === openFence[0] && t.slice(run).trim() === '' ? '' : openFence
   return run >= 3 && !(c === '`' && t.slice(run).includes('`')) ? c.repeat(run) : ''
 }
 // The contents of the acceptance block of `src`, as { from, to, eol } (`from`: just after the start marker line, before its
@@ -183,18 +183,18 @@ function acceptanceSpan(source) {
   let s = -1
   let sEnd = -1
   let endIndex = -1
-  let fence = ''
+  let openFence = ''
   let pos = 0
   for (const raw of source.split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(line, fence)
-    if (fence === '' && next === '') {
+    const next = fenceAfter(line, openFence)
+    if (openFence === '' && next === '') {
       let end = line.length
       while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end -= 1
       const marker = line.slice(0, end)
       if (marker === ACCEPTANCE_START) { s = pos; sEnd = pos + line.length } else if (marker === ACCEPTANCE_END) endIndex = pos
     }
-    fence = next
+    openFence = next
     pos += raw.length + 1
   }
   if (s === -1 || endIndex === -1 || endIndex <= s) return null
@@ -212,12 +212,12 @@ function acceptanceBoxes(text) {
   const all = String(text).split('\n')
   if (all.length > 0 && all[0].split('\r').join('') === '') all.shift()
   if (all.length > 0 && all[all.length - 1] === '') all.pop()
-  let fence = ''
+  let openFence = ''
   for (const raw of all) {
     const l = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(l, fence)
-    const fenced = fence !== '' || next !== ''
-    fence = next
+    const next = fenceAfter(l, openFence)
+    const fenced = openFence !== '' || next !== ''
+    openFence = next
     const t = l.trimStart()
     const head = t.slice(0, 5)
     const ticked = head === '- [x]' || head === '- [X]'
@@ -254,13 +254,13 @@ function openAcceptanceBoxCount(body) {
   const source = String(body ?? '')
   const span = acceptanceSpan(source)
   if (span === null) return 0
-  let fence = ''
+  let openFence = ''
   let count = 0
   for (const raw of source.slice(span.from, span.to).split('\n')) {
     const l = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(l, fence)
-    const fenced = fence !== '' || next !== ''
-    fence = next
+    const next = fenceAfter(l, openFence)
+    const fenced = openFence !== '' || next !== ''
+    openFence = next
     const t = l.trimStart()
     if (!fenced && t.slice(0, 5) === '- [ ]' && (t.length === 5 || t[5] === ' ' || t[5] === '\t')) count += 1
   }
@@ -332,17 +332,17 @@ function stripOneTrailingNewline(s) {
 // Count of the unfenced acceptance markers of `source` (start + end). String operations only.
 function unfencedMarkerCount(source) {
   let count = 0
-  let fence = ''
+  let openFence = ''
   for (const raw of source.split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(line, fence)
-    if (fence === '' && next === '') {
+    const next = fenceAfter(line, openFence)
+    if (openFence === '' && next === '') {
       let end = line.length
       while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end -= 1
       const marker = line.slice(0, end)
       if (marker === ACCEPTANCE_START || marker === ACCEPTANCE_END) count += 1
     }
-    fence = next
+    openFence = next
   }
   return count
 }
@@ -370,13 +370,13 @@ function spliceIssueBlock(body, list) {
 // gate is tagged `[human-gate]`, after the visible `**ac:N**` token when the line has one. String operations only.
 function idBoxPositions(source, span) {
   const boxes = new Map()
-  let fence = ''
+  let openFence = ''
   let pos = span.from
   for (const raw of source.slice(span.from, span.to).split('\n')) {
     const l = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(l, fence)
-    const fenced = fence !== '' || next !== ''
-    fence = next
+    const next = fenceAfter(l, openFence)
+    const fenced = openFence !== '' || next !== ''
+    openFence = next
     const t = l.trimStart()
     const head = t.slice(0, 5)
     if (!fenced && (head === '- [x]' || head === '- [X]' || head === '- [ ]') && (t.length === 5 || t[5] === ' ' || t[5] === '\t')) {
@@ -420,12 +420,12 @@ function idBoxLines(body) {
   const span = acceptanceSpan(source)
   if (span === null) return null
   const out = []
-  let fence = ''
+  let openFence = ''
   for (const raw of source.slice(span.from, span.to).split('\n')) {
     const l = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(l, fence)
-    const fenced = fence !== '' || next !== ''
-    fence = next
+    const next = fenceAfter(l, openFence)
+    const fenced = openFence !== '' || next !== ''
+    openFence = next
     const t = l.trimStart()
     const head = t.slice(0, 5)
     if (fenced || !(head === '- [x]' || head === '- [X]' || head === '- [ ]') || !(t.length === 5 || t[5] === ' ' || t[5] === '\t')) continue

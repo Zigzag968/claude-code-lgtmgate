@@ -468,7 +468,7 @@ const repository = config.repo || null
 const prFlag = repository ? ` -R ${repository}` : ''
 // Shared sentence for the diagnose and plan prompts: the issue body is the contract, read before the brief.
 const fence = (label, text) => fenceText(JSON.stringify([stamp, issue]), label, text)
-const ISSUE_BODY_FIRST =`Read the issue body first: \`gh api repos/${repository || '{owner}/{repo}'}/issues/${issue} --jq .body\` (REST, one call; the repository is config.repo, else gh resolves it from the working directory). The issue body takes precedence over the brief when they differ.`
+const ISSUE_BODY_FIRST = `Read the issue body first: \`gh api repos/${repository || '{owner}/{repo}'}/issues/${issue} --jq .body\` (REST, one call; the repository is config.repo, else gh resolves it from the working directory). The issue body takes precedence over the brief when they differ.`
 // #545 — run state the hook derived or the Lead declared (merged dependencies, epic, parallel launches, a decision); '' when none is set, so a prompt without the keys is byte-identical.
 const RUN_STATE_LINES = runStateLines({ merged: mergedArgument, epic: epicArgument, parallel, decided })
 // Sandbox-safe push (#108): SSH (port 22 / agent socket) is blocked in the agent sandbox, HTTPS to
