@@ -4320,6 +4320,25 @@ await testCase('T208h design-step relaunch: entry at dev|review without planText
     || { ok: true }
 })
 
+// T876 (#876): simulate skips the frozen-list publish and read (`!simulate`), so this case proves the status
+// sequence and the message text only; the list part is proved by fixtures/relaunch/876-design-step-relaunch.json.
+await testCase('T876 design-step relaunch: the documented sequence reaches dev', async () => {
+  const sim = { sam: 'GO', morgan: [{ verdict: 'LGTM' }] }
+  const stop = await run({ mode: 'auto', proceedThrough: 'dev', config: T77_KCONFIG, simulate: { theo: T77_THEO, sam: 'GO', samPlan: T208_PLAN } })
+  const stopReason = String(stop.reason || '')
+  const planRelaunch = await run({ mode: 'auto', proceedThrough: 'plan', architectureDecisionApproved: true, config: T77_KCONFIG, simulate: { theo: T77_THEO, sam: 'GO', samPlan: T208_PLAN } })
+  const entryRelaunch = await run({ entryStage: 'dev', mode: 'auto', config: T77_KCONFIG, architectureDecisionApproved: true, planText: T208_PLAN, simulate: sim })
+  const entry = await run({ entryStage: 'dev', mode: 'auto', config: T77_KCONFIG, planText: T208_PLAN, simulate: sim })
+  const entryReason = String(entry.reason || '')
+  return eq('stop status', stop.status, 'design-step-required')
+    || (stopReason.includes('the plan publishes the acceptance list') && stopReason.includes('entryStage') ? null : { ok: false, msg: `stop reason must name the plan relaunch, got ${JSON.stringify(stop.reason)}` })
+    || eq('plan relaunch status', planRelaunch.status, 'plan-ready')
+    || eq('dev relaunch status', entryRelaunch.status, 'ready')
+    || eq('entry stop status', entry.status, 'design-step-required')
+    || (entryReason.includes('architectureDecisionApproved:true') && !entryReason.includes('the plan publishes the acceptance list') ? null : { ok: false, msg: `entry stop keeps its old reason, got ${JSON.stringify(entry.reason)}` })
+    || { ok: true }
+})
+
 await testCase('T208i design-step relaunch: the already-done guard wins over the entry check (no Blocked write, status already-done)', async () => {
   const r = await run({
     entryStage: 'dev', mode: 'semi', config: T77_KCONFIG, planText: T208_PLAN,
