@@ -1,6 +1,6 @@
 # Real-environment trial of `replayPath` (#791)
 
-Status: NOT RUN YET. The trial needs the network (`npm ci`, `pip install`) and a clone of `origin`; the pipeline agent cannot run outside its sandbox (`replay-network` inside it, and the hook refuses `dangerouslyDisableSandbox`). A person or the Lead runs it outside the sandbox and appends the result below. No `trial-result: pass` line is written before it has run.
+Status: NOT RUN YET. The trial needs the network (`npm ci`, `pip install`) and a clone of `origin`; the pipeline agent cannot run outside its sandbox (`replay-network` inside it, and the hook refuses `dangerouslyDisableSandbox`). A person or the Lead runs it outside the sandbox and appends the result below. The result line is written only after the trial has run.
 
 ## Command (from the pushed branch checkout, outside the sandbox)
 
@@ -14,6 +14,6 @@ The settings are those of the branch (with `replayPath: [".venv/bin"]`) and the 
 
 ## Result
 
-(to be recorded: date, exit code, and on success the line `trial-result: pass`)
+(to be recorded: date, exit code, and on success the result line)
 
 Attempt in the sandbox, 2026-12-16: exit 3, `replay-network	origin cannot be reached` (expected under the sandbox; not a trial result).
