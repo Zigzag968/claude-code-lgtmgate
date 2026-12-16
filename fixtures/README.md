@@ -12,6 +12,7 @@ before it is committed, and the `no-private-refs` invariant scans the whole trac
 | `metrics/` | synthetic REST `issues.json` / `pulls.json` payloads, not replay fixtures (`run-offline.cjs --all` skips a directory named `metrics`) | `scripts/test-run-metrics.sh` |
 | `probes/` | raw stdout of a real `gh`/`git` command (`*.raw`), consumed by `tests/templates/test-probe-run.sh` once the probe layer exists (E2.2) | `test-probe-run.sh` |
 | `hooks/` | raw stdin of a real hook event (`*.raw`, one JSON line), replayed by `tests/hooks/test-worktree-*.sh`; never an engine fixture (`run-offline.cjs` lists only `.json`) | `tests/hooks/test-worktree-create.sh`, `tests/hooks/test-worktree-remove.sh` |
+| `config-check/` | a synthetic stale consumer (`stale/`: retired key, refused rule file, `N/A` test command, no `.env`), not a replay fixture | `tests/scripts/test-config-check.sh` |
 
 ## Fixture format
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-test of scripts/config-check.cjs (#398) and of the config warning of
+# Self-test of scripts/config-check.cjs (#398, #769, #770) and of the config warning of
 # hooks/SessionStart/inject_stub.py. Everything runs in $TMPDIR; nothing is written in the repository.
 # bash 3.2 compatible. Trailer: [test-config-check] status=<ok|fail> passed=<n> failed=<n>
 set -u
@@ -99,6 +99,53 @@ printf 'gitdir: %s/.git/worktrees/wt\n' "$E4M" > "$TMP/e4/.git"
 printf '{%s}' "$CONV" > "$TMP/e4/.claude/pipeline.config.json"
 run "$TMP/e4/.claude/pipeline.config.json"
 if [ "$rc" -eq 0 ] && ! has 'preflight.envSymlink' && [ "$(last)" = "[config-check] status=ok retired=0 missing=0" ]; then ok "S16 linked worktree uses the .env of the main checkout"; else bad "S16 rc=$rc $(cat "$TMP/out")"; fi
+
+# S17 (#769, #770): the stale consumer fixture reports every stale finding
+run "$ROOT/fixtures/config-check/stale/.claude/pipeline.config.json"
+if [ "$rc" -eq 0 ] && has 'retired key conventionsRule' && has 'rule file rules/refused.md is refused as agent context (at-line' && has 'commands.test is not a command' && has 'preflight.envSymlink' && has 'fix before the run' && [ "$(last)" = "[config-check] status=warn retired=1 missing=0" ]; then ok "S17 stale fixture reports the four findings"; else bad "S17 rc=$rc $(cat "$TMP/out")"; fi
+
+# S18 commands.test that is not a command
+S18=1
+for v in 'N/A no tests' 'n/a' '  '; do
+  printf '{"commands":{"test":"%s"},"minPluginVersion":"1.3.0","projectSpecifics":"x"}' "$v" > "$TMP/t.json"
+  run "$TMP/t.json"
+  if [ "$rc" -ne 0 ] || ! has 'commands.test is not a command' || ! has 'fix before the run'; then S18=0; echo "S18 value [$v]: $(cat "$TMP/out")"; fi
+done
+if [ "$S18" -eq 1 ]; then ok "S18 N/A and blank commands.test warn"; else bad "S18"; fi
+
+# S19 real commands and an absent key are quiet
+S19=1
+for v in 'npm test' 'bash tests/run.sh'; do
+  printf '{"commands":{"test":"%s"},"minPluginVersion":"1.3.0","projectSpecifics":"x"}' "$v" > "$TMP/t.json"
+  run "$TMP/t.json"
+  if [ "$rc" -ne 0 ] || has 'commands.test' || [ "$(last)" != "[config-check] status=ok retired=0 missing=0" ]; then S19=0; echo "S19 value [$v]: $(cat "$TMP/out")"; fi
+done
+printf '{"minPluginVersion":"1.3.0","projectSpecifics":"x"}' > "$TMP/t.json"
+run "$TMP/t.json"
+if [ "$rc" -ne 0 ] || has 'commands.test'; then S19=0; fi
+if [ "$S19" -eq 1 ]; then ok "S19 real commands and absent key are quiet"; else bad "S19"; fi
+
+# S20 a clean rule file is quiet
+mkdir -p "$TMP/r1/.claude" "$TMP/r1/rules"
+printf '# Rules\n\nKeep functions short.\n' > "$TMP/r1/rules/ok.md"
+: > "$TMP/r1/.env"
+printf '{"minPluginVersion":"1.3.0","agentContext":{"*":["rules/ok.md"]}}' > "$TMP/r1/.claude/pipeline.config.json"
+run "$TMP/r1/.claude/pipeline.config.json"
+if [ "$rc" -eq 0 ] && ! has 'rule file' && [ "$(last)" = "[config-check] status=ok retired=0 missing=0" ]; then ok "S20 clean rule file is quiet"; else bad "S20 rc=$rc $(cat "$TMP/out")"; fi
+
+# S21 a missing rule file and unsafe paths are quiet
+printf '{"minPluginVersion":"1.3.0","agentContext":{"*":["rules/missing.md","/etc/passwd.md","../x.md","a//b.md"]}}' > "$TMP/r1/.claude/pipeline.config.json"
+run "$TMP/r1/.claude/pipeline.config.json"
+if [ "$rc" -eq 0 ] && ! has 'rule file' && [ "$(last)" = "[config-check] status=ok retired=0 missing=0" ]; then ok "S21 missing and unsafe rule paths are quiet"; else bad "S21 rc=$rc $(cat "$TMP/out")"; fi
+
+# S22 a projectSpecifics folder reports only its refused file
+mkdir -p "$TMP/r2/.claude" "$TMP/r2/specifics"
+: > "$TMP/r2/.env"
+printf '@not-allowed-here\n' > "$TMP/r2/specifics/shared.md"
+printf '# Notes\n' > "$TMP/r2/specifics/notes.md"
+printf '{"minPluginVersion":"1.3.0","projectSpecifics":"specifics"}' > "$TMP/r2/.claude/pipeline.config.json"
+run "$TMP/r2/.claude/pipeline.config.json"
+if [ "$rc" -eq 0 ] && has 'rule file specifics/shared.md is refused' && ! has 'notes.md'; then ok "S22 only the refused shared.md is reported"; else bad "S22 rc=$rc $(cat "$TMP/out")"; fi
 
 # hook cases
 hook() { CLAUDE_PLUGIN_ROOT="$2" CLAUDE_PROJECT_DIR="$1" python3 "$ROOT/hooks/SessionStart/inject_stub.py" > "$TMP/hook.json" 2>/dev/null; hrc=$?; }

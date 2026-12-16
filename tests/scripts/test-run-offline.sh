@@ -12,6 +12,9 @@ TMP="${TMPDIR:-/tmp}/run-offline-selftest.$$"; mkdir -p "$TMP"
 out=$(node scripts/run-offline.cjs --all fixtures/smoke 2>&1 | tail -n 1)
 case "$out" in *"status=ok"*) ok "smoke fixtures replay green ($out)";; *) bad "smoke fixtures: $out";; esac
 
+out=$(node scripts/run-offline.cjs --all fixtures 2>&1)
+case "$out" in *"fixtures/config-check"*) bad "--all fixtures scans the config-check consumer tree: $out";; *) ok "--all fixtures skips fixtures/config-check (not a replay fixture)";; esac
+
 sed 's/"status": "ready"/"status": "escalate"/' fixtures/smoke/auto-lgtm.json > "$TMP/wrong-status.json"
 out=$(node scripts/run-offline.cjs "$TMP/wrong-status.json" 2>&1)
 case "$out" in *"FAIL:"*"status: expected \"escalate\", got \"ready\""*) ok "status mismatch is reported";; *) bad "status mismatch not reported: $out";; esac
