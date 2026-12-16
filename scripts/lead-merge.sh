@@ -119,6 +119,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/dependency-update.sh"
 # shellcheck source=lib/no-ci-gate.sh
 . "$SCRIPT_DIR/lib/no-ci-gate.sh"
+# shellcheck source=lib/base-checks.sh
+. "$SCRIPT_DIR/lib/base-checks.sh"
 
 MANIFEST=".claude-plugin/plugin.json"
 WORKFLOW="workflows/deliver-pipeline.js"
@@ -154,7 +156,7 @@ lm_dep_detect
 # --- 1. acceptance checklist -------------------------------------------------
 acceptance_read_pr_body "$PR" "$REPO" || die "cannot read PR #$PR body (or it holds a NUL byte); nothing bumped, nothing merged"
 # header_issue_refs <keyword alternation>: `#N` and `GH-N` references in the body's header block (the issue closing, step 8)
-header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
+header_issue_refs() { printf '%s\n' "${body:-}" | issue_refs "$1" header; }
 rc=0
 [ "$LM_DEP" -eq 1 ] || { printf '%s\n' "$body" | acceptance_check_body || rc=$?; }
 # open boxes (rc 1) of a linked PR are settled by the proof replay: that refusal waits for the link (step 1a2)
@@ -381,79 +383,6 @@ REPLAY_STATUS="lgtmgate/proof-replay"
 # neither (e.g. a private repo on GitHub Free: both APIs answer 403) never reports one, so decide the mode first.
 # Steps 3-4 merge the PR's base, so the probes ask about it too.
 base_branch="$LM_BASE"
-# api_probe <path> [pages]: GET repos/$REPO/<path>. rc 0 + body on stdout; rc 1 on HTTP 403/404 (feature off, nothing set; the
-# captured text, gh's own last line included, is on stdout so the caller can tell the answers apart); rc 2 on anything else, a
-# rate-limit 403 included (message on stderr). gh ends its stderr with "... (HTTP <code>)". With `pages` (#962) the read follows
-# every page (`--paginate` prints one JSON array per page, one after the other) and stdout is ONE JSON array of them all; a page
-# that is not an array, or text that does not parse, is rc 2.
-api_probe() {
-  local out rc=0
-  if [ "${2:-}" = pages ]; then out="$(gh api "repos/$REPO/$1" --paginate 2>&1)" || rc=$?; else out="$(gh api "repos/$REPO/$1" 2>&1)" || rc=$?; fi
-  if [ "$rc" -eq 0 ]; then
-    [ "${2:-}" = pages ] || { printf '%s' "$out"; return 0; }
-    printf '%s' "$out" | python3 -c '
-import json, sys
-text, dec, i, rows = sys.stdin.read(), json.JSONDecoder(), 0, []
-while True:
-    while i < len(text) and text[i].isspace():
-        i += 1
-    if i >= len(text):
-        break
-    page, i = dec.raw_decode(text, i)
-    if not isinstance(page, list):
-        raise ValueError("a page is not an array")
-    rows += page
-print(json.dumps(rows))' 2>/dev/null && return 0
-    echo "lead-merge: gh api repos/$REPO/$1 gave a page that is not a JSON array" >&2; return 2
-  fi
-  case "$out" in *"rate limit"*) ;; *"(HTTP 403)"*|*"(HTTP 404)"*) printf '%s' "$out"; return 1 ;; esac
-  echo "lead-merge: gh api repos/$REPO/$1 failed: $out" >&2; return 2
-}
-# base_requires_checks: rc 0 = $base_branch requires status checks, 1 = none, 2 = probe inconclusive. Two sources, the
-# two `gh pr checks --required` reads: classic protection (200 only with required status checks enabled) and rulesets
-# (`rules/branches/<base>`, every page, lists the active rules, one of type required_status_checks with contexts). The replay
-# status alone, in either source, is none; an unreadable protection body is required.
-# The classic read answers 404 `Branch not protected` when none is set, and 403/404 otherwise when the token may not read it
-# (#962). Only the exact line `gh: Branch not protected (HTTP 404)` (observed, not documented) is conclusive; every other 403/404
-# is "not readable". Decision (a 404 `Not Found` from a token without the right looks like none):
-#   classic none       -> the rules decide: yes = 0, anything else = 1 (as before)
-#   classic not read   -> rules readable with rules: yes = 0, no = 1 (one notice line); no rule or unreadable: `branches/<base>`
-#                         .protected exactly false = 1, true / failed / empty = 2 (cannot tell, refused)
-#   classic 200        -> as before
-# Residual limit: a classic protection hidden from the token next to a readable ruleset with no status check reads as none; GitHub
-# still refuses the merge, only the wait is wrong. A base name holding `/` goes raw into the protection and rules paths.
-base_requires_checks() {
-  local body rc=0 verdict classic=none prot
-  body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
-  case "$rc" in
-    0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-d = json.load(sys.stdin)
-names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
-sys.exit(0 if names and all(n == os.environ["STATUS"] for n in names) else 1)' 2>/dev/null || return 0 ;;
-    1) case "$body" in *"gh: Branch not protected (HTTP 404)") ;; *) classic=unreadable ;; esac ;;
-    *) return 2 ;;
-  esac
-  rc=0
-  body="$(api_probe "rules/branches/$base_branch?per_page=100" pages)" || rc=$?
-  case "$rc" in 0) ;; 1) body=""; verdict=unreadable ;; *) return 2 ;; esac
-  if [ "$rc" -eq 0 ]; then
-    verdict="$(printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-rules = json.load(sys.stdin)
-required = [c for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
-print("yes" if any(c.get("context") != os.environ["STATUS"] for c in required) else ("no" if rules else "empty"))' 2>/dev/null)" || verdict=""
-  fi
-  case "$verdict" in
-    yes) return 0 ;;
-    no) [ "$classic" = none ] || echo "lead-merge: the classic protection of $base_branch could not be read; judged on its rules"; return 1 ;;
-    empty|unreadable) [ "$classic" = none ] && return 1
-      prot="$(lm_branch_protected)" || return 2
-      [ "$prot" = false ] && return 1
-      return 2 ;;
-    *) return 2 ;;
-  esac
-}
 # cli/cli#7401 poll (step 6 header): the PR head is the pushed sha with at least one reported check.
 wait_reported_check() {
   local seen=0 n=0
@@ -515,29 +444,6 @@ else:
 # only_replay_status <`gh pr checks` text: one tab separated row per check, name first>: rc 0 when every row is the replay status
 only_replay_status() {
   printf '%s\n' "$1" | awk -F '\t' -v name="$REPLAY_STATUS" 'NF == 0 { next } $1 == name { mine = 1; next } { other = 1 } END { exit !(mine && !other) }'
-}
-# required_check_names: print the required check names of $base_branch, one per line, from both sources of
-# base_requires_checks, without the replay status. rc 2 when a probe is inconclusive.
-required_check_names() {
-  local body rc=0
-  body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
-  case "$rc" in
-    0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-d = json.load(sys.stdin)
-names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
-print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))' || return 2 ;;
-    1) ;;
-    *) return 2 ;;
-  esac
-  rc=0
-  body="$(api_probe "rules/branches/$base_branch?per_page=100" pages)" || rc=$?
-  case "$rc" in 0) ;; 1) return 0 ;; *) return 2 ;; esac
-  printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-rules = json.load(sys.stdin)
-names = [c.get("context") for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
-print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))' || return 2
 }
 # missing_required_checks <`gh pr checks` text>: print each name of $REQUIRED_NAMES that is not the first column of any row.
 missing_required_checks() {
