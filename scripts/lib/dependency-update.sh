@@ -8,7 +8,7 @@
 # and the `die` of lead-merge.sh.
 #   lm_dep_detect              sets LM_DEP=1 for a Dependabot pull request, 0 for any other; a read failure dies
 #   lm_dep_commits <pr_head>   local HEAD is the PR head, the tree is clean, every commit is by the account, verified and committed by web-flow, the last listed is the head; sets LM_DEP_HEAD; else refuses
-#   lm_dep_before_push         only this run's own commits (base merge, recount, bump) sit between LM_DEP_HEAD and HEAD
+#   lm_dep_before_push         only this run's own commits (base merge, recount, bump) sit between LM_DEP_HEAD and HEAD; judged by their files, not their subject (#931)
 #   lm_dep_rows_green <rows>   rc 0 iff the `gh pr checks` rows (replay status apart) are at least one and all pass or skipping
 #   lm_dep_refuse <reason>     prints `FAIL: dependency-update: <reason>` and dies; nothing bumped, nothing merged
 # Rule and remedy: docs/consumer-reference.md, entry `dependency-update`.
@@ -65,19 +65,14 @@ lm_dep_commits() {
 
 # lm_dep_before_push: before the push, every commit between the verified head and HEAD is one this run made (base merge, recount, bump).
 lm_dep_before_push() {
-  local line sha parents second subj
+  local line sha parents second
   [ -n "${LM_DEP_HEAD:-}" ] && [ -n "${LM_BASE_SHA:-}" ] || lm_dep_refuse "the verified head or the base is not known"
   git merge-base --is-ancestor "$LM_DEP_HEAD" HEAD || lm_dep_refuse "HEAD does not contain the verified head $(printf '%s' "$LM_DEP_HEAD" | cut -c1-7)"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     set -- $line; sha="$1"; shift; parents="$#"; second="${2:-}"
-    subj="$(git log -1 --format=%s "$sha")"
-    if [ "$parents" -eq 2 ] && [ "$second" = "$LM_BASE_SHA" ]; then continue; fi
-    if [ "$parents" -eq 1 ]; then
-      case "$subj" in
-        'chore: recount README tests (lead-merge)'|'chore: bump '*' (lead-merge)') continue ;;
-      esac
-    fi
+    if [ "$parents" -eq 2 ] && [ "$second" = "$LM_BASE_SHA" ] && review_is_base_merge "$sha" "$LM_BASE_SHA"; then continue; fi
+    if [ "$parents" -eq 1 ] && { review_is_bump_commit "$sha" || review_is_recount_commit "$sha"; }; then continue; fi
     lm_dep_refuse "commit $(printf '%s' "$sha" | cut -c1-7) above the verified head is not one this run made"
   done <<EOF2
 $(git rev-list --first-parent --parents "$LM_DEP_HEAD..HEAD")

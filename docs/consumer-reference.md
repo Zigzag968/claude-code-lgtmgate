@@ -337,7 +337,7 @@ Read by the merge script from `.claude/pipeline.config.json` on the default bran
 
 ## Proof replay refusals
 
-Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <remedy>`. Exit 3 is an environment refusal, exit 1 a red proof or a body box the list does not hold. The merge script ticks boxes only just before the merge, so a refusal ticks nothing and merges nothing, and a `GREEN` replay comment states the replay result, not a merge. The command to rerun is always `scripts/lead-merge.sh <N>`; a refusal after the push is also posted as the replay comment (except `replay-write`). A merge on a replay record (below) runs no replay and posts no comment, a refusal after it included.
+Printed by `scripts/lead-merge.sh` as `lead-merge: REFUSED <name>: <cause>; <remedy>`. Exit 3 is an environment refusal, exit 1 a red proof or a body box the list does not hold. The merge script ticks boxes only just before the merge, so a refusal ticks nothing and merges nothing, and a `GREEN` replay comment states the replay result, not a merge. The command to rerun is always `scripts/lead-merge.sh <N>`; a refusal after the push is also posted as the replay comment (except `replay-write`). A merge on a replay record (below) runs no replay and posts no comment, a refusal after it included. Limit: the script and the ready replay run git (fetch, merge, commit, push) in the checked-out tree, so a core.hooksPath that points into the tracked tree runs the hooks of that tree; set no hooksPath into the tree on a merging checkout.
 
 | name | raised at | what the user sees | remedy |
 |---|---|---|---|

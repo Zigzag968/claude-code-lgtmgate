@@ -25,9 +25,13 @@
 #     rc 0 always; a non-zero rc means the comments could not be parsed
 #   review_own_commits_only <reviewed> <head> <base-ref>   (git, run inside the PR checkout; objects already fetched)
 #     rc 0 iff <reviewed> is an ancestor of <head> and every commit on the first-parent line <reviewed>..<head> is
-#     lead-merge's own: a `chore: bump X.Y.Z (lead-merge)` commit touching only the version files, or a merge whose extra
-#     parents are all already on <base-ref> (the base brought in). A re-run after a partial run sees such a head.
+#     lead-merge's own: a `chore: bump X.Y.Z (lead-merge)` commit touching only the version files, or a merge of the base
+#     (review_is_base_merge below). A re-run after a partial run sees such a head.
 #     The recount commit (#677) is tolerated too: `chore: recount README tests (lead-merge)` touching README.md only.
+#   review_is_base_merge <commit> <base-ref>   rc 0 iff <commit> has exactly two parents, the second is an ancestor of <base-ref>,
+#     and its tree is the one `git merge-tree --write-tree` computes for the two parents, the two version files apart (a
+#     conflict there may be resolved by the script). A merge that carries any other change is not the base brought in (#931).
+#     Needs git 2.38 or later; an older git returns 1 (fail closed).
 #   review_is_recount_commit <commit>  rc 0 iff <commit> is lead-merge's own README recount commit (that subject, README.md only)
 #   review_is_bump_commit <commit>   rc 0 iff <commit> is lead-merge's own bump commit (that subject, only the version files)
 #   review_prebump_tree              the tree of HEAD without that bump: HEAD's, or HEAD^'s when HEAD is a bump commit (#821)
@@ -117,16 +121,26 @@ review_prebump_tree() {
   if review_is_bump_commit HEAD; then git rev-parse --verify 'HEAD^^{tree}'; else git rev-parse --verify 'HEAD^{tree}'; fi
 }
 
+review_is_base_merge() {
+  local c="$1" base="$2" line mt rc=0 extra
+  line="$(git rev-list --parents -n 1 "$c")" || return 1
+  set -- $line
+  [ "$#" -eq 3 ] || return 1
+  git merge-base --is-ancestor "$3" "$base" 2>/dev/null || return 1
+  mt="$(git merge-tree --write-tree --no-messages "$2" "$3" 2>/dev/null)" || rc=$?
+  [ "$rc" -le 1 ] || return 1
+  mt="$(printf '%s\n' "$mt" | sed -n 1p)"
+  [ -n "$mt" ] || return 1
+  extra="$(git diff --name-only "$mt" "$c^{tree}")" || return 1
+  [ -z "$(printf '%s\n' "$extra" | grep -vxF -e '' -e .claude-plugin/plugin.json -e workflows/deliver-pipeline.js || true)" ]
+}
+
 review_own_commits_only() {
-  local reviewed="$1" head="$2" base="$3" c line p
+  local reviewed="$1" head="$2" base="$3" c
   git merge-base --is-ancestor "$reviewed" "$head" 2>/dev/null || return 1
   for c in $(git rev-list --first-parent "$reviewed..$head"); do
-    line="$(git rev-list --parents -n 1 "$c")"
-    set -- $line
-    shift
-    if [ "$#" -gt 1 ]; then
-      shift
-      for p in "$@"; do git merge-base --is-ancestor "$p" "$base" 2>/dev/null || return 1; done
+    if [ "$(git rev-list --parents -n 1 "$c" | wc -w | tr -d ' ')" -gt 2 ]; then
+      review_is_base_merge "$c" "$base" || return 1
     else
       review_is_bump_commit "$c" || review_is_recount_commit "$c" || return 1
     fi

@@ -224,6 +224,8 @@ if [ "$local_sha" != "$remote_sha" ]; then
   if git merge-base --is-ancestor "$local_sha" "$remote_sha"; then
     git merge --ff-only "origin/$head_branch" || die "fast-forward to origin/$head_branch failed"
   elif git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+    review_own_commits_only "$remote_sha" "$local_sha" "origin/$LM_BASE" \
+      || die "FAIL: review-stale: the local branch holds commits above origin/$head_branch that are not this script's own (a bump, a recount or a merge of origin/$LM_BASE); push them and re-review, or drop them; nothing pushed"
     echo "lead-merge: local branch is ahead of origin/$head_branch (will be pushed)"
   else
     die "local $head_branch and origin/$head_branch have diverged; reconcile by hand"
