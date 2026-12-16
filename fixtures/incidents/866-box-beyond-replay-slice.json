@@ -1,0 +1,146 @@
+{
+  "name": "866-box-beyond-replay-slice",
+  "note": "Issue 866 (absorbs 897), synthetic. A box whose command chains three program runs (`bash tests/a.sh && bash tests/b.sh && bash tests/c.sh`) can exceed the 540 s slice the proof replay gives a box: the engine refuses it by script, naming the box and `replay-slice`, with no plan-check call. Sam's second answer is conforming. The issue number is 752 on purpose: the probe digests of the copied lines depend on it.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 752,
+    "brief": "every plan box is fully specified",
+    "worktreePath": "/wt/root/issue-752",
+    "config": {
+      "testPaths": [
+        "tests/"
+      ]
+    },
+    "mode": "semi"
+  },
+  "calls": {
+    "probe-752-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-752-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=20713c9e6ef58bbbaf94dc0beb609687b59cb3eb5c6a67ee27441fd0d8887f2d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=20713c9e6ef58bbbaf94dc0beb609687b59cb3eb5c6a67ee27441fd0d8887f2d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-752-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-752-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=de1bb637c88057987f7321b3d93315f8ca677c4ea97aa99adeaf2f72f31894e7 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=de1bb637c88057987f7321b3d93315f8ca677c4ea97aa99adeaf2f72f31894e7 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-752-pr-write-run-state-plan-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=57aff05d40fcaf7de4a5ce3e0949f27f3b9edae6f0de1a84dc21ca5dad32d533 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=57aff05d40fcaf7de4a5ce3e0949f27f3b9edae6f0de1a84dc21ca5dad32d533 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-752-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "diagnose-issue-752": {
+      "confirmed": true,
+      "evidence": "reproduced: the plan gate accepts an under-specified box",
+      "actualCause": "the plan gate checks structure only",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-752-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> every suite passes\n- [ ] <!-- ac:2 --> the renderer formats the label per locale\n\nproof-command ac:1: bash tests/a.sh && bash tests/b.sh && bash tests/c.sh\nproof-command ac:2: node check.cjs\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "every suite passes",
+          "humanGate": false,
+          "command": "bash tests/a.sh && bash tests/b.sh && bash tests/c.sh",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "the renderer formats the label per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ]
+    },
+    "scout-issue-752-2": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n\nproof-command ac:1: node check.cjs\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the label is formatted per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ]
+    },
+    "plan-check-752-2": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-752-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=f4daec6763180246c02ecec3984227a10d1893271c66b3dd7d8ddd11d0b97407 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=3e1f126c1c835a1906473b2fb7eff483d4eb8ee3ea065f30bf79523a07775429"
+    },
+    "probe-752-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=b4a2ea703c7aeecb7777885802c05cf9a31868c31475cfc5f83a57b062cdd90c json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=f1abcf5c639c998ed14eefe031fe4378dd4a352519a1d0ebf433a57f27ab92da"
+    },
+    "probe-752-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=9c7913a713d117edba69d79afe2433160db9087cf3d6376b4916d8f6998c2ef9 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"18828b385cd5d9d10020c0cceb7d3088182d74d732b419b197af802d715c9e6a\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=9c7913a713d117edba69d79afe2433160db9087cf3d6376b4916d8f6998c2ef9 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"18828b385cd5d9d10020c0cceb7d3088182d74d732b419b197af802d715c9e6a\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}"
+    }
+  },
+  "expect": {
+    "status": "plan-ready",
+    "trace": [
+      "branch-prefix-fallback-default",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "acceptance-items-refused:1",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "callLabelsAbsent": [
+      "plan-check-752-1"
+    ],
+    "promptIncludes": {
+      "label": "scout-issue-752-2",
+      "includes": [
+        "item 1: the command chains 3 program runs",
+        "more than 2 chained program runs",
+        "replay-slice"
+      ]
+    },
+    "logsInclude": [
+      "acceptance item problem(s) found by the script",
+      "looping back to Sam"
+    ],
+    "promptExcludes": {
+      "label": "scout-issue-752-2",
+      "excludes": [
+        "item 2:"
+      ]
+    }
+  }
+}

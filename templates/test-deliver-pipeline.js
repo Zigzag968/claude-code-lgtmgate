@@ -122,8 +122,9 @@ const FP_REF = SUITE_ARGS.fpScriptPath ? { scriptPath: SUITE_ARGS.fpScriptPath }
 // writing the flat legacy keys (`simulate: { sam: ... }`); run() translates them into
 // `simulate.probes` and applies every static default here, with the same nullish semantics the
 // engine `??` had (an explicit null/undefined still falls back). dryRun calls pass through.
+// #763: the checklist lines of the default simulated Sam's plan (its one item, then its proof-command line); keep in step with the engine's SIM_SAM_PLAN_LINES.
+const SIM_PLAN_ITEMS = '- [ ] <!-- ac:1 --> (simulated acceptance item)\nproof-command ac:1: npm test'
 const SIM_DEFAULTS = {
-  samAcceptanceChecklist: '- [ ] (simulated acceptance item)',
   alreadyDoneCheck: { isAlreadyDone: false, isIssueClosed: false, isMerged: false },
   theo: { confirmed: true, evidence: '(simulated)', actualCause: '' },
   provision: { ok: true, exitCode: 0, linked: [], missing: [] },
@@ -4181,7 +4182,7 @@ await testCase('T97e no design-step signals (0/3, no immature API) → gate neve
 const T77_THEO = { confirmed: true, evidence: 'e', actualCause: '', persistentStateSignal: false, authSecurityBoundarySignal: false, deployConfigSignal: false, immatureVendorApiSignal: false }
 // #153: a plan returned by Sam must carry the checklist lines she also returns; a custom samPlan therefore
 // ends with the default simulated checklist, as the default simulated plan does.
-const T77_CK = '\ntargetFiles: none\n' + SIM_DEFAULTS.samAcceptanceChecklist
+const T77_CK = '\ntargetFiles: none\n' + SIM_PLAN_ITEMS
 // The four kinds the mechanism knows; T77a/T77d/T77k pin it with them explicitly, T77m pins that this
 // repo's own config still declares them.
 const T77_KINDS = ['status', 'agent', 'hook', 'seam']
@@ -4443,7 +4444,7 @@ await testCase('T221d no fact, no appended line: no hit and no trigger writes no
   for (const r of [plain, excluded]) {
     if (String(r.plan).split('\n').some((line) => line.startsWith('design-step:'))) return { ok: false, msg: 'no design-step line expected' }
   }
-  for (const planText of ['plan\ntargetFiles: none\n' + T77_CK, 'plan\n' + SIM_DEFAULTS.samAcceptanceChecklist, 'plan\ntargetFiles: hooks/test-a.sh\n' + T77_CK]) {
+  for (const planText of ['plan\ntargetFiles: none\n' + T77_CK, 'plan\n' + SIM_PLAN_ITEMS, 'plan\ntargetFiles: hooks/test-a.sh\n' + T77_CK]) {
     const r = await run({ entryStage: 'dev', mode: 'semi', config: T221_CONFIG, planText, simulate: T221_SIM })
     const failure = eq('entry status', r.status, 'ready')
     if (failure) return failure
@@ -5514,7 +5515,6 @@ await testCase('T559a plan-defect verdict at maxPlanAmendRounds 1 → Sam amends
     maxPlanAmendRounds: 1,
     simulate: {
       sam: { 1: t182Sam(items), 2: t182Sam(amended) },
-      samAcceptanceChecklist: '',
       prBody: 'Closes #559\n\n<!-- acceptance:start -->\n' + t182Lines(items).join('\n') + '\n<!-- acceptance:end -->\n',
       morgan: [
         { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
@@ -5543,7 +5543,6 @@ await testCase('T559b code-defect verdict at maxPlanAmendRounds 1 → no plan ro
     maxPlanAmendRounds: 1,
     simulate: {
       sam: { 1: t182Sam(items) },
-      samAcceptanceChecklist: '',
       prBody: 'Closes #559\n\n<!-- acceptance:start -->\n' + t182Lines(items).join('\n') + '\n<!-- acceptance:end -->\n',
       morgan: [
         { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'code-defect', proof: 'the command prints 1, the item says 0' }] },
@@ -6744,11 +6743,11 @@ await testCase('T307c controls: an explicit `targetFiles: none` line with an emp
   return verdict1 || verdict2 || { ok: true }
 })
 
-// T182j (#182) — state preservation: the legacy Sam shape (a checklist string, no items) and a Morgan verdict that
-// carries `boxes` anyway keep the pre-#182 path. No rendered block for Nick, no `boxes` on the payload, no new trace.
-// (Green on the base engine too: nothing is rendered or mapped without Sam's items.)
-await testCase('T182j legacy Sam shape: no rendered block for Nick, no boxes on the payload, no boxes- or acceptance-items- trace', async () => {
-  const r = await run({ mode: 'auto', simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: 'x' }] }] } })
+// T182j (#182, #763) — state preservation: a resume whose plan text has no ids (an older PR, the documented path) and a Morgan
+// verdict that carries `boxes` anyway keep the pre-#182 path. No rendered block for Nick, no `boxes` on the payload, no new trace.
+// (The Sam stage no longer has a legacy shape: it is refused, T763a.)
+await testCase('T182j plan text without ids (older PR): no rendered block for Nick, no boxes on the payload, no boxes- or acceptance-items- trace', async () => {
+  const r = await run({ mode: 'auto', entryStage: 'dev', planText: '## Plan\n1. change it\ntargetFiles: none\n\n## Acceptance checklist\n- [ ] an item with no id\n', simulate: { morgan: [{ verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: 'x' }] }] } })
   const error1 = eq('status', r.status, 'ready')
   const error2 = String(r.nickPromptPreview || '').includes('rendered the acceptance checklist') ? { ok: false, msg: 'Nick prompt carries a rendered block on the legacy path' } : null
   const error3 = eq('boxes', r.boxes, undefined)
@@ -6768,7 +6767,6 @@ await testCase('T182k plan amendment with items: valid items feed the sync (read
     simulate: {
       // No human gate here: the amendment re-renders the block with every box open, so a gate a person had ticked is open again.
       sam: { 1: t182Sam(T182_ITEMS.map((index) => ({ ...index, humanGate: false }))) },
-      samAcceptanceChecklist: '',
       morgan: [
         { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'checklist-wording-defect', proof: 'the command prints 1, the item says 0' }] },
         { verdict: 'LGTM', boxes: [{ id: 1, proven: true, proof: 'p1' }, { id: 2, proven: true, proof: 'p2' }, { id: 3, proven: true, proof: 'p3' }] },
@@ -6783,7 +6781,6 @@ await testCase('T182k plan amendment with items: valid items feed the sync (read
     maxPlanAmendRounds: 1,
     simulate: {
       sam: { 1: t182Sam(T182_ITEMS), 2: { acceptanceItems: refused }, '2.2': { acceptanceItems: refused } },
-      samAcceptanceChecklist: '',
       morgan: [
         { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
         { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'plan-defect', proof: 'the plan step never names the command' }] },
@@ -6808,7 +6805,6 @@ await testCase('T752a an amendment refused by the plan contract returns to Sam; 
     maxPlanAmendRounds: 1,
     simulate: {
       sam: { 1: t182Sam(items), 2: { acceptanceItems: noType }, '2.2': t182Sam(amended) },
-      samAcceptanceChecklist: '',
       prBody: 'Closes #752\n\n<!-- acceptance:start -->\n' + t182Lines(items).join('\n') + '\n<!-- acceptance:end -->\n',
       morgan: [
         { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
@@ -6835,7 +6831,6 @@ await testCase('T752b an amendment refused by the plan contract on every attempt
     maxPlanAttempts: 3,
     simulate: {
       sam: { 1: t182Sam(items), 2: { acceptanceItems: noType }, '2.2': { acceptanceItems: noType }, '2.3': { acceptanceItems: noType } },
-      samAcceptanceChecklist: '',
       morgan: [
         { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
         { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'plan-defect', proof: 'the plan step never names the command' }] },
@@ -6846,6 +6841,47 @@ await testCase('T752b an amendment refused by the plan contract on every attempt
   const error1 = eq('status', r.status, 'escalate')
   const error2 = eq('reason', r.reason, 'acceptance-sync-failed')
   const error3 = eq('refused attempts before the last', refusals, ['plan-amend-refused:2:1', 'plan-amend-refused:2:2'])
+  return error1 || error2 || error3 || { ok: true }
+})
+
+// T763a/b (#763) — a Sam return with no `acceptanceItems` is refused: in the plan loop (the NOT_CONFORMING loop, then the
+// escalate plan-not-conforming) and in the plan amendment round (back to Sam, then acceptance-sync-failed). No legacy string is read.
+await testCase('T763a a Sam return without acceptanceItems is refused in the plan loop on every attempt: escalate plan-not-conforming, no plan-check call', async () => {
+  const r = await run({
+    mode: 'auto',
+    maxPlanAttempts: 2,
+    simulate: {
+      sam: { 1: { acceptanceItems: null }, 2: { acceptanceItems: null } },
+      planCheck: T182_CONFORMING,
+    },
+  })
+  const absent = (r.trace || []).filter((t) => String(t).startsWith('plan-items-absent:'))
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'plan-not-conforming')
+  const error3 = eq('one refusal per attempt', absent, ['plan-items-absent:1', 'plan-items-absent:2'])
+  const error4 = eq('the refusal names the missing field and its remedy', (r.planCheckIssues || []).length === 1 && r.planCheckIssues[0].includes('has no `acceptanceItems`') && r.planCheckIssues[0].includes('docs/consumer-reference.md (plan-not-conforming)'), true)
+  return error1 || error2 || error3 || error4 || { ok: true }
+})
+
+await testCase('T763b a plan amendment returned without acceptanceItems is sent back to Sam, then escalates acceptance-sync-failed after maxPlanAttempts', async () => {
+  const items = T182_ITEMS.map((item) => ({ ...item, humanGate: false }))
+  const wording = t182Lines(items)[0]
+  const r = await run({
+    mode: 'auto',
+    maxPlanAmendRounds: 1,
+    maxPlanAttempts: 3,
+    simulate: {
+      sam: { 1: t182Sam(items), 2: { acceptanceItems: null }, '2.2': { acceptanceItems: null }, '2.3': { acceptanceItems: null } },
+      morgan: [
+        { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
+        { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'plan-defect', proof: 'the plan step never names the command' }] },
+      ],
+    },
+  })
+  const absent = (r.trace || []).filter((t) => String(t).startsWith('plan-amend-items-absent:'))
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'acceptance-sync-failed')
+  const error3 = eq('one refusal per attempt', absent, ['plan-amend-items-absent:2:1', 'plan-amend-items-absent:2:2', 'plan-amend-items-absent:2:3'])
   return error1 || error2 || error3 || { ok: true }
 })
 
@@ -7611,7 +7647,6 @@ await testCase('T727b a plan amendment on a review resume keeps the R2 item: the
   const wording = T183_L3[0]
   const r = await t183Review({
     sam: { 2: t182Sam(amended) },
-    samAcceptanceChecklist: '',
     prBody: T727_BODY,
     morgan: [
       { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
@@ -8542,6 +8577,8 @@ const t533Sha = () => {
   return block ? new Function(block + '\nreturn sha256Hex')() : null
 }
 const t533Reference = (sha, text, extra = {}, issue = 1) => ({ planText: text, planRef: { issue, digest: sha(text), ...extra } })
+// #763: the default simulated Sam binds its one command, so a planRef of a run on the default Sam also carries the digest of its proof-command lines.
+const t763Pin = (sha) => ({ commandsDigest: sha('proof-command ac:1: npm test') })
 const t533Skip = (id) => { log(`SKIP — ${id}: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)`); return { ok: true } }
 const t533Message = (overrides) => run(overrides).then(() => null, (error) => String(error && error.message))
 await testCase('T533a plan-ready returns a planRef with the digest of the plan in hand, the sanitized targets and designStep; a plan run with no hit and no trigger carries neither', async () => {
@@ -8550,8 +8587,8 @@ await testCase('T533a plan-ready returns a planRef with the digest of the plan i
   const r = await t221Plan({ samTargetFiles: ['hooks/x.sh'], theo: T221_THEO2 })
   const plain = await t221Plan({})
   return eq('status', r.status, 'plan-ready')
-    || eq('planRef', r.planRef, { issue: 1, digest: sha('plan' + T77_CK), targets: ['hooks/x.sh'], designStep: true })
-    || eq('plain planRef', plain.planRef, { issue: 1, digest: sha('plan' + T77_CK) })
+    || eq('planRef', r.planRef, { issue: 1, digest: sha('plan' + T77_CK), targets: ['hooks/x.sh'], designStep: true, ...t763Pin(sha) })
+    || eq('plain planRef', plain.planRef, { issue: 1, digest: sha('plan' + T77_CK), ...t763Pin(sha) })
     || (String(r.plan).includes('targetFiles: hooks/x.sh') ? null : { ok: false, msg: 'the full plan string must keep its script-written lines' })
     || { ok: true }
 })
@@ -8621,7 +8658,7 @@ await testCase('T749 plan-not-sound escalate carries the planRef of the plan art
   })
   return eq('status', r.status, 'escalate')
     || eq('reason', r.reason, 'plan-not-sound')
-    || eq('planRef', r.planRef, { issue: 1, digest: sha('plan' + T77_CK) })
+    || eq('planRef', r.planRef, { issue: 1, digest: sha('plan' + T77_CK), ...t763Pin(sha) })
     || { ok: true }
 })
 
@@ -8731,7 +8768,7 @@ await testCase('T533h dev-done and needs-revision carry the planRef: an echoed o
     || eq('dev-done planRef', done.planRef, given.planRef)
     || eq('needs-revision status', revise.status, 'needs-revision')
     || eq('needs-revision planRef', revise.planRef, given.planRef)
-    || eq('in-process dev-done planRef', inProcess.planRef, { issue: 1, digest: sha('plan' + T77_CK) })
+    || eq('in-process dev-done planRef', inProcess.planRef, { issue: 1, digest: sha('plan' + T77_CK), ...t763Pin(sha) })
     || { ok: true }
 })
 
@@ -8929,7 +8966,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const check8d = eq('the engine holds no inline plan program', source.includes('PLAN_ARTIFACT_JS'), false)
     const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
     const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
-    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues, fileIssues)'), true)
+    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemsAbsentIssues.concat(itemIssues, targetIssues, proofIssues, listIssues, absentIssues, fileIssues)'), true)
     const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
     return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check8b || check8c || check8d || check9 || check10 || { ok: true }
   } finally {

@@ -39,7 +39,6 @@
         "src/slugify.js"
       ],
       "absorbedIssues": [],
-      "acceptanceChecklist": "- [ ] <!-- ac:1 --> [human-gate] the maintainer confirms the slugs read well",
       "acceptanceItems": [
         {
           "text": "the maintainer confirms the slugs read well",

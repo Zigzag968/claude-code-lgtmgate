@@ -231,7 +231,6 @@
             "src/slugify.js"
           ],
           "absorbedIssues": [],
-          "acceptanceChecklist": "- [ ] <!-- ac:1 --> `npm test` passes",
           "acceptanceItems": [
             {
               "id": 1,
@@ -268,8 +267,8 @@
           "verify": "VERIFY ok linesha=00a01dcc6a81ba2af7faa1f54668df8af820f8467498c0275439873434c8bdd1"
         },
         "probe-123-lines-plan-artifact-r0": {
-          "line": "PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
-          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}"
+          "line": "PROBE name=lines exit=0 sha=f60a0f0ae8d9298b99f00bb366b4a5809684d142b40e262a53be2fcf178bbafe cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"9a35c316637d1e016b8ce2e26e8f6e7465730cb196e9ef7d0339f82c35402d41\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
+          "verify": "VERIFY ok linesha=98ebe07479175fca78e096db67731fdf3fc29e822f44b3339c2815249b7148cf"
         }
       },
       "expect": {

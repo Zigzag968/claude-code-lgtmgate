@@ -3,7 +3,7 @@
 # acceptance list. Every case runs the real script (scripts/lib/list-gates.sh, scripts/lib/list-check.cjs) against the fake gh of
 # tests/scripts/lib/lead-merge-fixture.sh; the list comments are served per issue ($D/issues/<n>.comments).
 # Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready verdict-attribution contract edited-newer absent
-#   link-forced link-rule exception own-copy replay-keys carry fixture-box one-source published-branch engine-list. With a section name only that section runs, and the
+#   link-forced link-rule exception own-copy replay-keys carry fixture-box slice build-line one-source published-branch engine-list. With a section name only that section runs, and the
 #   run FAILS when the name matches no section (a typo can never read as green). Offline, bash 3.2 compatible.
 # Trailer: [test-lead-merge-list] passed=<n> failed=<n>
 set -u
@@ -334,6 +334,50 @@ if sect fixture-box; then
   printf '%s\n' "- [x] <!-- ac:1 --> **ac:1** $FXTEXT" '- [x] <!-- ac:2 --> **ac:2** the tests pass' > "$BASE/fx/block3.txt"
   node "$LC" verify 9 "$BASE/fx/first.json" 2026-01-01T00:00:00Z "$BASE/fx/block3.txt" "$R2" > "$BASE/fx/out" 2>&1; rc=$?
   [ "$rc" -eq 1 ] && ok "fixture-box: the exemption belongs to the LAST box only" || bad "fixture-box first (rc=$rc): $(cat "$BASE/fx/out")"
+fi
+
+# #866: a one-box frozen list whose box holds <command> (type <type>) through the real `verify`; sets rc and $BASE/$1/out
+one_box() { # <dir> <command> <type> <r2-json|null>
+  mkdir -p "$BASE/$1"
+  mklist "$BASE/$1/list.json" 9 1 "$(python3 -c 'import json,sys; print(json.dumps([{"id":1,"text":"the tests pass","humanGate":False,"expectedExit":0,"type":sys.argv[2],"command":sys.argv[1]}]))' "$2" "$3")"
+  printf '%s\n' "$BOX1" > "$BASE/$1/block.txt"
+  node "$LC" verify 9 "$BASE/$1/list.json" 2026-01-01T00:00:00Z "$BASE/$1/block.txt" "$4" > "$BASE/$1/out" 2>&1; rc=$?
+}
+
+if sect slice; then
+  one_box sl1 'bash tests/a.sh && bash tests/b.sh && bash tests/c.sh' change null
+  [ "$rc" -eq 1 ] && grep -qF 'more than 2 chained program runs' "$BASE/sl1/out" && grep -qF 'replay-slice' "$BASE/sl1/out" && ok "slice: a box chaining three program runs is refused" || bad "slice three (rc=$rc): $(cat "$BASE/sl1/out")"
+  one_box sl2 'bash tests/a.sh && bash tests/b.sh' change null
+  [ "$rc" -eq 0 ] && ok "slice: a two-run box passes" || bad "slice two (rc=$rc): $(cat "$BASE/sl2/out")"
+  one_box sl3 'cd tests && git status && echo ok; bash a.sh; bash b.sh' change null
+  [ "$rc" -eq 0 ] && ok "slice: quick words (cd, git, echo) are not counted as runs" || bad "slice quick (rc=$rc): $(cat "$BASE/sl3/out")"
+  one_box sl4 'bash -c "bash a.sh && bash b.sh && bash c.sh"' change null
+  [ "$rc" -eq 0 ] && ok "slice: a chain inside quotes is one run" || bad "slice quoted (rc=$rc): $(cat "$BASE/sl4/out")"
+  one_box sl5 '! command grep -F x a && ! command grep -F y a && ! command grep -F z a' change null
+  [ "$rc" -eq 0 ] && ok "slice: three negated quick checks are no runs (the word ! is skipped)" || bad "slice bang (rc=$rc): $(cat "$BASE/sl5/out")"
+  one_box sl6 'D=$(mktemp -d "$TMPDIR/x.XXXX") && cp a "$D" && bash tests/a.sh "$D"' change null
+  [ "$rc" -eq 0 ] && ok "slice: an assignment of a mktemp and a cp are quick, the suite is one run" || bad "slice assign (rc=$rc): $(cat "$BASE/sl6/out")"
+  one_box sl7 'for f in a b; do bash tests/x.sh "$f"; done' change null
+  [ "$rc" -eq 0 ] && ok "slice: a for loop is not a run of its own" || bad "slice for (rc=$rc): $(cat "$BASE/sl7/out")"
+  one_box sl8 'if test -f a; then bash tests/a.sh; else bash tests/b.sh; fi' change null
+  [ "$rc" -eq 0 ] && ok "slice: if, then, else, fi are skipped, two suites pass" || bad "slice if (rc=$rc): $(cat "$BASE/sl8/out")"
+  one_box sl9 'env X=1 bash tests/a.sh >o 2>&1 && bash tests/b.sh </dev/null && bash tests/c.sh' change null
+  [ "$rc" -eq 1 ] && grep -qF 'more than 2 chained program runs' "$BASE/sl9/out" && ok "slice: three runs with redirections and an env prefix are refused" || bad "slice env (rc=$rc): $(cat "$BASE/sl9/out")"
+  one_box sl10 'D=$(bash tests/a.sh && bash tests/b.sh) && bash tests/c.sh' change null
+  [ "$rc" -eq 1 ] && grep -qF 'more than 2 chained program runs' "$BASE/sl10/out" && ok "slice: suites run inside an assignment count as runs" || bad "slice inner (rc=$rc): $(cat "$BASE/sl10/out")"
+fi
+
+if sect build-line; then
+  R2='{"issueType":"bug","paths":["workflows/"],"fixtureDir":"fixtures/incidents"}'
+  W='git diff --quiet origin/main...HEAD -- workflows'
+  one_box bl1 "$W" non-regression "$R2"
+  [ "$rc" -eq 1 ] && grep -qF 'const BUILD' "$BASE/bl1/out" && ok "build-line: a no-change git diff over workflows is refused when r2Scope covers it" || bad "build-line refused (rc=$rc): $(cat "$BASE/bl1/out")"
+  one_box bl2 "$W" non-regression null
+  [ "$rc" -eq 0 ] && ok "build-line: the same box passes without an r2 scope" || bad "build-line no scope (rc=$rc): $(cat "$BASE/bl2/out")"
+  one_box bl3 "$W :(exclude)workflows/deliver-pipeline.js" non-regression "$R2"
+  [ "$rc" -eq 0 ] && ok "build-line: the exclude pathspec passes" || bad "build-line exclude (rc=$rc): $(cat "$BASE/bl3/out")"
+  one_box bl4 'git diff --quiet origin/main...HEAD -- scripts' non-regression "$R2"
+  [ "$rc" -eq 0 ] && ok "build-line: another path passes" || bad "build-line other (rc=$rc): $(cat "$BASE/bl4/out")"
 fi
 
 if sect one-source; then
