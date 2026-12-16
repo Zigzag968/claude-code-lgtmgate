@@ -235,6 +235,10 @@ const PARSERS = {
       ...(stringArray(v.files) ? { files: v.files } : {}),
       // #405: the count of open acceptance boxes in the body; the key is absent unless it is an integer >= 0 (fixtures stay byte-identical).
       ...(Number.isInteger(v.acceptanceOpen) && v.acceptanceOpen >= 0 ? { acceptanceOpen: v.acceptanceOpen } : {}),
+      // #786: the tracked-tree strays, the body's first line and the acceptance-marker flag; each key is absent unless well formed.
+      ...(stringArray(v.strayFiles) ? { strayFiles: v.strayFiles } : {}),
+      ...(typeof v.bodyFirstLine === 'string' ? { bodyFirstLine: v.bodyFirstLine } : {}),
+      ...(typeof v.bodyHasAcceptance === 'boolean' ? { bodyHasAcceptance: v.bodyHasAcceptance } : {}),
       // #631: the review window's nonce, its forgeable sample and the record keys; each key is absent unless well formed.
       ...(hex16(v.nonce) ? { nonce: v.nonce } : {}),
       ...(typeof v.forgeable === 'boolean' ? { forgeable: v.forgeable } : {}),

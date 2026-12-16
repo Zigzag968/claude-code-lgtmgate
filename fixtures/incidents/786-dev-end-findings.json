@@ -1,0 +1,173 @@
+{
+  "name": "786-dev-end-findings",
+  "blocks": [
+    "devEndFindings"
+  ],
+  "cases": [
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {
+          "strayFiles": [
+            "notes.tmp.md",
+            "a/b.txt"
+          ],
+          "bodyFirstLine": "Closes #123",
+          "bodyHasAcceptance": true
+        },
+        "Closes #123",
+        123
+      ],
+      "expect": {
+        "returns": {
+          "reason": "worktree-stray-files",
+          "strayFiles": [
+            "notes.tmp.md",
+            "a/b.txt"
+          ]
+        }
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {
+          "strayFiles": [],
+          "bodyFirstLine": "Closes #896",
+          "bodyHasAcceptance": true
+        },
+        "Closes #123",
+        123
+      ],
+      "expect": {
+        "returns": {
+          "reason": "pr-body-first-line",
+          "expected": "Closes #123",
+          "found": "Closes #896"
+        }
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {
+          "strayFiles": [],
+          "bodyFirstLine": "Closes #123, Refs #9",
+          "bodyHasAcceptance": true
+        },
+        "Closes #123",
+        123
+      ],
+      "expect": {
+        "returns": {
+          "reason": "pr-body-first-line",
+          "expected": "Closes #123",
+          "found": "Closes #123, Refs #9"
+        }
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {
+          "strayFiles": [],
+          "bodyFirstLine": "unrelated text",
+          "bodyHasAcceptance": true
+        },
+        null,
+        123
+      ],
+      "expect": {
+        "returns": {
+          "reason": "pr-body-first-line",
+          "expected": "a first line naming #123",
+          "found": "unrelated text"
+        }
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {
+          "strayFiles": [],
+          "bodyFirstLine": "Closes #123, Refs #9",
+          "bodyHasAcceptance": true
+        },
+        null,
+        123
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {
+          "strayFiles": [],
+          "bodyFirstLine": "Closes #123",
+          "bodyHasAcceptance": false
+        },
+        "Closes #123",
+        123
+      ],
+      "expect": {
+        "returns": {
+          "reason": "pr-body-acceptance-absent"
+        }
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {
+          "strayFiles": [],
+          "bodyFirstLine": "Closes #123",
+          "bodyHasAcceptance": true
+        },
+        "Closes #123",
+        123
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        null,
+        "Closes #123",
+        123
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {
+          "strayFiles": null,
+          "bodyFirstLine": null,
+          "bodyHasAcceptance": null
+        },
+        "Closes #123",
+        123
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "developmentEndFindings",
+      "args": [
+        {},
+        "Closes #123",
+        123
+      ],
+      "expect": {
+        "returns": null
+      }
+    }
+  ]
+}

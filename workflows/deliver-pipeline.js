@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.33', cutFrom: '9852151' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.34', cutFrom: 'e5ec302' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -2486,6 +2486,48 @@ function closingLine(issueNumber, ownBlocked, absorbedIssues, parentIssue) {
 }
 // --- closingLine:end ---
 
+// --- prBodyPath:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// The ONE file Nick writes the PR body to (#786, #790): a pure function of the worktree and the issue, no environment read, so it is the
+// same whatever the shell's temporary folder is. `.pipeline/` is git-ignored; pr-write.sh owns `.pipeline/pr-body-<PR>.md`, never this name.
+function nickPrBodyPath(directory, issueNumber) {
+  let root = String(directory)
+  while (root.length > 1 && root.endsWith('/')) root = root.slice(0, -1)
+  return `${root}/.pipeline/nick-pr-body-issue-${issueNumber}.md`
+}
+// --- prBodyPath:end ---
+
+// --- devEndFindings:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// What the pr-state read at the start of a review window says about the dev output (#786, #789). `state` is the parsed pr-state object or
+// null; `expectedClosesLine` the engine's own first line (null on a run resumed at review: the line then only has to name the issue).
+// Returns null (clean, or not readable: fail-open like every pr-state read), else the first finding { reason, ... }.
+function developmentEndFindings(state, expectedClosesLine, issueNumber) {
+  if (state === null || typeof state !== 'object') return null
+  if (Array.isArray(state.strayFiles) && state.strayFiles.length > 0) {
+    return {
+      reason: 'worktree-stray-files',
+      strayFiles: state.strayFiles,
+    }
+  }
+  if (typeof state.bodyFirstLine === 'string') {
+    const expected = expectedClosesLine ? expectedClosesLine : null
+    const wrong = expected ? state.bodyFirstLine !== expected : !state.bodyFirstLine.includes('#' + issueNumber)
+    if (wrong) {
+      return {
+        reason: 'pr-body-first-line',
+        expected: expected ?? `a first line naming #${issueNumber}`,
+        found: state.bodyFirstLine,
+      }
+    }
+  }
+  if (state.bodyHasAcceptance === false) {
+    return {
+      reason: 'pr-body-acceptance-absent',
+    }
+  }
+  return null
+}
+// --- devEndFindings:end ---
+
 // --- planFreshnessNote:start --- (pure & self-contained — keep extractable by the consuming project's tests)
 // Composes the Nick-facing plan-freshness warning (#103) — same shape/contract as
 // worktreeFreshnessNote above: pure, no I/O, no closure over simulate/config/trace. Returns ''
@@ -4805,6 +4847,8 @@ if (r2InEngine) {
   acceptanceBlock = renderChecklist(samAcceptanceItems)
 }
 
+// #786: the engine's own first line, set by the dev block, read by the review window start (null on a run resumed at review).
+let engineClosesLine = null
 if (after('dev', entryStage)) {
   phase(PHASE_TITLES.dev)
   await phaseTransition('Dev', 'dev')
@@ -4894,6 +4938,8 @@ if (after('dev', entryStage)) {
   }
 
   const closesLine = closingLine(issue, subGate.blocked, samAbsorbedIssues, epicArgument)
+  engineClosesLine = closesLine
+  const bodyPath = nickPrBodyPath(worktreePath, issue)
   const r2Note = r2Applies
     ? `R2 fixture rule (issue #${issue}): ${r2InEngine ? `the acceptance checklist below already carries this item as its last line (fixture \`${r2Scope.fixtureDir}/${issue}-*.json\`, with its ac id) — do not add it again.` : `add this acceptance item to the checklist verbatim — "${r2ItemText}".`} If no such fixture exists in the branch, add to the acceptance block the line \`exception: <what, naming ${r2Scope.fixtureDir}/${issue}-> — <why> — #M\` (#M an open follow-up issue labelled \`tech-debt\`, with a \`DEBT(#M)\` marker in the diff) naming the #M Sam's plan or the Lead gives; never invent it: without the line the merge refuses the pull request. `
     : ''
@@ -4913,7 +4959,10 @@ if (after('dev', entryStage)) {
       `Open a PR (draft) with EXPLICIT refs — gh resolves HEAD from the invoking cwd, not the worktree branch: \`gh pr create --draft${prFlag} --base ${baseBranch} --head ${expectedBranchName} ...\`. ` +
       `${prNumber ? `PR #${prNumber} is already open on branch ${expectedBranchName}: push to it and open no second one (the \`gh pr create\` step does not apply); return ${prNumber} as prNumber. ` : ''}` +
       `${r2Note}` +
-      `Compose the PR body in this order (artifact-first structure): first line \`${closesLine}\` — copy it exactly as written, the engine composed it. Add no closing keyword of your own (Closes, Fixes, Resolves) for another issue, in the body or in a commit message: the parent of #${issue} is never closed by this PR. An issue the plan flags partial or residual stays open, with a forward-reference comment on it;${subIssuesGateNote(subIssuesUncovered, issue)}then a \`## What this ships\` H2 with a bullet summary of the diff; then, ONLY IF the acceptance checklist below contains a \`[human-gate]\` item, an optional \`## <Human> — N gestures\` H2 listing those manual human actions (omit this H2 entirely when no \`[human-gate]\` item exists — never ship an empty stub section); then a \`## Acceptance checklist\` H2 (each human gesture names the PR description, section Acceptance checklist, item ac:N, as the place to act). Copy the acceptance checklist into the PR body between \`<!-- acceptance:start -->\`/\`<!-- acceptance:end -->\`. ${nickBlockNote(acceptanceBlock)}Leave an EMPTY \`<!-- decision-log:start -->\`/\`<!-- decision-log:end -->\` marker pair right after the acceptance block — workflow-owned, never hand-fill it. Close with a \`<details><summary>Technical detail</summary>\` fold holding the test plan / feature flag / risk notes. Post a comment on issue #${issue} linking the PR, then idle.`
+      `Compose the PR body in this order (artifact-first structure): first line \`${closesLine}\` — copy it exactly as written, the engine composed it. Add no closing keyword of your own (Closes, Fixes, Resolves) for another issue, in the body or in a commit message: the parent of #${issue} is never closed by this PR. An issue the plan flags partial or residual stays open, with a forward-reference comment on it;${subIssuesGateNote(subIssuesUncovered, issue)}then a \`## What this ships\` H2 with a bullet summary of the diff; then, ONLY IF the acceptance checklist below contains a \`[human-gate]\` item, an optional \`## <Human> — N gestures\` H2 listing those manual human actions (omit this H2 entirely when no \`[human-gate]\` item exists — never ship an empty stub section); then a \`## Acceptance checklist\` H2 (each human gesture names the PR description, section Acceptance checklist, item ac:N, as the place to act). Copy the acceptance checklist into the PR body between \`<!-- acceptance:start -->\`/\`<!-- acceptance:end -->\`. ${nickBlockNote(acceptanceBlock)}Leave an EMPTY \`<!-- decision-log:start -->\`/\`<!-- decision-log:end -->\` marker pair right after the acceptance block — workflow-owned, never hand-fill it. Close with a \`<details><summary>Technical detail</summary>\` fold holding the test plan / feature flag / risk notes. ` +
+      `Write the PR body to \`${bodyPath}\` (create the \`.pipeline/\` folder if absent) and open or update the PR with \`--body-file ${bodyPath}\`: never build or send a body from \`$TMPDIR\` or any other path, never reuse an older body file. To edit an existing body, read it with \`gh pr view <N> --json body -q .body > ${bodyPath}\`, edit that file, send it with \`gh pr edit <N> --body-file ${bodyPath}\`, then read it back to the same path with a second \`gh pr view\` and compare it (\`cmp\`) before reporting. ` +
+      `Scratch files go under \`${worktreePath}/.pipeline/\` only (git-ignored), never next to tracked files; \`git status --porcelain\` must be empty at the end of dev. ` +
+      `Post a comment on issue #${issue} linking the PR, then idle.`
   )
   if (simulate) nickPromptPreview = nickPrompt
   const redraftStop = await redraftBeforeNick()
@@ -5062,8 +5111,11 @@ if (after('review', entryStage)) {
   // #631: the nonce minted at the window start (null: no bound run, or no mint), stamped by the review hook, read back at the window end.
   let windowNonce = null
   const attestBound = () => !simulate && (samAcceptanceItems || []).some((item) => !item.humanGate && typeof item.command === 'string' && item.command !== '')
+  // #786: the finding of the dev output read at the window start (null: clean, unreadable, or a simulated run).
+  let windowFinding = null
   const reviewerWindowStart = async (round) => {
     windowNonce = null
+    windowFinding = null
     if (simulate) {
       // The read of the body a simulated run does: null when the body is unreadable (simulate.probes.prBody null).
       const body = simBody()
@@ -5073,6 +5125,7 @@ if (after('review', entryStage)) {
     }
     const bound = attestBound()
     const st = await prState('window-start', round, bound ? { mintNonce: true } : {})
+    windowFinding = developmentEndFindings(st, engineClosesLine, issue)
     windowTickedIds = Array.isArray(st?.acceptanceChecked) ? st.acceptanceChecked : []
     if (bound) {
       if (st && typeof st.nonce === 'string') windowNonce = st.nonce
@@ -5242,16 +5295,22 @@ if (after('review', entryStage)) {
     }
   }
 
+  // #786: the dev output is wrong (stray file, wrong first line, no acceptance block): the marker stops the run before Morgan, no token spent on her.
+  const developmentEndMarker = (round) => {
+    trace.push(`dev-end-finding:${windowFinding.reason}:${round}`)
+    log(`round ${round}: dev-end finding ${windowFinding.reason} — escalating before Morgan`)
+    return { verdict: 'DEV-END-FINDING', devEndFinding: windowFinding }
+  }
+
   // Artifact-proof gate — the workflow re-derives the verdict from Morgan's OWN declared
   // proofs, never trusting her LGTM alone. No-op when artifactProofs is absent/empty — every
   // pre-existing flow is unchanged.
   const callMorganGuarded = async (prompt, options, round) => {
     const windowStart = await reviewerWindowStart(round)
+    if (windowFinding) return developmentEndMarker(round)
     // #249: the human-gate boxes a person already ticked are settled; say so, so the reviewer does not list them.
     const tickedGates = (samAcceptanceItems || []).filter((item) => item.humanGate && windowTickedIds.includes(item.id)).map((item) => item.id)
-    if (tickedGates.length > 0) {
-      prompt += `\n\nHuman-gate box(es) ${tickedGates.join(', ')} already ticked by a person in the PR body: settled, do not list them in items.`
-    }
+    if (tickedGates.length > 0) prompt += `\n\nHuman-gate box(es) ${tickedGates.join(', ')} already ticked by a person in the PR body: settled, do not list them in items.`
     if (windowNonce) prompt += reviewAttestNote(windowNonce, samAcceptanceItems, worktreePath)
     let v
     try {
@@ -5890,6 +5949,14 @@ if (after('review', entryStage)) {
     return finish(STATUS['escalate'], { reason: 'verdict-malformed', problem: bad.malformed, pr, issue, round: roundNumber, trace })
   }
 
+  // #786, #789: the dev output read at the window start is wrong (callMorganGuarded marks it, Morgan was not called).
+  const escalateDevelopmentEnd = async (bad, roundNumber) => {
+    await updateStatus('Blocked')
+    const { reason, ...rest } = bad.devEndFinding
+    const leadAction = `Lead: remove the stray files, or restore the PR body from ${worktreePath}/.pipeline/pr-body-${pr}.pre.md or from the issue (first line "${engineClosesLine ?? `naming #${issue}`}", acceptance block between its markers), then relaunch with entryStage:"review" and prNumber ${pr}.`
+    return finish(STATUS['escalate'], { reason, ...rest, pr, issue, round: roundNumber, leadAction, trace })
+  }
+
   // #7: an item-less LGTM whose own artifact proof is unusable (callMorganGuarded marks it): no dev round can repair it.
   const escalateArtifactRejected = async (bad, roundNumber) => {
     await updateStatus('Blocked')
@@ -5923,6 +5990,7 @@ if (after('review', entryStage)) {
     log('Morgan died (null result) — run is resumable via resumeFromRunId (same-args crash-retry only)')
     return finish(STATUS['review-died'], { pr, issue, round: 0, trace })
   }
+  if (v.verdict === 'DEV-END-FINDING') return await escalateDevelopmentEnd(v, round)
   if (v.verdict === 'MALFORMED') return await escalateMalformed(v, round)
   if (v.artifactProofRejected) return await escalateArtifactRejected(v, round)
 
@@ -6223,6 +6291,7 @@ if (after('review', entryStage)) {
       log(`Morgan died (null result) on round ${round} — run is resumable via resumeFromRunId (same-args crash-retry only)`)
       return finish(STATUS['review-died'], { pr, issue, round, trace })
     }
+    if (v.verdict === 'DEV-END-FINDING') return await escalateDevelopmentEnd(v, round)
     if (v.verdict === 'MALFORMED') return await escalateMalformed(v, round)
     if (v.artifactProofRejected) return await escalateArtifactRejected(v, round)
 
