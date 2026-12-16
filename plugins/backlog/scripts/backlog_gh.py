@@ -475,6 +475,16 @@ class StatusGh:
         self.max_calls = max_calls
         self.calls = 0
 
+    def _run(self, args: Sequence[str]) -> None:
+        if self.calls >= self.max_calls:
+            raise ModeError("call cap reached (%d)" % self.max_calls)
+        argv: List[str] = ["gh", "api"] + list(args)
+        self.calls += 1
+        try:
+            self._runner(argv, capture_output=True, text=True, check=True)
+        except (subprocess.CalledProcessError, FileNotFoundError, OSError) as exc:
+            raise RuntimeError("gh api failed: %s" % exc) from exc
+
     def set_status(self, number: int, status: str) -> None:
         """PATCH the status of one issue. The answer is never read (its shape is not observed): the caller checks
         the result with `Gh.fetch_native_status`."""
@@ -482,11 +492,4 @@ class StatusGh:
             raise ModeError("invalid issue number %r" % (number,))
         if status not in (self.cfg.roles["intake"], self.cfg.roles["ready"]):
             raise ModeError("status %r is not one the plugin writes (roles.intake, roles.ready)" % (status,))
-        if self.calls >= self.max_calls:
-            raise ModeError("call cap reached (%d)" % self.max_calls)
-        argv: List[str] = ["gh", "api", "-X", "PATCH", "repos/%s/issues/%d" % (self.cfg.repo, number), "-f", "status=" + status]
-        self.calls += 1
-        try:
-            self._runner(argv, capture_output=True, text=True, check=True)
-        except (subprocess.CalledProcessError, FileNotFoundError, OSError) as exc:
-            raise RuntimeError("gh api failed: %s" % exc) from exc
+        self._run(["-X", "PATCH", "repos/%s/issues/%d" % (self.cfg.repo, number), "-f", "status=" + status])
