@@ -36,7 +36,7 @@
 //      applies" rule sentence (from "efore tagging an item" to the end of its line) is identical in the
 //      workflow constant, the persona and both pr-acceptance copies, the case of its first letter aside.
 //      Follow-up issue rule (#29): the workflow and the persona carry one identical "FOLLOW-UP ISSUE RULE:"
-//      sentence that names sub_issues, and each file holds the hidden marker key (FOLLOWUP_MARKER_KEY) only inside it.
+//      sentence that names sub_issues and `--paginate` on both listings, and each file holds the hidden marker key (FOLLOWUP_MARKER_KEY) only inside it.
 //   Invariant 1 (relaxed) version floor: .claude-plugin/plugin.json version >= origin/main's (semver 2.0.0
 //      precedence, prerelease included: 1.0.0-beta.2 > 1.0.0-beta.1, 1.0.0-beta.9 < 1.0.0).
 //      Since #74 (scripts/lead-merge.sh bumps at merge; bump-required is retired) this floor is
@@ -295,13 +295,14 @@ function checkSamParity() {
   for (const [name, sentence] of ruleSentences.slice(1)) {
     if (sentence !== ruleSentences[0][1]) problems.push(`${name} human-gate rule sentence differs from ${ruleSentences[0][0]}`)
   }
-  // Follow-up issue rule (#29): one sentence, naming sub_issues, with the marker key once, on both sides.
+  // Follow-up issue rule (#29, #834): one sentence, naming sub_issues, paginated, marker key once, on both sides.
   const followupSentences = []
   for (const [name, txt] of sites) {
     if (txt === null) continue
     const m = FOLLOWUP_RULE_RE.exec(txt)
     if (!m) { problems.push(`${name} lacks the follow-up issue rule`); continue }
     if (!m[0].includes('sub_issues')) problems.push(`${name} follow-up issue rule lacks sub_issues`)
+    if ((m[0].match(/--paginate/g) || []).length < 2 || /gh issue|graphql/.test(m[0])) problems.push(`${name} follow-up issue rule lacks --paginate on both listings or names gh issue/graphql`)
     const sentence = norm(m[0].replace(/\\'/g, "'").replace(/'\s*;?\s*$/, ''))
     // The marker key lives in the rule only: the filing marker and the prefix scan.
     const keyCount = txt.split(FOLLOWUP_MARKER_KEY).length - 1
@@ -594,7 +595,6 @@ function checkReadmeContract() {
   if (found.length) { for (const problem of found) bad(problem); return }
   out('PASS: readme-contract: README.md keeps its sections, dynamic badges, test counts and configuration link; docs/configuration.md keeps the config rows and environment variables')
 }
-
 const CHECKS = { r1: checkR1, wired: checkWired, 'guard-steps': checkGuardSteps, version: checkVersion, parity: checkSamParity, budgets: checkDocumentBudgets, instructions: checkInstructionsWired, status: checkStatusTable, phases: checkPhaseTitles, 'init-stubs': checkInitStubs, audit: checkAudit, 'consumer-reference': checkConsumerReference, 'canary-step': checkCanaryStep, 'readme-contract': checkReadmeContract, 'launch-bytes': () => { failed += require('./lib/launch-bytes.cjs').run(ROOT, out) }, 'git-scrub': () => { failed += require('./lib/git-scrub.cjs').run(ROOT, out) } }
 for (const [key, run] of Object.entries(CHECKS)) if (ONLY.includes(key)) run()
 process.exit(failed ? 1 : 0)
