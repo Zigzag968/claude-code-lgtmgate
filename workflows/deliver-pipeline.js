@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.68', cutFrom: '64ba779' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.69', cutFrom: '4c0b41f' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1119,16 +1119,25 @@ function ciAbsent(checks, names) {
   if (!Array.isArray(names) || checks === null || typeof checks !== 'object' || Array.isArray(checks)) return []
   return names.filter((name) => !Object.prototype.hasOwnProperty.call(checks, name))
 }
-// ciBlocker(ciState, morganCiGreen, absentNames): the CI half of the ready gate. null when CI is green, else ONE canonical blocker
+// ciConflictLine(): the ONE canonical line for a configured check GitHub did not report because the pull request conflicts with its
+// base (#963): the checks never started, the remedy is a merge of the base into the PR branch. It names no configured check, so
+// redChecks never reads it as a red check.
+function ciConflictLine() {
+  return 'The pull request conflicts with its base branch, so GitHub did not start its checks (config.ciChecks names check(s) not reported on the PR head): merge the base branch into the PR branch and push; never a rebase or a history rewrite'
+}
+// ciBlocker(ciState, morganCiGreen, absentNames, mergeable): the CI half of the ready gate. null when CI is green, else ONE canonical blocker
 // line (a fixed sentence per source, so a persistent red CI reads identically across rounds). `ciState` is the live pr-state
 // read of the round ('green'|'failing'|'pending'|'absent'|'none'|null, ciScope's result) and wins over Morgan's report.
-// 'absent' (ciAbsent's names are `absentNames`) is its own line naming the configured checks GitHub does not report. 'none' means
+// 'absent' (ciAbsent's names are `absentNames`) is its own line naming the configured checks GitHub does not report, or, when the
+// same pr-state read says `mergeable` is exactly 'CONFLICTING' (#963), ciConflictLine(); UNKNOWN, null, undefined and MERGEABLE
+// never count as a conflict. 'none' means
 // the probe answered: the head has no check, nothing can be red, the gate does not block and ciGreen is ignored. null or
 // absent means the probe gave no evidence (it failed, or is an older script): CI is unproven, a blocker unless Morgan reported
 // ciGreen true. The unproven line also names action_required (bot-pushed head, workflow run never approved) and its approve gesture.
-function ciBlocker(ciState, morganCiGreen, absentNames) {
+function ciBlocker(ciState, morganCiGreen, absentNames, mergeable) {
   if (ciState === 'green') return null
   if (ciState === 'failing' || ciState === 'pending') return `CI is not green on the PR head (live pr-state read: ${ciState})`
+  if (ciState === 'absent' && mergeable === 'CONFLICTING') return ciConflictLine()
   if (ciState === 'absent') return `config.ciChecks names check(s) not reported on the PR head: ${(Array.isArray(absentNames) ? absentNames : []).join(', ')}`
   if (ciState === 'none') return null
   const unproven = morganCiGreen !== true
@@ -5857,7 +5866,7 @@ if (after('review', entryStage)) {
     const settle = async (x) => {
       const settled = judgeAcceptanceBoxes(x, round)
       if (settled.verdict !== 'LGTM') return settled
-      const line = ciBlocker(endState ? ciScope(endState.ciState, endState.ciChecks, config.ciChecks) : null, settled.ciGreen, endState ? ciAbsent(endState.ciChecks, config.ciChecks) : [])
+      const line = ciBlocker(endState ? ciScope(endState.ciState, endState.ciChecks, config.ciChecks) : null, settled.ciGreen, endState ? ciAbsent(endState.ciChecks, config.ciChecks) : [], endState ? endState.mergeable : null)
       if (line === null) return settled
       trace.push(`ci-not-green:${round}`)
       log(`callMorganGuarded round ${round}: LGTM with CI not green — REQUIRED_CHANGES (${line})`)
@@ -6749,7 +6758,7 @@ if (after('review', entryStage)) {
         : `Read Morgan's review on PR #${pr} (gh pr view ${pr}${prFlag} --comments), address every REQUIRED_CHANGES item${planRouted ? ' listed below (the other blockers on this PR are handled by a plan amendment — do NOT touch them)' : ''} while staying faithful to the plan below,`
       const nickFixRound = await callAgentSafe(
         'nick',
-        `Work in the shared worktree "${worktreePath}". ${fixTask} re-run the green bar (${greenBarLines()}), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted || replayOf ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,
+        `Work in the shared worktree "${worktreePath}". ${fixTask} re-run the green bar (${greenBarLines()}), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted || replayOf || nickItems.includes(ciConflictLine()) ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,
         { agentType: 'Nick', phase: roundPhase, label: `nick-pr-${issue}-${pr}`, model: 'sonnet' },
         round,
       )
