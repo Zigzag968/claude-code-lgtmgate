@@ -64,15 +64,51 @@
     },
     "scout-issue-33-1": {
       "decision": "GO",
-      "plan": "GROUNDING: verified. Plan #33: (1) workflows/deliver-pipeline.js nickPrompt \"FIRST, before ANY commit\" sentence: replace the checkout -B clause with `git switch <branch>` if the branch exists locally (rev-parse --verify --quiet refs/heads/<branch>), else `git switch -c <branch>`; forbid reset/force; keep the confirming rev-parse; never write the literal even in a prohibition. (2) Bump const BUILD version 0.8.70 -> 0.8.71 in deliver-pipeline.js and .claude-plugin/plugin.json (bump-required + stamp-parity). (3) templates/test-canonical-guards.sh: add invariant 21 no-destructive-checkout after invariant 20 (scan tracked workflows/agents/templates/.claude files excluding test-* plus $WORKFLOW_FILE; one FAIL line per violation set; update header Invariants list). (4) agents/nick.md already clean, no change. Full details and acceptance checklist in .pipeline/plans/issue-33-sam.md. Index comment posted on #33.\n\n- [ ] `grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing\n- [ ] `bash templates/test-canonical-guards.sh` exits 0 and its last line is `[guards] status=ok passed=22 failed=0`\n- [ ] `bash templates/test-canonical-guards.sh` output contains a `PASS: no-destructive-checkout` line\n- [ ] Negative test: `WORKFLOW_FILE` pointed at a throwaway copy under `.pipeline/` containing `checkout -B` makes the script print `FAIL: no-destructive-checkout` and exit non-zero, tracked files unmodified (`git status --short` shows only intended files)\n- [ ] `grep -n \"switch\" workflows/deliver-pipeline.js` shows the non-destructive `git -C \"${wtPath}\" switch` form inside `nickPrompt`, and `git diff origin/main -- .claude-plugin/plugin.json` shows the version bumped in step with `const BUILD` (stamp-parity PASS line present)",
+      "plan": "GROUNDING: verified. Plan #33: (1) workflows/deliver-pipeline.js nickPrompt \"FIRST, before ANY commit\" sentence: replace the checkout -B clause with `git switch <branch>` if the branch exists locally (rev-parse --verify --quiet refs/heads/<branch>), else `git switch -c <branch>`; forbid reset/force; keep the confirming rev-parse; never write the literal even in a prohibition. (2) Bump const BUILD version 0.8.70 -> 0.8.71 in deliver-pipeline.js and .claude-plugin/plugin.json (bump-required + stamp-parity). (3) templates/test-canonical-guards.sh: add invariant 21 no-destructive-checkout after invariant 20 (scan tracked workflows/agents/templates/.claude files excluding test-* plus $WORKFLOW_FILE; one FAIL line per violation set; update header Invariants list). (4) agents/nick.md already clean, no change. Full details and acceptance checklist in .pipeline/plans/issue-33-sam.md. Index comment posted on #33.\n\n- [ ] <!-- ac:1 --> `grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing\n- [ ] <!-- ac:2 --> `bash templates/test-canonical-guards.sh` exits 0 and its last line is `[guards] status=ok passed=22 failed=0`\n- [ ] <!-- ac:3 --> `bash templates/test-canonical-guards.sh` output contains a `PASS: no-destructive-checkout` line\n- [ ] <!-- ac:4 --> Negative test: `WORKFLOW_FILE` pointed at a throwaway copy under `.pipeline/` containing `checkout -B` makes the script print `FAIL: no-destructive-checkout` and exit non-zero, tracked files unmodified (`git status --short` shows only intended files)\n- [ ] <!-- ac:5 --> `grep -n \"switch\" workflows/deliver-pipeline.js` shows the non-destructive `git -C \"${wtPath}\" switch` form inside `nickPrompt`, and `git diff origin/main -- .claude-plugin/plugin.json` shows the version bumped in step with `const BUILD` (stamp-parity PASS line present)\nproof-command ac:1: grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-\nproof-command ac:2: bash templates/test-canonical-guards.sh\nproof-command ac:3: bash templates/test-canonical-guards.sh\nproof-command ac:4: WORKFLOW_FILE\nproof-command ac:5: grep -n \"switch\" workflows/deliver-pipeline.js\n",
       "planPath": ".pipeline/plans/issue-33-sam.md",
       "targetFiles": [
         "workflows/deliver-pipeline.js",
         ".claude-plugin/plugin.json",
         "templates/test-canonical-guards.sh"
       ],
-      "acceptanceChecklist": "- [ ] `grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing\n- [ ] `bash templates/test-canonical-guards.sh` exits 0 and its last line is `[guards] status=ok passed=22 failed=0`\n- [ ] `bash templates/test-canonical-guards.sh` output contains a `PASS: no-destructive-checkout` line\n- [ ] Negative test: `WORKFLOW_FILE` pointed at a throwaway copy under `.pipeline/` containing `checkout -B` makes the script print `FAIL: no-destructive-checkout` and exit non-zero, tracked files unmodified (`git status --short` shows only intended files)\n- [ ] `grep -n \"switch\" workflows/deliver-pipeline.js` shows the non-destructive `git -C \"${wtPath}\" switch` form inside `nickPrompt`, and `git diff origin/main -- .claude-plugin/plugin.json` shows the version bumped in step with `const BUILD` (stamp-parity PASS line present)",
-      "rationale": "Single hit confirmed at deliver-pipeline.js nickPrompt; nick.md clean; guard pattern modeled on invariant 20; version bump required by invariants 1/2."
+      "rationale": "Single hit confirmed at deliver-pipeline.js nickPrompt; nick.md clean; guard pattern modeled on invariant 20; version bump required by invariants 1/2.",
+      "acceptanceItems": [
+        {
+          "text": "`grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing",
+          "humanGate": false,
+          "command": "grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "`bash templates/test-canonical-guards.sh` exits 0 and its last line is `[guards] status=ok passed=22 failed=0`",
+          "humanGate": false,
+          "command": "bash templates/test-canonical-guards.sh",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "`bash templates/test-canonical-guards.sh` output contains a `PASS: no-destructive-checkout` line",
+          "humanGate": false,
+          "command": "bash templates/test-canonical-guards.sh",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "Negative test: `WORKFLOW_FILE` pointed at a throwaway copy under `.pipeline/` containing `checkout -B` makes the script print `FAIL: no-destructive-checkout` and exit non-zero, tracked files unmodified (`git status --short` shows only intended files)",
+          "humanGate": false,
+          "command": "WORKFLOW_FILE",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "`grep -n \"switch\" workflows/deliver-pipeline.js` shows the non-destructive `git -C \"${wtPath}\" switch` form inside `nickPrompt`, and `git diff origin/main -- .claude-plugin/plugin.json` shows the version bumped in step with `const BUILD` (stamp-parity PASS line present)",
+          "humanGate": false,
+          "command": "grep -n \"switch\" workflows/deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ]
     },
     "plan-check-33-1": {
       "verdict": "NOT_CONFORMING",
@@ -89,8 +125,44 @@
         "templates/test-canonical-guards.sh"
       ],
       "rationale": "Chore: single destructive hit in nickPrompt; non-destructive replacement plus a static guard. Offline-verifiable.",
-      "acceptanceChecklist": "- [ ] `grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing\n- [ ] `bash templates/test-canonical-guards.sh` exits 0 and its last line is `[guards] status=ok passed=22 failed=0`\n- [ ] `bash templates/test-canonical-guards.sh` output contains a `PASS: no-destructive-checkout` line\n- [ ] Negative test: `WORKFLOW_FILE` pointed at a throwaway copy under `.pipeline/` containing `checkout -B` makes the script print `FAIL: no-destructive-checkout` and exit non-zero, tracked files unmodified (`git status --short` shows only intended files)\n- [ ] `grep -n \"switch\" workflows/deliver-pipeline.js` shows the non-destructive `git -C \"${wtPath}\" switch` form inside `nickPrompt`, and `git diff origin/main -- .claude-plugin/plugin.json` shows the version bumped in step with `const BUILD` (stamp-parity PASS line present)",
-      "plan": "GROUNDING: verified\n\n# Plan #33 — Remove `git checkout -B` from Nick's prompt\n\nIntent archaeology: the instruction in `nickPrompt` (branch-mismatch preflight: worktree dispatched on a foreign branch) exists so Nick's commits/push/PR head land on `expectedBranchName`. `checkout -B` force-resets that branch to HEAD, silently discarding a canonical branch's commits (RC-5). Intent kept (land on expected branch), destructive means dropped. Alternative considered: `git switch -c` only — fails if the branch already exists; so use a two-way non-destructive form (switch to existing, else create).\n\n## Impact table\n| Zone | Detail |\n|------|--------|\n| Generation / i18n | None. Version bump required: `.claude-plugin/plugin.json` version and `const BUILD` in `workflows/deliver-pipeline.js` (0.8.70 -> 0.8.71; invariants bump-required + stamp-parity). |\n| Tests needed | New invariant 21 `no-destructive-checkout` in `templates/test-canonical-guards.sh` (static grep, offline). Negative test on a throwaway copy via `WORKFLOW_FILE` env. |\n| Userflows impacted | Dev phase branch-mismatch preflight of Nick (`nickPrompt` in `workflows/deliver-pipeline.js`). |\n| Risks | Wording: Nick must not fall back to a reset. New guard must not self-match (exclude `test-*` files; the guard file spells the literal). `agents/nick.md` has no `checkout -B` — no edit required. |\n| scope | Within scope. No feature flag. Preflight/gate-generation surface NOT touched (self-reference-preflight not applicable). |\n\n## Steps\n\n1. **file** `workflows/deliver-pipeline.js` — **anchor** `nickPrompt` template literal, the \"FIRST, before ANY commit\" sentence (contains `checkout -B ${expectedBranchName}`) — **change** replace the `run \\`git -C \"${wtPath}\" checkout -B ${expectedBranchName}\\`` clause with: if the branch exists locally (`git -C \"${wtPath}\" rev-parse --verify --quiet refs/heads/${expectedBranchName}`) run `git -C \"${wtPath}\" switch ${expectedBranchName}`, otherwise `git -C \"${wtPath}\" switch -c ${expectedBranchName}`; add \"never reset or force the branch (no `-B`/`-C`, no `reset --hard`); if the switch is refused because of a dirty tree, stop and report instead of forcing\". Keep the re-run of `rev-parse --abbrev-ref HEAD` confirmation and the following sentences intact. — **do NOT** write the literal `checkout -B` anywhere (also not in a \"never use\" phrase); do not touch other prompt sentences; keep it a single template-literal segment (invariant 10 uses char offsets). — **grounded-in** read of lines 2271-2285.\n2. **file** `workflows/deliver-pipeline.js` — **anchor** `const BUILD = { plugin: 'lgtmgate', version: '0.8.70', ... }` — **change** version -> `0.8.71`. — **do NOT** change `cutFrom`. — **grounded-in** grep + invariant 2 `stamp-parity`.\n3. **file** `.claude-plugin/plugin.json` — **anchor** `\"version\"` — **change** `0.8.71`. — **do NOT** touch `.claude-plugin/marketplace.json` (publish gesture is human). — **grounded-in** invariant 1/2 reads.\n4. **file** `templates/test-canonical-guards.sh` — **anchor** new block inserted after Invariant 20 (`reviewer-window-scan-bounded`) and before `# Trailer`; also update the \"Invariants:\" header list to add `21 no-destructive-checkout`. — **change** follow the Invariant 20 pattern: scan `git ls-files workflows agents templates .claude` (tracked files), excluding basenames matching `test-*`, via `grep -n 'checkout -B'`; also scan `$WORKFLOW_FILE` explicitly (so a negative test on a throwaway copy can fire); if any hit, `fail \"no-destructive-checkout\" \"<file:line list>\"`, else `pass \"no-destructive-checkout: ...\"`. Assert `$WORKFLOW_FILE` exists (else fail, like Invariant 20). — **do NOT** use early exit; exactly one FAIL line per violation set; bash 3.2 only (no mapfile/associative arrays); no pipe chains that hide exit codes; never mutate the tracked workflow file for the negative test. — **grounded-in** Invariant 20 block, `pass()`/`fail()` helpers and Trailer read.\n5. **file** `agents/nick.md` — no change (verified clean).\n\n## Verification for Nick\n- `grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing.\n- `bash templates/test-canonical-guards.sh` exits 0 (bump-required check needs `origin/main` resolvable).\n- Negative test: `cp workflows/deliver-pipeline.js .pipeline/neg.js`, append a comment line containing `checkout -B x`, run `WORKFLOW_FILE=.pipeline/neg.js bash templates/test-canonical-guards.sh` -> `FAIL: no-destructive-checkout`, non-zero exit.\n- Format: no whole-repo format-clean claim; only project `formatCmd` on modified files.\n\n## Acceptance checklist\n- [ ] `grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing\n- [ ] `bash templates/test-canonical-guards.sh` exits 0 and its last line is `[guards] status=ok passed=22 failed=0`\n- [ ] `bash templates/test-canonical-guards.sh` output contains a `PASS: no-destructive-checkout` line\n- [ ] Negative test: `WORKFLOW_FILE` pointed at a throwaway copy under `.pipeline/` containing `checkout -B` makes the script print `FAIL: no-destructive-checkout` and exit non-zero, tracked files unmodified (`git status --short` shows only intended files)\n- [ ] `grep -n \"switch\" workflows/deliver-pipeline.js` shows the non-destructive `git -C \"${wtPath}\" switch` form inside `nickPrompt`, and `git diff origin/main -- .claude-plugin/plugin.json` shows the version bumped in step with `const BUILD` (stamp-parity PASS line present)\n\n## Verdict\nGO. No debt flagged."
+      "plan": "GROUNDING: verified\n\n# Plan #33 — Remove `git checkout -B` from Nick's prompt\n\nIntent archaeology: the instruction in `nickPrompt` (branch-mismatch preflight: worktree dispatched on a foreign branch) exists so Nick's commits/push/PR head land on `expectedBranchName`. `checkout -B` force-resets that branch to HEAD, silently discarding a canonical branch's commits (RC-5). Intent kept (land on expected branch), destructive means dropped. Alternative considered: `git switch -c` only — fails if the branch already exists; so use a two-way non-destructive form (switch to existing, else create).\n\n## Impact table\n| Zone | Detail |\n|------|--------|\n| Generation / i18n | None. Version bump required: `.claude-plugin/plugin.json` version and `const BUILD` in `workflows/deliver-pipeline.js` (0.8.70 -> 0.8.71; invariants bump-required + stamp-parity). |\n| Tests needed | New invariant 21 `no-destructive-checkout` in `templates/test-canonical-guards.sh` (static grep, offline). Negative test on a throwaway copy via `WORKFLOW_FILE` env. |\n| Userflows impacted | Dev phase branch-mismatch preflight of Nick (`nickPrompt` in `workflows/deliver-pipeline.js`). |\n| Risks | Wording: Nick must not fall back to a reset. New guard must not self-match (exclude `test-*` files; the guard file spells the literal). `agents/nick.md` has no `checkout -B` — no edit required. |\n| scope | Within scope. No feature flag. Preflight/gate-generation surface NOT touched (self-reference-preflight not applicable). |\n\n## Steps\n\n1. **file** `workflows/deliver-pipeline.js` — **anchor** `nickPrompt` template literal, the \"FIRST, before ANY commit\" sentence (contains `checkout -B ${expectedBranchName}`) — **change** replace the `run \\`git -C \"${wtPath}\" checkout -B ${expectedBranchName}\\`` clause with: if the branch exists locally (`git -C \"${wtPath}\" rev-parse --verify --quiet refs/heads/${expectedBranchName}`) run `git -C \"${wtPath}\" switch ${expectedBranchName}`, otherwise `git -C \"${wtPath}\" switch -c ${expectedBranchName}`; add \"never reset or force the branch (no `-B`/`-C`, no `reset --hard`); if the switch is refused because of a dirty tree, stop and report instead of forcing\". Keep the re-run of `rev-parse --abbrev-ref HEAD` confirmation and the following sentences intact. — **do NOT** write the literal `checkout -B` anywhere (also not in a \"never use\" phrase); do not touch other prompt sentences; keep it a single template-literal segment (invariant 10 uses char offsets). — **grounded-in** read of lines 2271-2285.\n2. **file** `workflows/deliver-pipeline.js` — **anchor** `const BUILD = { plugin: 'lgtmgate', version: '0.8.70', ... }` — **change** version -> `0.8.71`. — **do NOT** change `cutFrom`. — **grounded-in** grep + invariant 2 `stamp-parity`.\n3. **file** `.claude-plugin/plugin.json` — **anchor** `\"version\"` — **change** `0.8.71`. — **do NOT** touch `.claude-plugin/marketplace.json` (publish gesture is human). — **grounded-in** invariant 1/2 reads.\n4. **file** `templates/test-canonical-guards.sh` — **anchor** new block inserted after Invariant 20 (`reviewer-window-scan-bounded`) and before `# Trailer`; also update the \"Invariants:\" header list to add `21 no-destructive-checkout`. — **change** follow the Invariant 20 pattern: scan `git ls-files workflows agents templates .claude` (tracked files), excluding basenames matching `test-*`, via `grep -n 'checkout -B'`; also scan `$WORKFLOW_FILE` explicitly (so a negative test on a throwaway copy can fire); if any hit, `fail \"no-destructive-checkout\" \"<file:line list>\"`, else `pass \"no-destructive-checkout: ...\"`. Assert `$WORKFLOW_FILE` exists (else fail, like Invariant 20). — **do NOT** use early exit; exactly one FAIL line per violation set; bash 3.2 only (no mapfile/associative arrays); no pipe chains that hide exit codes; never mutate the tracked workflow file for the negative test. — **grounded-in** Invariant 20 block, `pass()`/`fail()` helpers and Trailer read.\n5. **file** `agents/nick.md` — no change (verified clean).\n\n## Verification for Nick\n- `grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing.\n- `bash templates/test-canonical-guards.sh` exits 0 (bump-required check needs `origin/main` resolvable).\n- Negative test: `cp workflows/deliver-pipeline.js .pipeline/neg.js`, append a comment line containing `checkout -B x`, run `WORKFLOW_FILE=.pipeline/neg.js bash templates/test-canonical-guards.sh` -> `FAIL: no-destructive-checkout`, non-zero exit.\n- Format: no whole-repo format-clean claim; only project `formatCmd` on modified files.\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing\n- [ ] <!-- ac:2 --> `bash templates/test-canonical-guards.sh` exits 0 and its last line is `[guards] status=ok passed=22 failed=0`\n- [ ] <!-- ac:3 --> `bash templates/test-canonical-guards.sh` output contains a `PASS: no-destructive-checkout` line\n- [ ] <!-- ac:4 --> Negative test: `WORKFLOW_FILE` pointed at a throwaway copy under `.pipeline/` containing `checkout -B` makes the script print `FAIL: no-destructive-checkout` and exit non-zero, tracked files unmodified (`git status --short` shows only intended files)\n- [ ] <!-- ac:5 --> `grep -n \"switch\" workflows/deliver-pipeline.js` shows the non-destructive `git -C \"${wtPath}\" switch` form inside `nickPrompt`, and `git diff origin/main -- .claude-plugin/plugin.json` shows the version bumped in step with `const BUILD` (stamp-parity PASS line present)\n\n## Verdict\nGO. No debt flagged.\nproof-command ac:1: grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-\nproof-command ac:2: bash templates/test-canonical-guards.sh\nproof-command ac:3: bash templates/test-canonical-guards.sh\nproof-command ac:4: WORKFLOW_FILE\nproof-command ac:5: grep -n \"switch\" workflows/deliver-pipeline.js\n",
+      "acceptanceItems": [
+        {
+          "text": "`grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-` prints nothing",
+          "humanGate": false,
+          "command": "grep -rn 'checkout -B' workflows/ agents/ templates/ | grep -v test-",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "`bash templates/test-canonical-guards.sh` exits 0 and its last line is `[guards] status=ok passed=22 failed=0`",
+          "humanGate": false,
+          "command": "bash templates/test-canonical-guards.sh",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "`bash templates/test-canonical-guards.sh` output contains a `PASS: no-destructive-checkout` line",
+          "humanGate": false,
+          "command": "bash templates/test-canonical-guards.sh",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "Negative test: `WORKFLOW_FILE` pointed at a throwaway copy under `.pipeline/` containing `checkout -B` makes the script print `FAIL: no-destructive-checkout` and exit non-zero, tracked files unmodified (`git status --short` shows only intended files)",
+          "humanGate": false,
+          "command": "WORKFLOW_FILE",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "`grep -n \"switch\" workflows/deliver-pipeline.js` shows the non-destructive `git -C \"${wtPath}\" switch` form inside `nickPrompt`, and `git diff origin/main -- .claude-plugin/plugin.json` shows the version bumped in step with `const BUILD` (stamp-parity PASS line present)",
+          "humanGate": false,
+          "command": "grep -n \"switch\" workflows/deliver-pipeline.js",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ]
     },
     "plan-check-33-2": {
       "verdict": "CONFORMING",
@@ -115,6 +187,24 @@
     "probe-33-lines-frozen-list-r0": {
       "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=d3873afbee9fd4fbbcc4a4eb40786c6ed14b6a729a3358ce6474fd77a4ca0870 json={\"lines\":[]}",
       "verify": "VERIFY ok linesha=8104b8af7dce29e2d2fcc6aae0def5dc13c9d2b720e54963e38340e13bf7e294"
+    },
+    "probe-33-lines-plan-artifact-r0": [
+      {
+        "line": "PROBE name=lines exit=0 sha=2e2c1bcd5aca5853d0af40e2f0338c0e5d6c7ee469a9a35812971ef4e1478476 cmd=21b763b3acc41067c74fd294ab4ac52372e8bb6344cf466c32a1fcfa7fc349fb json={\"lines\":[\"cf934e9483626979e6c0bea4d956024c7769556a5fee56b8b7b1026441a696d3\",\"e2132282234ae567ab4e0948eec777a77eb7dec6390e6a9f46b0305fc1b22e09\"]}",
+        "verify": "VERIFY ok linesha=34208a3809df0c993db13856e63f2acd4df137f11170de26bd1b747d96776187"
+      },
+      {
+        "line": "PROBE name=lines exit=0 sha=356de1e6e35f9f24d435a70e95ecfc594923700a7b556c0ec59fc0db41ed00db cmd=21b763b3acc41067c74fd294ab4ac52372e8bb6344cf466c32a1fcfa7fc349fb json={\"lines\":[\"2ac838a4f2a0e4aea09b386bf7b9d15270260196d20c1e7444569fa8f202ac1f\",\"e2132282234ae567ab4e0948eec777a77eb7dec6390e6a9f46b0305fc1b22e09\"]}",
+        "verify": "VERIFY ok linesha=5de25a5e7307e6881add721aede978c155d89d16d1420be2f897a36184134759"
+      }
+    ],
+    "probe-33-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=7e9adb7f934748879da47fab6ba2a61b4deccdce534ef4aa60f18b57970165a8 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=e82235af5c5cf89d06d64319abf9406dfb441dc988719f3729b99fd933d725e9"
+    },
+    "probe-33-pr-write-frozen-list-v1-r1": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=7e9adb7f934748879da47fab6ba2a61b4deccdce534ef4aa60f18b57970165a8 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=e82235af5c5cf89d06d64319abf9406dfb441dc988719f3729b99fd933d725e9"
     }
   },
   "expect": {
@@ -126,6 +216,9 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku",
       "probe:preflight:haiku",
       "worktree-git-dir-not-writable:/wt/root/issue-33/.git",

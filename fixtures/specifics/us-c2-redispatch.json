@@ -170,16 +170,10 @@
           ],
           "plan": "_\n\n_\n\n_\n\n_\n\n_\n_\n\n_\n\n_\n\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n- [ ] <!-- ac:1 --> `node scripts/run-offline.cjs fixtures/relaunch/dev-after-plan.json | tail -n 1` prints `[offline] status=ok passed=1 failed=0`; that fixture's second run (entryStage dev, plan carried from run 1) asserts phases exactly Setup,Dev, a trace with no provision-freshness probe, and no call label starting diagnose-, scout-, plan-check- or plan-audit-\n- [ ] <!-- ac:2 --> `bash scripts/test-run-offline.sh | grep -c '^ok: two-run'` prints `2` (the new two-run cases)\n- [ ] <!-- ac:3 --> `bash scripts/test-run-offline.sh > /dev/null; echo $?` prints `0` as its last line\n- [ ] <!-- ac:4 --> `OFFLINE_STRICT=1 node scripts/run-offline.cjs --all fixtures > /dev/null; echo $?` prints `0` as its last line\n- [ ] <!-- ac:5 --> `node scripts/guards.cjs; echo $?` prints `0` as its last line, so no R1 counter is above the base\n- [ ] <!-- ac:6 --> `git diff --name-only origin/main...HEAD -- workflows/deliver-pipeline.js | wc -l | tr -d ' '` prints `0` (the engine file is untouched)\n\nproof-command ac:1: node scripts/run-offline.cjs fixtures/relaunch/dev-after-plan.json | tail -n 1\nproof-command ac:2: bash scripts/test-run-offline.sh | grep -c '^ok: two-run'\nproof-command ac:3: bash scripts/test-run-offline.sh > /dev/null\nproof-command ac:4: OFFLINE_STRICT=1 node scripts/run-offline.cjs --all fixtures > /dev/null\nproof-command ac:5: node scripts/guards.cjs\nproof-command ac:6: git diff --name-only origin/main...HEAD -- workflows/deliver-pipeline.js | wc -l | tr -d ' '\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n"
         },
-        "probe-185-lines-plan-artifact-r0": [
-          {
-            "line": "",
-            "verify": "_"
-          },
-          {
-            "line": "",
-            "verify": "_"
-          }
-        ],
+        "probe-185-lines-plan-artifact-r0": {
+          "line": "PROBE name=lines exit=0 sha=6f494cdaedc2b70ef50ee2c1314e56d078e3c35c679aa597dce5978a5141fb4b cmd=c3b0c8e0970af4a2feb172d0fb14894fec8206af085dc770b83a99bdfb19bf6f json={\"lines\":[\"6b69267a9faa0f4adf884c33b431a8d0f324890cc100e4ed31d9293297829bd5\",\"8c1fab524c580667147b33187aa0b145e67bd8efbb646aa126195571d1fa7762\"]}",
+          "verify": "VERIFY ok linesha=a0a9743a0c13fe1bfd32c19deef59c0bd280d228a93bc3bc0fe40f49a9cc6ea2"
+        },
         "plan-check-185-1": {
           "verdict": "CONFORMING",
           "issues": []
@@ -385,13 +379,21 @@
         },
         "scout-issue-123-1": {
           "decision": "GO",
-          "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] `npm test` passes",
+          "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `npm test` passes\nproof-command ac:1: npm test\n",
           "rationale": "",
           "targetFiles": [
             "src/slugify.js"
           ],
           "absorbedIssues": [],
-          "acceptanceChecklist": "- [ ] `npm test` passes"
+          "acceptanceItems": [
+            {
+              "text": "`npm test` passes",
+              "humanGate": false,
+              "command": "npm test",
+              "expectedExit": 0,
+              "type": "non-regression"
+            }
+          ]
         },
         "plan-check-123-1": {
           "verdict": "CONFORMING",
@@ -421,8 +423,8 @@
           "testCommandRun": "run the unit tests"
         },
         "probe-123-pr-state-window-start-r0": {
-          "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
-          "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+          "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+          "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
         },
         "morgan-pr-123-42-r0": {
           "verdict": "REQUIRED_CHANGES",
@@ -467,15 +469,22 @@
           "testCommandRun": "run the unit tests"
         },
         "probe-123-pr-state-window-start-r1": {
-          "line": "PROBE name=pr-state exit=0 sha=874d9d7c6c843e4a962949160a663c7d1ecbef417aeb9dc6f554a4e254b31fbe cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T01:10:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
-          "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=874d9d7c6c843e4a962949160a663c7d1ecbef417aeb9dc6f554a4e254b31fbe cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T01:10:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+          "line": "PROBE name=pr-state exit=0 sha=874d9d7c6c843e4a962949160a663c7d1ecbef417aeb9dc6f554a4e254b31fbe cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T01:10:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+          "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=874d9d7c6c843e4a962949160a663c7d1ecbef417aeb9dc6f554a4e254b31fbe cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T01:10:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
         },
         "morgan-pr-123-42-r1": {
           "verdict": "LGTM",
           "items": [],
           "ciGreen": true,
           "artifactProofs": [],
-          "itemOwners": []
+          "itemOwners": [],
+          "boxes": [
+            {
+              "id": 1,
+              "proven": true,
+              "proof": "(recorded) the command exits 0"
+            }
+          ]
         },
         "probe-123-pr-state-window-end-r1": {
           "line": "PROBE name=pr-state exit=0 sha=a2fadbb02de728c6ba08124ae9d2352d2bfb74c998ce0ce68a1771a708ba25b7 cmd=3ed026e9be37f7c7355f2ae5336a7216d520c459d2f00b45561c182029af6a96 json={\"now\":\"2026-01-01T01:20:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
@@ -518,6 +527,26 @@
         "probe-123-lines-frozen-list-r0": {
           "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[]}",
           "verify": "VERIFY ok linesha=f4aa10d2b474fe0be0ec77b1873badf8bdf36d3de4f5a9022d77f34b5df50906"
+        },
+        "probe-123-lines-plan-artifact-r0": {
+          "line": "PROBE name=lines exit=0 sha=cefd97790c8584d29165dc5fdc8c7554640559fe436554e388fd3321233292f9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"8ad082472ae623aaa70177c3316ca8a2c3b43a481cbbe1d3ab86babbe37c72da\",\"3fbe45a38312fadba1372ad8eb8bb994216777293a7a597fd35a36c52d6755ea\"]}",
+          "verify": "VERIFY ok linesha=8250038ef7bcdf65e43e45ed730879701753c62edb1da81110a6451865b28616"
+        },
+        "probe-123-pr-write-frozen-list-v1-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=46778dcadbebee68de6b537f851a3ed7cfc1cf8d944611e37c7988885196aa48 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+          "verify": "VERIFY ok linesha=baa14752e2fc7aee44bab1ffa2eb8bd64a0f05f9add916a4ca8bb696060c74f4"
+        },
+        "probe-123-pr-write-frozen-list-v1-r1": {
+          "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=46778dcadbebee68de6b537f851a3ed7cfc1cf8d944611e37c7988885196aa48 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+          "verify": "VERIFY ok linesha=baa14752e2fc7aee44bab1ffa2eb8bd64a0f05f9add916a4ca8bb696060c74f4"
+        },
+        "probe-123-lines-ready-replay-r1": {
+          "line": "PROBE name=lines exit=0 sha=bc6ff7f59c6845dd1eda8deebc8cf145b042259f09e9fd9b45125488fbaa1867 cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-01-01T01:20:00Z.1 0 no 0 -\"]}",
+          "verify": "VERIFY ok linesha=13decc838050e59e22a25e965497d537a1859fd82fd92e93c3365f456790008a"
+        },
+        "probe-123-lines-ready-record-r0": {
+          "line": "PROBE name=lines exit=0 sha=d2b9e5b5f5f94545e95aace1e8b1c27ba8e0382fa64f515c402142fb1a845f37 cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-01-01T01:20:00Z.0 1 no 0 -\"]}",
+          "verify": "VERIFY ok linesha=c4b541ac4284fac3c31f9606f4b7d0395de7a44ef9b14cce1448e8c4b2f5a637"
         }
       },
       "expect": {
@@ -612,13 +641,21 @@
         },
         "scout-issue-123-1": {
           "decision": "GO",
-          "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] `npm test` passes",
+          "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `npm test` passes\nproof-command ac:1: npm test\n",
           "rationale": "",
           "targetFiles": [
             "src/slugify.js"
           ],
           "absorbedIssues": [],
-          "acceptanceChecklist": "- [ ] `npm test` passes"
+          "acceptanceItems": [
+            {
+              "text": "`npm test` passes",
+              "humanGate": false,
+              "command": "npm test",
+              "expectedExit": 0,
+              "type": "non-regression"
+            }
+          ]
         },
         "plan-check-123-1": {
           "verdict": "CONFORMING",
@@ -648,8 +685,8 @@
           "testCommandRun": "run the unit tests"
         },
         "probe-123-pr-state-window-start-r0": {
-          "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
-          "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+          "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+          "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
         },
         "morgan-pr-123-42-r0": {
           "verdict": "REQUIRED_CHANGES",
@@ -680,15 +717,22 @@
           "testCommandRun": "run the unit tests"
         },
         "probe-123-pr-state-window-start-r1": {
-          "line": "PROBE name=pr-state exit=0 sha=874d9d7c6c843e4a962949160a663c7d1ecbef417aeb9dc6f554a4e254b31fbe cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T01:10:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
-          "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=874d9d7c6c843e4a962949160a663c7d1ecbef417aeb9dc6f554a4e254b31fbe cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T01:10:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+          "line": "PROBE name=pr-state exit=0 sha=874d9d7c6c843e4a962949160a663c7d1ecbef417aeb9dc6f554a4e254b31fbe cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T01:10:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+          "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=874d9d7c6c843e4a962949160a663c7d1ecbef417aeb9dc6f554a4e254b31fbe cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T01:10:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
         },
         "morgan-pr-123-42-r1": {
           "verdict": "LGTM",
           "items": [],
           "ciGreen": true,
           "artifactProofs": [],
-          "itemOwners": []
+          "itemOwners": [],
+          "boxes": [
+            {
+              "id": 1,
+              "proven": true,
+              "proof": "(recorded) the command exits 0"
+            }
+          ]
         },
         "probe-123-pr-state-window-end-r1": {
           "line": "PROBE name=pr-state exit=0 sha=a2fadbb02de728c6ba08124ae9d2352d2bfb74c998ce0ce68a1771a708ba25b7 cmd=3ed026e9be37f7c7355f2ae5336a7216d520c459d2f00b45561c182029af6a96 json={\"now\":\"2026-01-01T01:20:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
@@ -704,17 +748,25 @@
         },
         "scout-amend-123-r1": {
           "decision": "GO",
-          "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] `node --test` passes",
+          "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `node --test` passes\nproof-command ac:1: node --test\n",
           "rationale": "",
           "targetFiles": [
             "src/slugify.js"
           ],
           "absorbedIssues": [],
-          "acceptanceChecklist": "- [ ] `node --test` passes"
+          "acceptanceItems": [
+            {
+              "text": "`node --test` passes",
+              "humanGate": false,
+              "command": "node --test",
+              "expectedExit": 0,
+              "type": "non-regression"
+            }
+          ]
         },
         "probe-123-pr-write-acceptance-sync-r1": {
-          "line": "PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=8c5f9efcfbabe3d3c9f49714783bf76f120616a1290c822bff7ba5c704f6e8af json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=8c5f9efcfbabe3d3c9f49714783bf76f120616a1290c822bff7ba5c704f6e8af json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}"
+          "line": "PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=288de318c0d1debd44529514ec008c7c5c9db5f51295c3929cb3c7037f5227f1 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=288de318c0d1debd44529514ec008c7c5c9db5f51295c3929cb3c7037f5227f1 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}"
         },
         "probe-123-pr-write-run-state-plan-r0": {
           "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=3e21f06b934899d8f6b32353c9d4e297b83425236f4bd59c575d201f3c93d170 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
@@ -735,6 +787,28 @@
         "probe-123-lines-frozen-list-r0": {
           "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[]}",
           "verify": "VERIFY ok linesha=f4aa10d2b474fe0be0ec77b1873badf8bdf36d3de4f5a9022d77f34b5df50906"
+        },
+        "probe-123-lines-plan-artifact-r0": [
+          {
+            "line": "PROBE name=lines exit=0 sha=cefd97790c8584d29165dc5fdc8c7554640559fe436554e388fd3321233292f9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"8ad082472ae623aaa70177c3316ca8a2c3b43a481cbbe1d3ab86babbe37c72da\",\"3fbe45a38312fadba1372ad8eb8bb994216777293a7a597fd35a36c52d6755ea\"]}",
+            "verify": "VERIFY ok linesha=8250038ef7bcdf65e43e45ed730879701753c62edb1da81110a6451865b28616"
+          },
+          {
+            "line": "PROBE name=lines exit=0 sha=f31747d9062d802f8333f2762a2f5aa49ccc2f4a274fb86878308a64c82ffed3 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"0a7bce20f8cb30f2fef2c5bb1f82478635f341646a152321ca84bee6fd5e96eb\",\"8c58dfd1fc32357e7c8c9b5f040371ba8811e4c54cc2c83b8cce686a7fef8636\"]}",
+            "verify": "VERIFY ok linesha=f07ad5ad4d3ad19c96e6979f42345b7aee2abb2f08f63e9d275868260289a0a4"
+          }
+        ],
+        "probe-123-pr-write-frozen-list-v1-r0": {
+          "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=46778dcadbebee68de6b537f851a3ed7cfc1cf8d944611e37c7988885196aa48 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+          "verify": "VERIFY ok linesha=baa14752e2fc7aee44bab1ffa2eb8bd64a0f05f9add916a4ca8bb696060c74f4"
+        },
+        "probe-123-pr-write-frozen-list-v1-r1": {
+          "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=46778dcadbebee68de6b537f851a3ed7cfc1cf8d944611e37c7988885196aa48 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+          "verify": "VERIFY ok linesha=baa14752e2fc7aee44bab1ffa2eb8bd64a0f05f9add916a4ca8bb696060c74f4"
+        },
+        "probe-123-lines-ready-replay-r1": {
+          "line": "PROBE name=lines exit=0 sha=bc6ff7f59c6845dd1eda8deebc8cf145b042259f09e9fd9b45125488fbaa1867 cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-01-01T01:20:00Z.1 0 no 0 -\"]}",
+          "verify": "VERIFY ok linesha=13decc838050e59e22a25e965497d537a1859fd82fd92e93c3365f456790008a"
         }
       },
       "expect": {
