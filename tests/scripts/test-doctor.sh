@@ -60,7 +60,7 @@ mkproj() {
   mkdir -p "$d/.claude" "$d/docs"
   node -e '
     const [file, root, withMin, version] = process.argv.slice(1)
-    const config = { baseBranch: "main", worktreeRoot: root + "/wt", agentContext: { Nick: ["docs/nick.md"] }, preflight: { envSymlink: "ignore" } }
+    const config = { baseBranch: "main", replayPrepare: "true", worktreeRoot: root + "/wt", agentContext: { Nick: ["docs/nick.md"] }, preflight: { envSymlink: "ignore" } }
     if (withMin === "1") config.minPluginVersion = version
     require("fs").writeFileSync(file, JSON.stringify(config, null, 2) + "\n")
   ' "$d/.claude/pipeline.config.json" "$BASE" "$2" "$T"

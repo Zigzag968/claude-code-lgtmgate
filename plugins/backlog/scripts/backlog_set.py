@@ -18,6 +18,12 @@ Promotion: adding `status:ready` or an agent executor is refused unless the repo
 added by `--blocked-by` in the same call counts as a blocker: an open one refuses the promotion before any write.
 The executor flag `nightly` is never set by this command.
 
+With `status_source: native`, `--status ready` and `--status inbox` write the native issue status (Todo, Backlog)
+instead of a label: every live `status:*` label is removed, then ONE status write goes through
+`backlog_apply.execute_status`, which checks it with a follow-up read and undoes the label change when it fails.
+`--status ready` is always a promotion. A closed issue is refused before any write (a status write can reopen it).
+`--status needs-info` and the other axes stay labels.
+
 This module never builds the write chokepoint itself and spawns nothing: the write goes through
 `backlog_apply.execute_set`. A capped axis (`priority` by default) needs a real open-issue count, fetched only
 when the change adds a capped label. There is no way to name a raw label.
@@ -29,9 +35,10 @@ import argparse
 import json
 from typing import List, Optional, Tuple
 
-from backlog_apply import RefusedError, execute_deps, execute_set, stage_one
+from backlog_apply import RefusedError, execute_deps, execute_set, execute_status, stage_one
 from backlog_common import LabelEdit, is_open, label_names, positive_int, printable, repo_assertion_error
 from backlog_gh import MAX_DEP_LINKS
+from backlog_lint import lint
 from backlog_promote import check_promotion, effective_promotion, reserved_adds, wants_promotion
 from backlog_triage import OPEN_LIMIT, Proposal, validate
 
@@ -127,9 +134,22 @@ def _dep_changes(args, issue: dict, dep_add: List[int], dep_remove: List[int]) -
     return add_links, remove_links
 
 
-def _target_labels(issue: dict, requested) -> Tuple[frozenset, frozenset]:
+def _native_role(args, cfg) -> Optional[str]:
+    """`intake` or `ready` when `--status` names a role the native status replaces (`status_source: native`)."""
+    if cfg.status_source != "native" or args.status is None:
+        return None
+    for role in ("intake", "ready"):
+        if cfg.role_label(role) == "status:" + args.status:
+            return role
+    return None
+
+
+def _target_labels(issue: dict, requested, native: bool = False) -> Tuple[frozenset, frozenset]:
     before = frozenset(label_names(issue))
     after = set(before)
+    if native:  # the native status replaces the whole `status:*` axis: no status label stays
+        after = {name for name in after if not name.startswith("status:")}
+        requested = [(axis, label) for axis, label in requested if axis != "status"]
     for axis, label in requested:
         prefix = axis + ":"
         after = {name for name in after if not name.startswith(prefix)}
@@ -137,7 +157,7 @@ def _target_labels(issue: dict, requested) -> Tuple[frozenset, frozenset]:
     return before, frozenset(after)
 
 
-def _check_labels(args, cfg, gh, issue, live_labels, requested, before, after, reason, add_links=()):
+def _check_labels(args, cfg, gh, issue, live_labels, requested, before, after, reason, add_links=(), native_ready=False):
     """Validate the label change; returns (exit code or None to go on, promotion verdict or None)."""
     added_capped = sorted((after - before) & set(cfg.caps))
     open_issues: List[dict] = []
@@ -148,13 +168,18 @@ def _check_labels(args, cfg, gh, issue, live_labels, requested, before, after, r
             print("[%s] error: %s" % (TAG, printable(exc)))
             return 1, None
 
-    results = validate([Proposal(args.issue, before, after, reason, "high")], [issue], live_labels, cfg)
-    codes = list(results[0].codes)
+    codes: List[str] = []
+    if after != before:  # `validate` answers `noop` for an unchanged set: a native ready may change no label
+        results = validate([Proposal(args.issue, before, after, reason, "high")], [issue], live_labels, cfg)
+        codes = list(results[0].codes)
+    if native_ready:  # the issue would read Todo: lint it as ready (an Executor, a size), as the label path does
+        ready_issue = {"number": args.issue, "state": "OPEN", "labels": sorted(after), "nativeStatus": cfg.roles["ready"]}
+        codes = list(dict.fromkeys(codes + ["lint:" + v.code for v in lint([ready_issue], cfg, caps={})]))
     for label in added_capped:
         total = sum(1 for i in open_issues if is_open(i) and label in label_names(i)) + 1
         if total > cfg.caps[label]:
             codes.append("cap-exceeded:%s" % label)
-    promoting = effective_promotion(before, after, cfg)
+    promoting = native_ready or effective_promotion(before, after, cfg)
     print(_plan_line(args.issue, requested, before, after, promoting))
     if codes:
         return _refuse("rejected: %s" % ",".join(codes)), None
@@ -178,8 +203,9 @@ def _check_labels(args, cfg, gh, issue, live_labels, requested, before, after, r
     return None, verdict
 
 
-def _write(args, cfg, apply_runner, before, after, reason, verdict, labels_change, deps_change, add_links, remove_links) -> int:
-    if labels_change:
+def _write(args, cfg, apply_runner, before, after, reason, verdict, labels_change, deps_change, add_links, remove_links,
+           status_change=None) -> int:
+    if status_change or labels_change:
         edit = LabelEdit(
             issue=args.issue,
             before=tuple(sorted(before)),
@@ -188,7 +214,10 @@ def _write(args, cfg, apply_runner, before, after, reason, verdict, labels_chang
             remove=tuple(sorted(before - after)),
             reason=reason,
         )
-        rc = execute_set(cfg, edit, reason, verdict, apply_runner=apply_runner)
+        if status_change:
+            rc = execute_status(cfg, edit, status_change[1], status_change[0], reason, verdict, apply_runner=apply_runner)
+        else:
+            rc = execute_set(cfg, edit, reason, verdict, apply_runner=apply_runner)
         if rc != 0 or not deps_change:
             return rc
     return execute_deps(cfg, args.issue, add_links, remove_links, reason, dep_runner=apply_runner)
@@ -231,21 +260,34 @@ def main(argv: List[str], cfg, gh=None, apply_runner=None) -> int:
     if not is_open(issue):
         return _refuse("rejected: issue-not-open")
 
+    native_role = _native_role(args, cfg)
+    native_before, status_change = None, None
+    if native_role:
+        try:
+            native_before = gh.fetch_native_status(args.issue)
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as exc:
+            print("[%s] error: %s" % (TAG, printable(exc)))
+            return 1
+        if native_before != cfg.roles[native_role]:
+            status_change = (native_before, cfg.roles[native_role])
+
     add_links, remove_links = _dep_changes(args, issue, dep_add, dep_remove)
     deps_change = bool(add_links or remove_links)
-    before, after = _target_labels(issue, requested)
+    before, after = _target_labels(issue, requested, native=bool(native_role))
     labels_change = after != before
-    if not labels_change and not deps_change:
+    if not labels_change and not deps_change and not status_change:
         print("[%s] #%d noop (already in the target state)" % (TAG, args.issue))
         return 0
 
     reason = printable(args.reason).strip()[:MAX_REASON] or "set"
     verdict = None
-    if labels_change:
+    if labels_change or native_role == "ready":
         rc, verdict = _check_labels(args, cfg, gh, issue, live_labels, requested, before, after, reason,
-                                   add_links)
+                                   add_links, native_ready=native_role == "ready")
         if rc is not None:
             return rc
+    if status_change:
+        print("[%s] #%d native status %s -> %s" % (TAG, args.issue, (printable(status_change[0]) if status_change[0] else "none"), status_change[1]))
     for number in add_links:
         print("[%s] #%d planned blocked-by: +#%d" % (TAG, args.issue, number))
     for number in remove_links:
@@ -254,4 +296,4 @@ def main(argv: List[str], cfg, gh=None, apply_runner=None) -> int:
         print("[%s] dry-run only: nothing was written (add --apply)" % TAG)
         return 0
     return _write(args, cfg, apply_runner, before, after, reason, verdict, labels_change, deps_change,
-                  add_links, remove_links)
+                  add_links, remove_links, status_change)

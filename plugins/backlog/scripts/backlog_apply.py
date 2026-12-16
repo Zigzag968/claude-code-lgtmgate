@@ -23,6 +23,9 @@ agent executor label (promotion stays a human triage decision), never deletes or
 The one exception is the single-issue `set` (`mint_set_grant`): it may add them only for a repo that opted in with
 `promotion: checked`, for the one issue an ok `PromotionVerdict` (backlog_promote.py) covers. The bulk paths above
 never relax the refusal.
+
+`execute_status` is the sibling write of the native issue status (`status_source: native`): it builds the only
+`StatusGh`, after the label change of the same `set` call, and undoes that change when the status write fails.
 """
 
 from __future__ import annotations
@@ -39,7 +42,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from backlog_catchup import OPEN_LIMIT, catchup_digest, validate_catchup
 from backlog_common import LabelEdit, label_names, load_json_list, printable
 from backlog_gate import Gate, RefusedError, check_gate, load_snapshot, stage_one, verify_snapshot
-from backlog_gh import MAX_APPLY_ISSUES, ApplyGh, ApplyGrant, DepGh, Gh, PartialApplyError
+from backlog_gh import MAX_APPLY_ISSUES, ApplyGh, ApplyGrant, DepGh, Gh, PartialApplyError, StatusGh
 from backlog_labelsync import label_writes, labelsync_digest, plan, spec_from_config
 from backlog_promote import PromotionVerdict, effective_promotion, reserved_adds
 from backlog_snapshot import (
@@ -48,6 +51,7 @@ from backlog_snapshot import (
     rollback_digest,
     rollback_plan,
 )
+from backlog_status import write_status
 from backlog_triage import parse_proposals, render_table
 
 CODES = ("mode", "repo", "apply", "confirm", "snapshot", "rejected")
@@ -568,3 +572,27 @@ def execute_deps(cfg, issue: int, add: Sequence[int], remove: Sequence[int], rea
     print("[%s] applied: blocked-by added=%s removed=%s journal=%s" % (
         tag, ",".join("#%d" % n for n in add) or "-", ",".join("#%d" % n for n in remove) or "-", printable(journal.path)))
     return 0
+
+
+def execute_status(cfg, edit: LabelEdit, status: str, status_before, reason: str = "", verdict=None, apply_runner=None) -> int:
+    """Apply ONE native status change of ONE issue, with the label change of the same call (labels first). The
+    journal `intent` line comes first: no journal, no write. The write itself is `backlog_status.write_status`."""
+    tag = "set"
+    labels_changed = bool(edit.add or edit.remove)
+    try:
+        stage_one(cfg, True)
+        grant = mint_set_grant(cfg, edit, verdict)
+        journal = SetJournal.for_repo(cfg)
+        apply_gh = ApplyGh(cfg, grant, runner=apply_runner) if labels_changed else None
+        status_gh = StatusGh(cfg, runner=apply_runner)
+        journal.append({
+            "issue": edit.issue, "status": "intent", "kind": "status", "status_before": status_before,
+            "status_after": status, "before": list(edit.before), "add": list(edit.add),
+            "remove": list(edit.remove), "reason": reason, "promotion": _verdict_record(verdict),
+        })
+    except RefusedError as exc:
+        return _refuse(tag, exc)
+    except (RuntimeError, OSError) as exc:  # ModeError of a constructor, unwritable journal
+        print("[%s] refused: %s" % (tag, printable(exc)))
+        return 1
+    return write_status(tag, journal, edit, status, status_before, apply_gh, status_gh, Gh(cfg, runner=apply_runner))

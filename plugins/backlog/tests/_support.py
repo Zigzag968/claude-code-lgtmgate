@@ -102,10 +102,14 @@ class FakeRunner:
     WRITE_VERBS = (("issue", "edit"), ("label", "create"), ("label", "edit"))
 
     def __init__(self, issues=None, prs=None, labels=None, create_url="https://github.com/o/r/issues/1\n", fail=None,
-                 fail_write_at=None, before_write=None, fail_dep_at=None, statuses=None, rest_issues=None):
+                 fail_write_at=None, before_write=None, fail_dep_at=None, statuses=None, rest_issues=None,
+                 native_statuses=None, ignore_status=False, fail_status_at=None):
         self.calls = []
         self.statuses = statuses  # `planning-statuses` answer; None = the repository has none (HTTP 404)
         self.rest_issues = [] if rest_issues is None else rest_issues  # one page of the REST open-issue list
+        self.native_statuses = {} if native_statuses is None else native_statuses  # {issue number: status name}
+        self.ignore_status = ignore_status  # a PATCH leaves the stored status alone ("ignored when unavailable")
+        self.fail_status_at = fail_status_at  # 1-based number of the status PATCH that fails
         self.fail_dep_at = fail_dep_at  # 1-based number of the dependency write (POST/DELETE) that fails
         self.fail_write_at = fail_write_at  # 1-based number of the write call that fails
         self.before_write = before_write  # called with argv before each write is applied
@@ -140,6 +144,8 @@ class FakeRunner:
 
     def _api(self, argv):
         """`gh api` (REST): `--jq .id` of an issue answers 1000 + its number; a POST/DELETE is a dependency write."""
+        if "-X" in argv and argv[argv.index("-X") + 1] == "PATCH":
+            return self._patch_status(argv)
         if "-X" in argv:
             if self.before_write is not None:
                 self.before_write(list(argv))
@@ -153,10 +159,30 @@ class FakeRunner:
         if "/issues?" in argv[2]:
             return json.dumps([self.rest_issues])
         number = int(argv[2].rsplit("/", 1)[1])
+        if "--jq" not in argv:  # the single-issue REST read: `{number, state, status}` (the shape observed on GitHub)
+            name = self.native_statuses.get(number)
+            target = next((i for i in self.issues if int(i["number"]) == number), {})
+            return json.dumps({
+                "number": number, "state": str(target.get("state", "OPEN")).lower(),
+                "status": None if name is None else {"id": 1, "name": name, "category": "x"},
+            })
         return "%d\n" % (1000 + number)
 
+    def _patch_status(self, argv):
+        """`gh api -X PATCH repos/O/R/issues/N -f status=NAME`: records the call, stores the name, answers nothing."""
+        if self.before_write is not None:
+            self.before_write(list(argv))
+        if self.fail_status_at is not None and len(self.status_writes()) == self.fail_status_at:
+            raise subprocess.CalledProcessError(1, argv)
+        if not self.ignore_status:
+            self.native_statuses[int(argv[4].rsplit("/", 1)[1])] = argv[argv.index("-f") + 1].split("=", 1)[1]
+        return ""
+
     def dep_writes(self):
-        return [c for c in self.calls if c[1] == "api" and "-X" in c]
+        return [c for c in self.calls if c[1] == "api" and "-X" in c and c[c.index("-X") + 1] != "PATCH"]
+
+    def status_writes(self):
+        return [c for c in self.calls if c[1] == "api" and "-X" in c and c[c.index("-X") + 1] == "PATCH"]
 
     def _view(self, argv):
         """`gh issue view N --json FIELDS`: the issue with that number; the free-text field only when it was asked for."""

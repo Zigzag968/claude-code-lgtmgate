@@ -19,7 +19,7 @@ Arguments from the user: `$ARGUMENTS` (a title, and optionally labels to set).
    ```
    If it prints `mode=off`, STOP. Tell the user the backlog plugin is inactive here and that `${CLAUDE_PLUGIN_ROOT}/templates/backlog.template.yml` is the file to copy to `.claude/backlog.yml` to opt in. Do nothing else.
 
-2. Draft the issue: a one-line title, a body (context, expected outcome, acceptance criteria), and exactly ONE `type:` label (plus optional free `area:*` labels). Never set `status:`, `exec:`, `nightly`, `cross-repo`, `money-path` or any `auto:*` label: the status is forced to the intake one and the rest are human decisions. Write the body to a temp file under `$TMPDIR`.
+2. Draft the issue: a one-line title, a body (context, expected outcome, acceptance criteria), and exactly ONE `type:` label (plus optional free `area:*` labels). Never set `status:`, `exec:`, `nightly`, `cross-repo`, `money-path` or any `auto:*` label: the status is forced to the intake one (with `status_source: native` the issue is created in the Backlog status and no status label is set) and the rest are human decisions. Write the body to a temp file under `$TMPDIR`.
 
 3. ALWAYS dry-run first:
    ```bash

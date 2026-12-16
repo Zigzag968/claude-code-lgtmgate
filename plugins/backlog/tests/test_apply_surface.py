@@ -66,6 +66,36 @@ class TestOneWriteSurface(unittest.TestCase):
         self.assertEqual(backlog_gh.APPLY_FLAGS[("label", "edit")], frozenset({"--color"}))
 
 
+class TestReadmeCountsTheWrites(unittest.TestCase):
+    WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
+
+    @staticmethod
+    def rest_writers():
+        """The REST sibling writers of `backlog_gh.py`: classes with a `_run` that are not the `gh <verb>` ApplyGh."""
+        tree = ast.parse((_support.SCRIPTS / "backlog_gh.py").read_text(encoding="utf-8"))
+        names = set()
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef) and node.name != "ApplyGh":
+                if any(isinstance(item, ast.FunctionDef) and item.name == "_run" for item in node.body):
+                    names.add(node.name)
+        return names
+
+    def readme_count(self):
+        text = (_support.PLUGIN_ROOT / "README.md").read_text(encoding="utf-8")
+        found = re.search(r"GitHub writes are exactly (\w+)", text)
+        self.assertIsNotNone(found)
+        return self.WORDS[found.group(1)]
+
+    def test_the_readme_count_is_the_count_derived_from_the_code(self):
+        derived = len(backlog_gh.WRITE_ALLOW) + len(backlog_gh.APPLY_ALLOW) + len(self.rest_writers())
+        self.assertEqual(self.readme_count(), derived)
+        self.assertEqual(derived, 6)
+
+    def test_the_status_write_is_one_of_the_counted_writers(self):
+        self.assertEqual(self.rest_writers(), {"DepGh", "StatusGh"})
+        self.assertEqual(construction_sites("StatusGh"), ["backlog_apply.py"])
+
+
 class TestNoSkillNamesTheApplier(unittest.TestCase):
     """D-A.3: promotion of the write path is a human/Lead act; no skill (which an agent follows) can reach it."""
 

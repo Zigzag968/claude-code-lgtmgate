@@ -99,6 +99,14 @@ mkdir -p "$TMP/other" && git init -q "$TMP/other"
 mk_input "$T1" path ref "a.worktreePath = \"$TMP/other\""; hook "$T1"
 expect_deny "deny-foreign-worktree"
 if ! grep -Eq 'Sam|Nick|Morgan|Theo|Mia' "$OUT"; then pass "deny-names-no-role"; else fail "deny-names-no-role"; fi
+# #826: a digest mismatch names the file read and the launch directory's file when the session checkout is behind the worktree
+new_tree s826a ignore; new_tree s826b ignore
+node -e 'const f=process.argv[1]+"/.claude/pipeline.config.json";const c=JSON.parse(require("fs").readFileSync(f,"utf8"));c.behindProbe=1;require("fs").writeFileSync(f,JSON.stringify(c))' "$TMP/s826b"
+mk_input "$TMP/s826b" path ref; hook "$TMP/s826a"
+T2REAL="$(cd "$TMP/s826a" && pwd -P)"; T3REAL="$(cd "$TMP/s826b" && pwd -P)"
+if [ "$RC" = 2 ] && grep -qF "$T2REAL/.claude/pipeline.config.json" "$OUT" && grep -qF "$T3REAL/.claude/pipeline.config.json" "$OUT" && grep -qF 'session checkout is behind the worktree' "$OUT"; then pass "deny-config-digest-names-both-paths"; else fail "deny-config-digest-names-both-paths (rc=$RC out=$(head -c 400 "$OUT"))"; fi
+mk_input "$T1" path ref 'a.configRef.digest64 = a.configRef.digest64.replace(/^./, (c) => (c === "0" ? "1" : "0"))'; hook "$T1"
+if [ "$RC" = 2 ] && grep -qF "$(cd "$T1" && pwd -P)/.claude/pipeline.config.json" "$OUT" && ! grep -qF ' and /' "$OUT"; then pass "deny-config-digest-names-one-path-when-same-file"; else fail "deny-config-digest-names-one-path-when-same-file (rc=$RC out=$(head -c 400 "$OUT"))"; fi
 
 # ---- planRef (#533): the plan artifact read back, the digest the engine pinned -----------------------------
 expect_plan_deny() { # expect_plan_deny <name> [needle]
