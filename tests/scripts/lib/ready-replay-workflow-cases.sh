@@ -158,3 +158,37 @@ case_ready_engine_version() {
   check_that "engine-version: no version, no flag" test "$(printf '%s' "$none" | command grep -cF -- '--engine-version' || true)" = 0
   check_that "engine-version: the call site passes the build version" command grep -qF 'engineVersion: BUILD.version' "$ROOT/workflows/deliver-pipeline.js"
 }
+
+# ---- lead-command (#964): the command text the Lead types carries the loaded version ---------
+lead_command() { # <pr> <engine version, or empty>
+  node -e '
+    const source = require("fs").readFileSync(process.argv[1], "utf8")
+    const block = source.slice(source.indexOf("// --- readyReplay:start"), source.indexOf("// --- readyReplay:end"))
+    const build = new Function(block.slice(block.indexOf("\n")) + "\nreturn readyReplayLeadCommand")()
+    process.stdout.write(build({ pr: Number(process.argv[2]), engineVersion: process.argv[3] }))
+  ' "$ROOT/workflows/deliver-pipeline.js" "$1" "$2"
+}
+
+case_ready_lead_command() {
+  local command current old
+  current="$(script_version)"
+  command="$(lead_command 7 1.2.3-test)"
+  check_that "lead-command: the text holds the flag with the loaded version" test "$command" = "lgtmgate-ready-replay 7 --engine-version '1.2.3-test'"
+  check_that "lead-command: the text stays one bare call" bare_call "$command"
+  check_that "lead-command: no version, no flag (single install unchanged)" test "$(lead_command 7 '')" = 'lgtmgate-ready-replay 7'
+  check_that "lead-command: the leadAction site builds it from the build version" \
+    command grep -qF 'readyReplayLeadCommand({ pr, engineVersion: BUILD.version })' "$ROOT/workflows/deliver-pipeline.js"
+
+  # a real older copy (bin/ + scripts/ + a manifest at 0.0.1) first on the PATH, the loaded version behind it
+  qsetup lead-old
+  old="$D/old"; mkdir -p "$old/.claude-plugin"
+  cp -R "$ROOT/bin" "$ROOT/scripts" "$old/"
+  printf '{"name":"lgtmgate","version":"0.0.1"}\n' > "$old/.claude-plugin/plugin.json"
+  command="$(lead_command 7 "$current")"
+  printf 'PATH="%s/bin:%s/bin:$PATH"\n%s\n' "$old" "$ROOT" "$command" > "$D/call.sh"
+  SCRIPT="$D/call.sh" run "$D" "$D/pr.md"; rc=$?
+  expect_refused_before "lead-command: an older script first on the PATH refuses the Lead's text" 'ready-replay: REFUSED replay-version-mismatch' 3
+  check_that "lead-command: the refusal names the older script" has 'the script is lgtmgate 0.0.1'
+  check_that "lead-command: the refusal names the loaded version" has "the engine that called it is lgtmgate $current"
+  check_that "lead-command: the rerun hint carries the flag" has "then run lgtmgate-ready-replay --engine-version $current 7 again"
+}

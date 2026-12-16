@@ -1,0 +1,9 @@
+{
+  "name": "964-lead-replay-command-version",
+  "blocks": ["readyReplay"],
+  "cases": [
+    { "fn": "readyReplayLeadCommand", "args": [{ "pr": 7, "engineVersion": "1.7.0-beta.69" }], "expect": { "returns": "lgtmgate-ready-replay 7 --engine-version '1.7.0-beta.69'" } },
+    { "fn": "readyReplayLeadCommand", "args": [{ "pr": 7 }], "expect": { "returns": "lgtmgate-ready-replay 7" } },
+    { "fn": "readyReplayLeadCommand", "args": [{ "pr": 12, "engineVersion": "" }], "expect": { "returns": "lgtmgate-ready-replay 12" } }
+  ]
+}
