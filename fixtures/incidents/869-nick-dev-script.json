@@ -148,7 +148,8 @@
           "run-configured.cjs' build --worktree",
           "run-configured.cjs' test --worktree",
           "run-configured.cjs' format --worktree",
-          "--file"
+          "--file",
+          "run-configured: instruction:"
         ]
       }
     ],

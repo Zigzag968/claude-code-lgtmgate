@@ -495,6 +495,11 @@ const CHECK3_NOT_RUN = 'check-3-not-run:'
 const configuredLine = (key) =>
   `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
   (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
+// #869: a configured value that is a sentence, not a command, is refused by the script with this first stderr line and
+// a `run-configured: instruction:` line; only this refusal is followed as the instruction (as before the script), any other stops.
+const INSTRUCTION_REFUSAL = 'is an instruction, not a runnable command'
+const instructionRefusalRule =
+  ` EXCEPTION: when the first stderr line is \`run-configured: refused: <key> ${INSTRUCTION_REFUSAL}\`, that is not a refusal to report: the value in the configuration is an instruction (or its program is missing); follow the text of the line starting \`run-configured: instruction:\` for that key as the project's instruction, never type or run that text as a shell command, and an instruction saying there is nothing to run for the key is not a blocker.`
 // #869: the green bar Nick gets (dev and review-fix prompts); a key the config does not set keeps the engine's default wording.
 const greenBarLines = () => {
   const lines = []
@@ -504,7 +509,7 @@ const greenBarLines = () => {
     ? `format each modified file via \`${configuredLine('format')}\` plus \`--file '<path>'\` once per modified file (path relative to the worktree)`
     : `format each modified file via \`${formatCommand}\``)
   const rule = (commands.build || commands.test || commands.format)
-    ? ` Run each \`node ...run-configured.cjs\` line exactly as written and never type the configured command yourself; if the session refuses a line or the script's first stderr line starts with \`run-configured: refused\`, stop, try no other form and report the refusal text verbatim in your summary.`
+    ? ` Run each \`node ...run-configured.cjs\` line exactly as written and never type the configured command yourself; if the session refuses a line or the script's first stderr line starts with \`run-configured: refused\`, stop, try no other form and report the refusal text verbatim in your summary.${instructionRefusalRule}`
     : ''
   return `${lines.join(', ')}.${rule}`
 }
@@ -5817,7 +5822,7 @@ if (after('review', entryStage)) {
   // #869: both suites run through scripts/runtime/run-configured.cjs by key; the not-run rule keeps a refused call from passing silently.
   const guardTestRun = commands.test ? `the line \`${configuredLine('test')}\`` : `\`${testCommand}\``
   const guardNotRunRule =
-    ` NOT-RUN RULE (regression guard): if the session refuses a script line (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, the guard did NOT run: verdict REQUIRED_CHANGES, the FIRST items entry \`regression-guard-not-run: <the refusal text, verbatim>\`, and try no other form (never a silent pass). `
+    ` NOT-RUN RULE (regression guard): if the session refuses a script line (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, the guard did NOT run: verdict REQUIRED_CHANGES, the FIRST items entry \`regression-guard-not-run: <the refusal text, verbatim>\`, and try no other form (never a silent pass).${instructionRefusalRule} `
   const regressionGuardStep = baselineCommand
     ? `run the REGRESSION GUARD as a baseline SET-DIFF (no checkout/stash beyond what the command does):\n` +
       `  1) capture the ${baseBranch} baseline by running this exact line (the script exports WORKTREE and BASE_BRANCH itself and runs the configured command that writes the baseline test log; the command it shows on stderr is information only, never run it yourself):\n     ${configuredLine('baseline')}\n` +
@@ -5833,7 +5838,7 @@ if (after('review', entryStage)) {
   // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
   // worktree configuration; the model types one short line and never the configured command text.
   const check3NotRunRule =
-    `NOT-RUN RULE (either script line of check 3, test or baseline): if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, check 3 did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form.\n`
+    `NOT-RUN RULE (either script line of check 3, test or baseline): if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, check 3 did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form.${instructionRefusalRule}\n`
   const check3BaselineRule = baselineCommand
     ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself). ` +
       `The baseline log is that line's output, or the file written by the command that the script shows on stderr ` +

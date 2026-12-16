@@ -27,6 +27,14 @@
 // than test/baseline/build/format, --file on another key, a --file that is empty, absolute, has a `..` segment,
 // starts with `-` or does not exist under the worktree, any other flag (--cmd, -c, ...), an extra positional, a relative or missing worktree, an
 // unreadable or invalid config, a missing, non-string or blank command, a baseline without --base.
+// An INSTRUCTION is not run (#869): a configured value that is a sentence (`build via the MCP build tool`,
+// `N/A - no build step`) is judged before any launch, without executing it: `bash -n` (the text on stdin) refuses it,
+// or its first word, after leading `X=...` assignments, is neither a bash keyword/builtin nor a program found (PATH,
+// or an existing path from the worktree). A first word that is not a literal (`$X`, a sub-shell, a brace) counts as a
+// command. Then nothing runs: exit 125, first stderr line `run-configured: refused: <key> is an instruction, not a
+// runnable command`, then `run-configured: instruction: <text, newline shown as \n>` for the caller to follow, then a
+// `note:` line (a real command whose program is missing, e.g. a venv not created, lands here too).
+// Limit: a sentence whose first word is a real program (`make the build`) is run as a command.
 // The command text is never read from an argument or the environment and never printed on stdout.
 // Limit: nothing here detects an edit of the configured command in the worktree (#879); docs/consumer-reference.md says so.
 
@@ -67,6 +75,74 @@ const parseArguments = (argv) => {
     }
   }
   return parsed
+}
+
+const OPERATOR = /^[;&|]/
+// Splits the first token off `text` from `from`: a word (quotes, \x, $(...), ${...}, backticks kept inside) or an
+// operator run. Returns { token, end, literal } or null at the end of the text.
+const nextToken = (text, from) => {
+  let index = from
+  while (index < text.length && /[ \t]/.test(text[index])) index++
+  if (index >= text.length) return null
+  const start = index
+  if (text[index] === '\n' || OPERATOR.test(text[index])) {
+    while (index < text.length && (text[index] === '\n' || OPERATOR.test(text[index]))) index++
+    return { token: text.slice(start, index), end: index, literal: false, operator: true }
+  }
+  let depth = 0
+  let literal = true
+  while (index < text.length) {
+    const character = text[index]
+    if (depth === 0 && (/[ \t\n]/.test(character) || OPERATOR.test(character))) break
+    if (character === '\\') { literal = false; index += 2; continue }
+    if (character === "'") {
+      literal = false
+      const close = text.indexOf("'", index + 1)
+      index = close === -1 ? text.length : close + 1
+      continue
+    }
+    if (character === '"') {
+      literal = false
+      index++
+      while (index < text.length && text[index] !== '"') index += text[index] === '\\' ? 2 : 1
+      index++
+      continue
+    }
+    if (character === '`') {
+      literal = false
+      const close = text.indexOf('`', index + 1)
+      index = close === -1 ? text.length : close + 1
+      continue
+    }
+    if (character === '$' || character === '(' || character === '{') literal = false
+    if (character === '(' || character === '{') depth++
+    if ((character === ')' || character === '}') && depth > 0) depth--
+    index++
+  }
+  return { token: text.slice(start, index), end: index, literal, operator: false }
+}
+
+// The first word of the command, after leading assignments. Returns a literal word to look up, or null when the
+// value is to be run as a command without a lookup (assignment-only, an operator or a non-literal first word).
+const firstWord = (text) => {
+  let position = 0
+  for (;;) {
+    const next = nextToken(text, position)
+    if (next === null || next.operator) return null
+    if (/^[A-Za-z_][A-Za-z0-9_]*(\+)?=/.test(next.token)) { position = next.end; continue }
+    return next.literal && /^[A-Za-z0-9_.\/+@%:,-]+$/.test(next.token) ? next.token : null
+  }
+}
+
+// true when the value is an instruction (never executes it).
+const isInstruction = (text, worktree, environment) => {
+  const syntax = spawnSync('bash', ['-n'], { input: text, cwd: worktree, env: environment, encoding: 'utf8' })
+  if (syntax.error || syntax.status !== 0) return !syntax.error
+  const word = firstWord(text)
+  if (word === null) return false
+  if (word.includes('/')) return !fs.existsSync(path.resolve(worktree, word))
+  const kind = spawnSync('bash', ['-c', 'type -t -- "$1"', 'run-configured', word], { cwd: worktree, env: environment, encoding: 'utf8' })
+  return kind.status !== 0
 }
 
 const readCommand = (worktree, key) => {
@@ -110,6 +186,12 @@ function main(argv) {
   }
   const read = readCommand(parsed.worktree, parsed.key)
   if (read.error) return refuse(read.error)
+  if (isInstruction(read.command, parsed.worktree, environment)) {
+    fs.writeSync(2, `run-configured: refused: ${parsed.key} is an instruction, not a runnable command\n`)
+    fs.writeSync(2, `run-configured: instruction: ${read.command.trim().split('\n').join('\\n')}\n`)
+    fs.writeSync(2, 'run-configured: note: if this is a command, its program is missing or the text is not valid bash\n')
+    return REFUSED
+  }
   // writeSync: the line must be out before the command writes to the same stream.
   if (parsed.key === 'baseline') {
     fs.writeSync(2, `run-configured: baseline command (information only, do not run it): ${read.command.split('\n').join('\\n')}\n`)

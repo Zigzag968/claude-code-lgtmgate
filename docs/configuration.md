@@ -65,7 +65,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 
 | Config key | Used for |
 |------------|----------|
-| `commands.{build,test,format}` | exact commands Nick/Morgan run |
+| `commands.{build,test,format}` | exact commands Nick/Morgan run, through `scripts/runtime/run-configured.cjs` by key; a value that is a sentence (an instruction such as `N/A — no build step`) is not run: the script refuses it with `is an instruction, not a runnable command` and prints the text for the agent to follow |
 | `baseBranch`, `branchPrefix` | branching for the shared worktree + PR target; `baseBranch` absent becomes `develop` in the engine, so `/lgtmgate:init` always writes it |
 | `worktreeRoot` | where the Lead creates the shared worktree (logical/versioned default); precedence `$LGTMGATE_WORKTREE_ROOT` > `.claude/pipeline.config.local.json` (gitignored) > this value > worktreePath's parent dir for the Dev-phase prompt context. Only an absolute value counts: a relative winning value is not used, the lookup stops at that layer and the parent directory of the worktree is used. `/deliver` itself still needs a root set, by any of the three layers, to CREATE the worktree |
 | `ciChecks` | check-run names (as `gh pr checks` prints them, matrix suffix included) Morgan must see green before LGTM; a name GitHub does not report keeps the run from `ready`; unset or empty, the ready gate counts every check the PR head reports and, when it reports none, Morgan's own CI report decides (her prompt then names every check the PR head reports); also what `scripts/lead-merge.sh` waits on at merge time when the base branch has no required status checks (unset or empty: every reported check) |

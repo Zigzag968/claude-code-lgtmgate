@@ -162,7 +162,8 @@
         "includes": [
           "run-configured.cjs' baseline --worktree",
           "run-configured.cjs' test --worktree",
-          "regression-guard-not-run:"
+          "regression-guard-not-run:",
+          "run-configured: instruction:"
         ]
       }
     ],
