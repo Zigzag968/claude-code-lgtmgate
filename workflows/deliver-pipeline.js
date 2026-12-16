@@ -1309,12 +1309,42 @@ function readsOnlyTestPaths(command, testPaths) {
 // and the 1-to-540 range of scripts/ready-replay.sh). The heuristic counts chained program runs, not seconds (declared limit).
 const REPLAY_SLICE_SECONDS = 540
 const MAX_CHAINED_RUNS = 2
-const QUICK_WORDS = [...READ_ONLY_WORDS, 'cd', 'git', 'gh', 'echo', 'printf', 'export', 'mkdir', 'touch', 'exit', '{', '}']
+const QUICK_WORDS = [...READ_ONLY_WORDS, 'cd', 'git', 'gh', 'echo', 'printf', 'export', 'mkdir', 'touch', 'exit', '{', '}', '(', ')', 'cp', 'mv', 'ln', 'rm', 'sed', 'awk', 'sort', 'uniq', 'tr', 'cut', 'tee', 'chmod', 'mktemp', 'set', 'true', 'false', ':', 'trap', 'unset', 'source', '.', 'find', 'date']
+// Shell words that start a link without being the program: skipped, the program after them is judged. `for`, `case` and `select`
+// open a loop or a branch and run nothing themselves.
+const LEAD_WORDS = ['!', '{', '(', 'if', 'then', 'elif', 'else', 'fi', 'while', 'until', 'do', 'done', 'esac', 'time']
+const NO_PROGRAM_HEADS = ['for', 'case', 'select']
 const WORKFLOW_FILE = 'workflows/deliver-pipeline.js'
 const wordsOf = (text) => text.split('\t').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+// The unquoted shape of a command with the inside of every `$( ... )` masked too, so a separator or a space there is not one.
+function maskedShape(command) {
+  const shape = unquotedShape(command)
+  let out = ''
+  let depth = 0
+  for (let index = 0; index < shape.length; index++) {
+    const c = shape[index]
+    if (depth > 0) {
+      if (c === '(') depth++
+      else if (c === ')') { depth--; if (depth === 0) { out += c; continue } }
+      out += '"'
+    } else if (c === '$' && shape[index + 1] === '(') { depth = 1; out += '$('; index++ } else out += c
+  }
+  return out
+}
+// The words of a link: split on spaces, tabs and returns outside quotes and outside `$( ... )`.
+function shellWords(text) {
+  const shape = maskedShape(text)
+  const words = []
+  let word = ''
+  for (let index = 0; index < text.length; index++) {
+    if (shape[index] === ' ' || shape[index] === '\t' || shape[index] === '\r') { if (word !== '') words.push(word); word = '' } else word += text[index]
+  }
+  if (word !== '') words.push(word)
+  return words
+}
 // The links of a command split on unquoted `&&`, `||`, `;` and newline, trimmed, empty ones dropped.
 function chainLinks(command) {
-  const shape = unquotedShape(command)
+  const shape = maskedShape(command)
   const links = []
   let from = 0
   for (let index = 0; index < shape.length; index++) {
@@ -1329,13 +1359,20 @@ function chainLinks(command) {
   links.push(command.slice(from).trim())
   return links.filter((link) => link !== '')
 }
-// Links whose program (after an optional `command` and `NAME=value` words) is not a quick one.
+// Program runs of a command: the links whose program (after `!`, `{`, `(`, a leading shell keyword, an optional `command` and
+// `NAME=value` words) is not a quick one. A `NAME=$( ... )` word counts what its inner command runs.
 function chainedRuns(command) {
   let count = 0
   for (const link of chainLinks(command)) {
-    const words = wordsOf(link)
-    while (words.length > 0 && (words[0] === 'command' || (words[0].includes('=') && !words[0].startsWith('=') && !words[0].startsWith('-')))) words.shift()
-    if (words.length > 0 && !QUICK_WORDS.includes(words[0])) count++
+    const words = shellWords(link)
+    while (words.length > 0) {
+      const head = words[0]
+      const assignment = head.includes('=') && !head.startsWith('=') && !head.startsWith('-')
+      if (!(head === 'command' || LEAD_WORDS.includes(head) || assignment)) break
+      if (assignment && head.includes('$(') && head.endsWith(')')) count += chainedRuns(head.slice(head.indexOf('$(') + 2, head.length - 1))
+      words.shift()
+    }
+    if (words.length > 0 && !NO_PROGRAM_HEADS.includes(words[0]) && !QUICK_WORDS.includes(words[0])) count++
   }
   return count
 }

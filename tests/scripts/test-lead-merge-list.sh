@@ -353,6 +353,18 @@ if sect slice; then
   [ "$rc" -eq 0 ] && ok "slice: quick words (cd, git, echo) are not counted as runs" || bad "slice quick (rc=$rc): $(cat "$BASE/sl3/out")"
   one_box sl4 'bash -c "bash a.sh && bash b.sh && bash c.sh"' change null
   [ "$rc" -eq 0 ] && ok "slice: a chain inside quotes is one run" || bad "slice quoted (rc=$rc): $(cat "$BASE/sl4/out")"
+  one_box sl5 '! command grep -F x a && ! command grep -F y a && ! command grep -F z a' change null
+  [ "$rc" -eq 0 ] && ok "slice: three negated quick checks are no runs (the word ! is skipped)" || bad "slice bang (rc=$rc): $(cat "$BASE/sl5/out")"
+  one_box sl6 'D=$(mktemp -d "$TMPDIR/x.XXXX") && cp a "$D" && bash tests/a.sh "$D"' change null
+  [ "$rc" -eq 0 ] && ok "slice: an assignment of a mktemp and a cp are quick, the suite is one run" || bad "slice assign (rc=$rc): $(cat "$BASE/sl6/out")"
+  one_box sl7 'for f in a b; do bash tests/x.sh "$f"; done' change null
+  [ "$rc" -eq 0 ] && ok "slice: a for loop is not a run of its own" || bad "slice for (rc=$rc): $(cat "$BASE/sl7/out")"
+  one_box sl8 'if test -f a; then bash tests/a.sh; else bash tests/b.sh; fi' change null
+  [ "$rc" -eq 0 ] && ok "slice: if, then, else, fi are skipped, two suites pass" || bad "slice if (rc=$rc): $(cat "$BASE/sl8/out")"
+  one_box sl9 'env X=1 bash tests/a.sh >o 2>&1 && bash tests/b.sh </dev/null && bash tests/c.sh' change null
+  [ "$rc" -eq 1 ] && grep -qF 'more than 2 chained program runs' "$BASE/sl9/out" && ok "slice: three runs with redirections and an env prefix are refused" || bad "slice env (rc=$rc): $(cat "$BASE/sl9/out")"
+  one_box sl10 'D=$(bash tests/a.sh && bash tests/b.sh) && bash tests/c.sh' change null
+  [ "$rc" -eq 1 ] && grep -qF 'more than 2 chained program runs' "$BASE/sl10/out" && ok "slice: suites run inside an assignment count as runs" || bad "slice inner (rc=$rc): $(cat "$BASE/sl10/out")"
 fi
 
 if sect build-line; then
