@@ -81,7 +81,7 @@ lm_replay_refuse() {
 
 lm_open_boxes_replayable() { # <body>
   local all ids
-  all="$(printf '%s\n' "$1" | _acc_gate_lines | grep -cE '^[[:space:]]*-[[:space:]]*\[ \]' || true)"
+  all="$(printf '%s\n' "$1" | _acc_gate_lines | grep -cE "${_acc_open_re:?}" || true)"
   ids="$(printf '%s\n' "$1" | { acceptance_extract_block || true; } | grep -cE '^[[:space:]]*-[[:space:]]*\[ \][[:space:]]*<!--[[:space:]]*ac:[[:space:]]*[0-9]+[[:space:]]*-->' || true)"
   [ "$all" -eq "$ids" ]
 }
