@@ -1309,7 +1309,7 @@ function readsOnlyTestPaths(command, testPaths) {
 // and the 1-to-540 range of scripts/ready-replay.sh). The heuristic counts chained program runs, not seconds (declared limit).
 const REPLAY_SLICE_SECONDS = 540
 const MAX_CHAINED_RUNS = 2
-const QUICK_WORDS = [...READ_ONLY_WORDS, 'cd', 'git', 'gh', 'echo', 'printf', 'export', 'mkdir', 'touch']
+const QUICK_WORDS = [...READ_ONLY_WORDS, 'cd', 'git', 'gh', 'echo', 'printf', 'export', 'mkdir', 'touch', 'exit', '{', '}']
 const WORKFLOW_FILE = 'workflows/deliver-pipeline.js'
 const wordsOf = (text) => text.split('\t').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
 // The links of a command split on unquoted `&&`, `||`, `;` and newline, trimmed, empty ones dropped.
