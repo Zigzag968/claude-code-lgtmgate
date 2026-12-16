@@ -31,6 +31,8 @@
 # `<branchPrefix>` is any of the prefixes of the repository the merge targets (#861, #862), read over REST from its
 # .claude/pipeline.config.json, never from the working directory: the one of the base branch of the pull request when the file is there, and
 # the one of the default branch (`features/` when the file is absent); the same prefixes as lm_prefixes in scripts/lib/list-gates.sh.
+# One deliberate difference: with no configuration on either branch the hook links no branch by name and refuses nothing on the merge path
+# (the repository does not use the pipeline), whereas scripts/lead-merge.sh keeps its `features/` default.
 #
 # Reads, per merge found: the pull request (body, head branch, head sha) and, for an unlinked direct merge, the PR comments; a forced head
 # branch with a `Closes #M` candidate adds one read of the comments of M; a head holding `issue-<digit>` adds one read of the target config
@@ -97,17 +99,19 @@ LT_ROOT=""
 # over REST. One prefix per line, the same prefixes as lm_prefixes in scripts/lib/list-gates.sh: the one of the base branch of the pull
 # request when the file is there (a 404 skips it), then the one of the default branch (`features/` when the file is absent). A file that sets
 # no branchPrefix gives `features/`. 1 when a read fails or a config is not one JSON object (the script reads such a config as `{}`: the
-# hook stays stricter, fail-closed).
+# hook stays stricter, fail-closed). With no configuration on either branch (both reads 404) it prints nothing and returns 0: the hook links no
+# branch by name there (the repository does not use the pipeline); lm_prefixes keeps `features/` (the script is called explicitly).
 target_prefix() { # <repo> <base ref, URI-encoded> <stderr file>
-  local query text
+  local query text seen=0
   for query in "?ref=$2" ""; do
     if text="$(gh api "repos/$1/contents/.claude/pipeline.config.json$query" -H 'Accept: application/vnd.github.raw' 2>"$3")"; then
       text="$(printf '%s' "$text" | jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0].branchPrefix | if type == "string" and . != "" then . else "features/" end else empty end' 2>/dev/null)" || return 1
       [ -n "$text" ] || return 1
+      seen=1
       printf '%s\n' "$text"
     else
       grep -qF '(HTTP 404)' "$3" || return 1
-      [ -n "$query" ] || printf 'features/\n'
+      [ -n "$query" ] || [ "$seen" = 0 ] || printf 'features/\n'
     fi
   done
   return 0
@@ -148,7 +152,7 @@ check_merge() { # <kind> <prnum|-> <repo|-> <selector|-> [<directory>]
   [ -n "$head_ref" ] || unreadable "the head branch of pull request #$prnum"
 
   # The link to an issue (P-20): a head holding `issue-<digit>` reads the target config (the same prefixes as lm_prefixes in
-  # scripts/lib/list-gates.sh); a forced one reads the comments of each candidate of the body header
+  # scripts/lib/list-gates.sh; with no configuration on either branch nothing links by name); a forced one reads the comments of each candidate of the body header
   # (`Closes`, `Refs`, `see`), skipping a number that does not exist as the merge script does (lm_candidate_comments).
   if [ -z "$LT_ROOT" ]; then
     LT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/bmu-link.XXXXXX")" || unreadable "a temporary directory for the link check"

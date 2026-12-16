@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The merge hook on linked pull requests (#755, P-20/P-27): hooks/block-merge-unchecked.sh with the REAL scripts/lib/list-check.cjs, a fake
 # REST-only gh with a call log. Usage: bash tests/hooks/test-block-merge-linked.sh [section]
-#   sections: refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate non-literal-method
+#   sections: prefix-set no-config refusals unreadable-pr tick-flags rest-only unreadable-body-comments bounded script-path human-gate non-literal-method
 #   chained repo-flag-position number-after-flag graphql non-literal-number obfuscated-merge directory-change
 #   redirection no-jq no-node hook-input x-equals-put script-after-cd candidate-404 incident-861 target-prefix
 # With a section name only that section runs, and the run FAILS when the name matches no section. Offline, bash 3.2 compatible.
@@ -487,20 +487,9 @@ if sect target-prefix; then
     XENV="FAKE_CONFIG=$T/tp-$kind.json" t "target-prefix: a config that is not one JSON object refuses ($kind)" 2 tp.md "$MERGE" "$MR" "branch prefix"
   done
   t "target-prefix: a config with no branchPrefix links features/issue-9" 2 tp.md "$MERGE" "$MP"
-  XENV="FAKE_CONFIG_NONE=1" t "target-prefix: no config on either ref: features/issue-9 links" 2 tp.md "$MERGE" "$MP"
-  REF=issue-9 XENV="FAKE_CONFIG_NONE=1" t "target-prefix: no config on either ref: issue-9 passes" 0 tp.md "$MERGE"
-  REF=feat/issue-9 XENV="$FEAT FAKE_CONFIG_NOT_ON_BASE=1" t "target-prefix: a config on the default branch only still links" 2 tp.md "$MERGE" "$MP"
-  expect_eq "target-prefix: default branch fallback: 3 reads" "$(reads)" 3
   REF=feat/issue-9 XENV="$FEAT" t "target-prefix: a config on the base branch links" 2 tp.md "$MERGE" "$MP"
   expect_eq "target-prefix: config on the base: 3 reads (the default branch is read too)" "$(reads)" 3
   expect_eq "target-prefix: the config is read on the base branch" "$(grep -cF 'contents/.claude/pipeline.config.json?ref=main' "$T/calls")" 1
-  printf '{"branchPrefix":"x/"}\n' > "$T/tp-x.json"
-  REF=x/issue-9 XENV="FAKE_CONFIG=$T/tp-x.json FAKE_CONFIG_NOT_ON_BASE=1" t "target-prefix: a config on the default branch only: x/issue-9 links" 2 tp.md "$MERGE" "$MP"
-  REF=x/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG=$T/tp-feat.json" t "target-prefix: config on both refs: the base prefix links" 2 tp.md "$MERGE" "$MP"
-  REF=feat/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG=$T/tp-feat.json" t "target-prefix: config on both refs: the default prefix links" 2 tp.md "$MERGE" "$MP"
-  REF=other/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG=$T/tp-feat.json" t "target-prefix: config on both refs: another prefix passes" 0 tp.md "$MERGE"
-  REF=x/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG_NO_DEFAULT=1" t "target-prefix: config only on the base: x/issue-9 links" 2 tp.md "$MERGE" "$MP"
-  REF=features/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG_NO_DEFAULT=1" t "target-prefix: config only on the base: features/issue-9 still links" 2 tp.md "$MERGE" "$MP"
   REF=feat/x XENV="FAKE_CONFIG_FAIL=1" t "target-prefix: a head with no issue number needs no config" 0 ok.md "$MERGE"
   expect_eq "target-prefix: no config read for such a head" "$(grep -cF 'contents/' "$T/calls" || true)" 0
   git init -q -b main "$T/tp-clone" >/dev/null 2>&1; git -C "$T/tp-clone" remote add origin https://github.com/o/r.git
@@ -508,6 +497,32 @@ if sect target-prefix; then
   REF=feat/issue-9 XENV="$FEAT" WD="$T/tp-clone" t "target-prefix: from a checkout of the target, a linked merge is refused" 2 tp.md "gh pr merge 5 --merge" "$MP"
   REF=feat/x XENV="$FEAT" WD="$T/tp-clone" t "target-prefix: from a checkout of the target, an unlinked ticked merge passes" 0 ok.md "gh pr merge 5 --merge"
 fi
+
+if sect no-config; then
+  mkb tp.md 'a change'
+  MERGE="gh pr merge 5 -R o/r --merge"
+  XENV="FAKE_CONFIG_NONE=1" t "no-config: features/issue-9 is not linked, nothing refused" 0 tp.md "$MERGE"
+  REF=issue-9 XENV="FAKE_CONFIG_NONE=1" t "no-config: issue-9 passes" 0 tp.md "$MERGE"
+  REF=x/issue-9 XENV="FAKE_CONFIG_NONE=1" t "no-config: x/issue-9 passes" 0 tp.md "$MERGE"
+  expect_eq "no-config: both configs are read (3 reads in all)" "$(reads)" 3
+fi
+
+if sect prefix-set; then
+  MP="BLOCKED by merge-path gate"
+  mkb tp.md 'a change'
+  printf '{"branchPrefix":"feat/"}\n' > "$T/tp-feat.json"
+  FEAT="FAKE_CONFIG=$T/tp-feat.json"; MERGE="gh pr merge 5 -R o/r --merge"
+  REF=feat/issue-9 XENV="$FEAT FAKE_CONFIG_NOT_ON_BASE=1" t "prefix-set: a config on the default branch only still links" 2 tp.md "$MERGE" "$MP"
+  expect_eq "prefix-set: default branch fallback: 3 reads" "$(reads)" 3
+  printf '{"branchPrefix":"x/"}\n' > "$T/tp-x.json"
+  REF=x/issue-9 XENV="FAKE_CONFIG=$T/tp-x.json FAKE_CONFIG_NOT_ON_BASE=1" t "prefix-set: a config on the default branch only: x/issue-9 links" 2 tp.md "$MERGE" "$MP"
+  REF=x/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG=$T/tp-feat.json" t "prefix-set: config on both refs: the base prefix links" 2 tp.md "$MERGE" "$MP"
+  REF=feat/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG=$T/tp-feat.json" t "prefix-set: config on both refs: the default prefix links" 2 tp.md "$MERGE" "$MP"
+  REF=other/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG=$T/tp-feat.json" t "prefix-set: config on both refs: another prefix passes" 0 tp.md "$MERGE"
+  REF=x/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG_NO_DEFAULT=1" t "prefix-set: config only on the base: x/issue-9 links" 2 tp.md "$MERGE" "$MP"
+  REF=features/issue-9 XENV="FAKE_CONFIG_BASE=$T/tp-x.json FAKE_CONFIG_NO_DEFAULT=1" t "prefix-set: config only on the base: features/issue-9 still links" 2 tp.md "$MERGE" "$MP"
+fi
+
 
 if [ -n "$SEL" ] && [ "$RAN" -eq 0 ]; then echo "FAIL: no section named '$SEL'"; FAIL=$((FAIL+1)); fi
 echo "[test-block-merge-linked] passed=$PASS failed=$FAIL"

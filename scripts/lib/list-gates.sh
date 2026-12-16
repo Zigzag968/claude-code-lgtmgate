@@ -37,6 +37,8 @@ if not isinstance(cfg, dict):
 #   - the `branchPrefix` of origin/$LM_BASE (the base branch of the pull request) when .claude/pipeline.config.json exists there;
 #   - the `branchPrefix` of origin/$LM_DEFAULT, always (`features/` when that file is absent);
 #   - `features/` for a `branchPrefix` that is unset, empty or not a string.
+# With no configuration on either branch, `features/` is kept as the default here (the script is called explicitly), whereas the hook links
+# nothing (target_prefix in hooks/block-merge-unchecked.sh).
 # A malformed config reads as `{}` here (`features/`); the hook refuses it instead (stricter, fail-closed).
 lm_prefixes() {
   local expr='print(cfg.get("branchPrefix") if isinstance(cfg.get("branchPrefix"), str) and cfg.get("branchPrefix") else "features/")' v
