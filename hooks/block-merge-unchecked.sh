@@ -31,6 +31,10 @@
 # pipeline decide them). An unlinked pull request keeps the checks of before: no open box in the acceptance block, and for a direct merge
 # the latest sha-bearing review marker must name the head (#157, scripts/lib/review-check.sh).
 #
+# The acceptance and review-freshness refusals of an unlinked pull request apply only to a repository with a pipeline configuration (a
+# .claude/pipeline.config.json on the base or default branch of the pull request; HTTP 404 on both = not adopted = no gate; any other read
+# failure refuses, #768).
+#
 # `<branchPrefix>` is any of the prefixes of the repository the merge targets (#861, #862), read over REST from its
 # .claude/pipeline.config.json, never from the working directory: the one of the base branch of the pull request when the file is there, and
 # the one of the default branch (`features/` when the file is absent); the same prefixes as lm_prefixes in scripts/lib/list-gates.sh.
@@ -39,7 +43,8 @@
 #
 # Reads, per merge found: the pull request (body, head branch, head sha) and, for an unlinked direct merge, the PR comments; a forced head
 # branch with a `Closes #M` candidate adds one read of the comments of M; a head holding `issue-<digit>` adds one read of the target config
-# (always two: the base branch, then the default branch); a bare `gh pr merge` first resolves its number with one read.
+# (always two: the base branch, then the default branch); an unlinked merge that would be refused adds the same two config reads unless
+# its head already made them; a bare `gh pr merge` first resolves its number with one read.
 #
 # Adapted for this repo: only the block delimited by <!-- acceptance:start --> ... <!-- acceptance:end --> is inspected. The PR template
 # carries other `- [ ]` boxes (remoteconfig section) that must NOT block merge. A body with no acceptance section is not gated (PRs
@@ -153,6 +158,7 @@ check_merge() { # <kind> <prnum|-> <repo|-> <selector|-> [<directory>]
   head="$(printf '%s' "$pull" | jq -r '.head.sha // empty' 2>/dev/null)" || head=""
   [ -n "$body" ] || unreadable "the body of pull request #$prnum"
   [ -n "$head_ref" ] || unreadable "the head branch of pull request #$prnum"
+  GM_PULL="$pull"; GM_READ=0; GM_PREFIXES=""
 
   # The link to an issue (P-20): a head holding `issue-<digit>` reads the target config (the same prefixes as lm_prefixes in
   # scripts/lib/list-gates.sh; with no configuration on either branch nothing links by name); a forced one reads the comments of each candidate of the body header
@@ -167,6 +173,7 @@ check_merge() { # <kind> <prnum|-> <repo|-> <selector|-> [<directory>]
       base_ref="$(printf '%s' "$pull" | jq -r '.base.ref // empty | @uri' 2>/dev/null)" || base_ref=""
       [ -n "$base_ref" ] || unreadable "the base branch of pull request #$prnum"
       prefixes="$(target_prefix "$repo" "$base_ref" "$LT_ROOT/config.err")" || unreadable "the branch prefix of the repository of pull request #$prnum$where"
+      GM_READ=1; GM_PREFIXES="$prefixes"
       prefix="${prefixes%%$'\n'*}" ;;
   esac
   linked=unlinked
@@ -196,6 +203,21 @@ EOF
     [ "$#" -eq 2 ] || linked="$(node "$LC" link "$@" 2>/dev/null)" || unreadable "the link of pull request #$prnum to its issue"
   fi
   gate_merge "$kind" "$prnum" "$repo" "$head" "$linked" "$body"
+}
+
+# Adoption (#768): the acceptance and review-freshness gates apply only to a repository with a pipeline configuration. Returns 0 when the
+# repository is NOT adopted (no .claude/pipeline.config.json on the base or default branch of the pull request: both reads 404), 1 when it is.
+# The read is lazy (only where a gate is about to refuse) and reuses the one a head holding `issue-<digit>` already made. Any other read
+# error, or a config that is not one JSON object, exits 2 (fail-closed, target_prefix).
+not_adopted() { # <repo> <prnum>
+  local base
+  if [ "$GM_READ" != 1 ]; then
+    base="$(printf '%s' "$GM_PULL" | jq -r '.base.ref // empty | @uri' 2>/dev/null)" || base=""
+    [ -n "$base" ] || unreadable "the base branch of pull request #$2"
+    GM_PREFIXES="$(target_prefix "$1" "$base" "$LT_ROOT/config.err")" || unreadable "the pipeline configuration of the repository of pull request #$2"
+    GM_READ=1
+  fi
+  [ -z "$GM_PREFIXES" ]
 }
 
 # The gates of one merge, once its pull request and link are known: the merge path of a linked pull request, then the acceptance block
@@ -228,6 +250,7 @@ gate_merge() { # <kind> <prnum> <repo> <head sha> <linked|unlinked> <body>
 
   # Refuse merge only if an unchecked box remains INSIDE the acceptance block.
   if ! printf '%s' "$body" | acceptance_check_body 2>/dev/null; then
+    if not_adopted "$repo" "$prnum"; then return 0; fi
     echo "BLOCKED by pr-acceptance gate: the PR acceptance checklist still has unchecked items (- [ ])." >&2
     echo "Morgan must verify + tick every box (with proof) before merge — see .claude/rules/pr-acceptance.md; see docs/consumer-reference.md (hook messages)." >&2
     exit 2
@@ -242,9 +265,11 @@ gate_merge() { # <kind> <prnum> <repo> <head sha> <linked|unlinked> <body>
     state="$(printf '%s' "$comments" | review_fresh_state "$prnum" "$head" 2>/dev/null)" || unreadable "the review comments of pull request #$prnum (not parseable)"
     case "$state" in
       none)
+        if not_adopted "$repo" "$prnum"; then return 0; fi
         echo "BLOCKED by review-stale gate: PR #$prnum has no review marker carrying a head sha ('<!-- pipeline-review-round pr=$prnum sha=<40hex> -->'). Relaunch the review (Workflow with entryStage:\"review\" and prNumber:$prnum), then merge again; see docs/consumer-reference.md (hook messages)." >&2
         exit 2 ;;
       stale*)
+        if not_adopted "$repo" "$prnum"; then return 0; fi
         echo "BLOCKED by review-stale gate: PR #$prnum was last reviewed on ${state#stale } but its head is $head. Relaunch the review (Workflow with entryStage:\"review\" and prNumber:$prnum), then merge again; see docs/consumer-reference.md (hook messages)." >&2
         exit 2 ;;
     esac
