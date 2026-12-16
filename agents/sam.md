@@ -74,6 +74,8 @@ When you plan a **fix** or a change to existing behavior, don't limit yourself t
    - **do NOT** — the boundary / what to avoid
    - **grounded-in** — the read that justifies this step (the symbol seen)
 
+   When the task prompt lists documents that matter for the repository (`docsPaths`), also write at column 0 of the plan the line `docs-touched: <path> <section>; ...` naming the passages the change touches, or `docs-touched: none — <reason>`; the documents come from the repository's config or docs, never from your priors.
+
    Your structured output also carries `targetFiles`: the worktree-relative paths of every step
    `file` above — consumed by the pre-Dev freshness probe (legacy#103). At most 25 paths (more is refused); a plan that touches no file returns an empty list and carries the line `targetFiles: none`.
 

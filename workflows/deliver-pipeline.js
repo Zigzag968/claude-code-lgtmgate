@@ -15,7 +15,7 @@ export const meta = {
 // | `issue` | GitHub issue number (required) |
 // | `brief` | one-line description of the change (required) |
 // | `worktreePath` | shared worktree absolute path (required) |
-// | `config` | REQUIRED object: the parsed `.claude/pipeline.config.json`, supplied by the Lead. Absent or not an object (e.g. a JSON string) -> throws before any agent call (#13, #12). Project-specific configuration (stack-agnostic; see pipeline.config.template.json): `{ ghProject, baseBranch, branchPrefix, worktreeRoot, commands:{build,test,format}, ciChecks:[], regressionGuard:{testGlob,testFnPattern,baselineCmd}, provision:{extraLinks:[{src,dst}]}, preflight:{canonicalStringBan:[]}, commitHygiene:{squashBeforeHandoff,maxCommits}, commentHygiene:bool, oneWayDoorPaths:[] (optional; R3 path globs/prefixes, default none; see oneWayDoorSignals), oneWayDoorKinds:[] (optional; R3 kinds among status\|agent\|hook\|seam, default none), engineRepo:true (optional; marks the repo that IS this plugin: engine-only rules, default absent = consumer; see engineRules), r2Scope:{issueType,paths:[],fixtureDir} (optional, engine repo only: the one definition of the R2 scope, shared with the merge gate; see r2ScopeOf), minPluginVersion:'x.y.z[-pre.N]' (optional, off by default; the oldest engine version this repo accepts: an engine below it escalates `plugin-version-too-old` before anything runs, #233; an unusable value throws), repo:'owner/repo' }` — repo: code repo for cross-repo runs; absent -> cwd-resolved. worktreeRoot resolution order: LGTMGATE_WORKTREE_ROOT env var -> configLocal.worktreeRoot -> config.worktreeRoot -> worktreePath's parent dir (see resolveWorktreeRoot below). |
+// | `config` | REQUIRED object: the parsed `.claude/pipeline.config.json`, supplied by the Lead. Absent or not an object (e.g. a JSON string) -> throws before any agent call (#13, #12). Project-specific configuration (stack-agnostic; see pipeline.config.template.json): `{ ghProject, baseBranch, branchPrefix, worktreeRoot, commands:{build,test,format}, ciChecks:[], regressionGuard:{testGlob,testFnPattern,baselineCmd}, provision:{extraLinks:[{src,dst}]}, preflight:{canonicalStringBan:[]}, commitHygiene:{squashBeforeHandoff,maxCommits}, commentHygiene:bool, oneWayDoorPaths:[] (optional; R3 path globs/prefixes, default none; see oneWayDoorSignals), oneWayDoorKinds:[] (optional; R3 kinds among status\|agent\|hook\|seam, default none), engineRepo:true (optional; marks the repo that IS this plugin: engine-only rules, default absent = consumer; see engineRules), r2Scope:{issueType,paths:[],fixtureDir} (optional, engine repo only: the one definition of the R2 scope, shared with the merge gate; see r2ScopeOf), minPluginVersion:'x.y.z[-pre.N]' (optional, off by default; the oldest engine version this repo accepts: an engine below it escalates `plugin-version-too-old` before anything runs, #233; an unusable value throws), docsPaths:[] (optional; the repository's own documents that matter, default none: with a list, the plan carries a docs-touched line the script checks and Morgan checks against the diff), repo:'owner/repo' }` — repo: code repo for cross-repo runs; absent -> cwd-resolved. worktreeRoot resolution order: LGTMGATE_WORKTREE_ROOT env var -> configLocal.worktreeRoot -> config.worktreeRoot -> worktreePath's parent dir (see resolveWorktreeRoot below). |
 // | `configLocal` | parsed `.claude/pipeline.config.local.json`, supplied by the Lead (the workflow sandbox has no filesystem — see resolveWorktreeRoot below); only `worktreeRoot` is read today (#61). Gitignored, machine-local, never versioned. Absent/garbage -> {}. |
 // | `pmReview` | run Mia before Sam (default false) |
 // | `issueType` | the issue's type, from its `type:*` label (e.g. 'bug', 'feature', 'chore'); optional, absent = not a bug. When it equals `r2Scope.issueType` AND a Sam target starts with one of `r2Scope.paths` AND config.engineRepo is true, the R2 fixture acceptance item is injected into Nick's prompt (#76, #163). A launch arg, not a simulate key. |
@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.57', cutFrom: 'd81b9fd' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.59', cutFrom: '9585649' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -492,9 +492,11 @@ const baselineCommand = regressionGuard.baselineCmd || ''
 // #867: the first issue of a check-3 failure when the session refused the script call (nothing ran: not a red test)
 const CHECK3_NOT_RUN = 'check-3-not-run:'
 // #867/#869: a configured command is run by scripts/runtime/run-configured.cjs by key; the model types one short line and never the configured text.
-const configuredLine = (key) =>
+// #879: at the review stage the line carries --pr (test and baseline): the script then runs the command of the pull request's base ref.
+const configuredLine = (key, pr) =>
   `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
-  (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
+  (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '') +
+  ((key === 'test' || key === 'baseline') && pr !== undefined && pr !== null ? ` --pr ${Number(pr)}` : '')
 // #869: a configured value that is a sentence, not a command, is refused by the script with this first stderr line and
 // a `run-configured: instruction:` line; only this refusal is followed as the instruction (as before the script), any other stops.
 const INSTRUCTION_REFUSAL = 'is an instruction, not a runnable command'
@@ -2563,6 +2565,43 @@ function planTargetIssues(plan, files) {
 }
 // --- safePlanTargets:end ---
 
+// --- planDocs:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// #815: the repository lists its own documents in `config.docsPaths` (optional, default none). With a list, Sam's plan
+// carries one column-0 line `docs-touched: <path> <section>; ...` or `docs-touched: none — <reason>`; the script refuses a
+// plan without it (planDocumentIssues, no model call) and Morgan checks the line against the diff. The engine names no document.
+function documentPathsOf(raw) {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw) || raw.some((p) => typeof p !== 'string' || p.trim() === '')) {
+    throw new Error('config.docsPaths must be a list of non-empty strings (the repository documents that matter): fix it in .claude/pipeline.config.json; see docs/configuration.md')
+  }
+  return raw.map((p) => p.trim())
+}
+function planDocumentIssues(plan, documentPaths) {
+  const listed = Array.isArray(documentPaths) ? documentPaths : []
+  if (listed.length === 0) return []
+  let value = null
+  for (const l of String(plan == null ? '' : plan).split('\n')) {
+    if (l.slice(0, 13).toLowerCase() === 'docs-touched:') { value = l.slice(13).trim(); break }
+  }
+  let bad = value === null || value === ''
+  if (!bad && value.slice(0, 4).toLowerCase() === 'none') {
+    const reason = value.slice(4).trim()
+    bad = !['—', ':', '-'].some((separator) => reason.startsWith(separator) && reason.slice(separator.length).trim() !== '')
+  }
+  if (!bad) return []
+  return [`The repository lists these documents as the ones that matter: ${listed.join(', ')}. The plan must carry, at column 0, either \`docs-touched: <path> <section>; <path> <section>\` naming the passages the change touches, or \`docs-touched: none — <reason>\`; the line is absent, empty or a bare \`none\`; see docs/consumer-reference.md (plan-docs-touched-refused).`]
+}
+// Sam's and Morgan's instruction texts; '' without a list so every prompt stays byte-identical for a repo that lists none.
+function samDocumentsTouchedText(listed) {
+  if (!Array.isArray(listed) || listed.length === 0) return ''
+  return `DOCS TOUCHED: the repository lists these documents as the ones that matter: ${listed.join(', ')}. Write at column 0 of the plan the line \`docs-touched: <path> <section>; ...\` naming the passages of those documents (or of any document the change makes stale) that the change touches, or \`docs-touched: none — <reason>\`; the review checks it against the diff. `
+}
+function morganDocumentsTouchedText(listed, diffCommand) {
+  if (!Array.isArray(listed) || listed.length === 0) return ''
+  return `DOCS-TOUCHED CHECK: the repository lists these documents as the ones that matter: ${listed.join(', ')}. Read the \`docs-touched:\` line of the plan above and compare it with the diff (list the changed files with \`${diffCommand}\`). Return REQUIRED_CHANGES with an \`items\` line beginning \`Docs-touched mismatch:\` when (a) the line is absent, (b) an entry names a passage the diff does not touch or is stale against the diff, (c) the diff changes a documented behavior of a listed document that the line does not name, or (d) the line says \`none\` while (c) holds. A mismatch needs a quoted contradiction (the entry and the diff line), never a taste. `
+}
+// --- planDocs:end ---
+
 // --- oneWayDoor:start --- (pure & self-contained — R3: the 5th design-step signal, computed by the script)
 // R3 one-way-door signal. Both inputs are per-project config, so a repo that declares neither is never
 // stopped and its Sam is never asked about kinds. A plan stops at the design step on exactly two things:
@@ -4488,6 +4527,7 @@ const MORGAN_PRODUCT_DIRECTION = "PRODUCT DIRECTION: signal a conflict with the 
 // R3 (#77): Sam's announcement instruction for the kinds this repo declares (config.oneWayDoorKinds);
 // '' when it declares none, so a consumer Sam is never asked about engine kinds. Pinned by T77g, T77l.
 const SAM_ONE_WAY_DOOR = samOneWayDoorText(config.oneWayDoorKinds)
+const SAM_DOCS_TOUCHED = samDocumentsTouchedText(documentPathsOf(config.docsPaths))
 const ACCEPTANCE_PROOF_RULE = 'ACCEPTANCE PROOF RULE: (1) every acceptance item is a command you RAN in the provisioned worktree during planning; the plan carries a "Proof log" listing, per item, the command and its real output pasted verbatim (output on the base branch: green for state-preservation checks, red for the stated reason for a check the change must turn green); (2) a command you saw fail for any other reason, or could not run (missing gitignored directory, no network), is rewritten to run in the worktree or dropped, never inscribed as-is and never excused in Risks; (3) an item describes a verifiable state of the repo or branch only: never an external-world state (e.g. "no known advisory for pinned dependency X", a network service, a file present only outside the worktree) and never a negative universal claim ("no known X", "absence of Y") about anything outside the diff; write commands that run as-is from a plain bash script; (4) the one exemption to (1), (2) and (3): a read-only confirmation of an action that was already authorized and executed (a run-status query, a policy read, a log read) is allowed as a normal box although it reads the outside world; its Proof-log entry is its command, with the verbatim output when the action happened before planning and the command can run in the worktree, otherwise the command alone with the words "not runnable at planning"; the item text cites the earlier human decision inline; every other external-world state and every "no known X" claim stays forbidden. PROOF LOG RULES: in the plan\'s proof log, EVERY acceptance item gets its own entry with the COMPLETE command, copied character for character from the issue, followed by its COMPLETE output. Never write `...` or any ellipsis inside a command or a regex, never summarise a command, never write a verdict alone. Never write a `.txt` file inside the worktree: redirect to a path under the temporary directory. Keep the PR body and the plan free of token costs and absolute local paths (quote paths as `<project>` placeholders). For any artifact proof, report `bytes` (from `wc -c`, a number greater than 0), `exists`, `mtime` (ISO-8601 with Z) and `committedInPr`.'
 const LITERAL_GREP_RULE = "LITERAL-SAFE GREP: in an acceptance proof command, search for a literal string (a path, a marker, a `[x]` box, a `${{ }}` expression) with `command grep -F '<literal>'`, never a plain `grep` whose shell shim or alias can read the same pattern in another dialect and exit with the opposite status; use `command grep -E` only when the item needs a regex."
 const REQUIREMENT_RULE = "REQUIREMENT: every proof must be quoted word for word (command + full output). Never paraphrase, abbreviate with '...', or pipe through tail/head except where the acceptance item itself says so."
@@ -4564,6 +4604,7 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
     `An amended plan is about the size of a fresh plan for the current scope — usually SMALLER than the previous revision, never monotonically larger. ` +
     `${SAM_LAYER_RULE} ` +
     `${SAM_ONE_WAY_DOOR}${SAM_PRODUCT_DIRECTION}` +
+    `${SAM_DOCS_TOUCHED}` +
     `Author the acceptance checklist against the project specifics (if any): never assert a whole-repo clean state the base branch cannot satisfy. ` +
     `${ACCEPTANCE_PROOF_RULE} ` +
     `${LITERAL_GREP_RULE} ` +
@@ -4678,6 +4719,7 @@ if (after('plan', entryStage)) {
       }
       const itemIssues = itemEntries ? itemEntryIssues(itemEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : [], r2ScopeOf(config)?.paths ?? []) : []
       const targetIssues = planTargetIssues(sam.plan, sam.targetFiles)
+      const documentIssues = planDocumentIssues(sam.plan, documentPathsOf(config.docsPaths))
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
       samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
       // #638: items with commands and no `proof-command` line are refused here, in the same loop (no new status).
@@ -4697,7 +4739,7 @@ if (after('plan', entryStage)) {
       const fileIssues = itemEntries && artifactSeen && artifactSeen.itemsFile
         ? frozenItemsFileIssues({ issue, entries: itemEntries, reasons: sam.listChangeReasons, line: artifactSeen.itemsFile, hash: sha256Hex })
         : []
-      const scriptIssues = itemsAbsentIssues.concat(itemIssues, targetIssues, proofIssues, listIssues, absentIssues, fileIssues)
+      const scriptIssues = itemsAbsentIssues.concat(itemIssues, targetIssues, documentIssues, proofIssues, listIssues, absentIssues, fileIssues)
       if (fileIssues.length > 0) {
         trace.push(`plan-items-file-refused:${planPass}`)
         log(`Plan-verification gate: ${fileIssues.length} items data file problem(s) found by the script — refusing without a plan-check call`)
@@ -4718,6 +4760,10 @@ if (after('plan', entryStage)) {
       if (targetIssues.length > 0) {
         trace.push(`plan-targets-refused:${planPass}`)
         log(`Plan-verification gate: ${targetIssues.length} target file problem(s) found by the script — refusing without a plan-check call`)
+      }
+      if (documentIssues.length > 0) {
+        trace.push(`plan-docs-touched-refused:${planPass}`)
+        log('Plan-verification gate: the plan has no usable `docs-touched` line — refusing without a plan-check call')
       }
       // #153: the gate judges only the returned text. A summary/pointer plan that lacks the checklist
       // lines Sam also returned is refused here (no plan-check call) and looped back to Sam. With items (#182) the
@@ -5820,12 +5866,12 @@ if (after('review', entryStage)) {
 
   // Regression guard — baseline SET-DIFF, not a grep/function-count check.
   // #869: both suites run through scripts/runtime/run-configured.cjs by key; the not-run rule keeps a refused call from passing silently.
-  const guardTestRun = commands.test ? `the line \`${configuredLine('test')}\`` : `\`${testCommand}\``
+  const guardTestRun = commands.test ? `the line \`${configuredLine('test', pr)}\`` : `\`${testCommand}\``
   const guardNotRunRule =
     ` NOT-RUN RULE (regression guard): if the session refuses a script line (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, the guard did NOT run: verdict REQUIRED_CHANGES, the FIRST items entry \`regression-guard-not-run: <the refusal text, verbatim>\`, and try no other form (never a silent pass).${instructionRefusalRule} `
   const regressionGuardStep = baselineCommand
     ? `run the REGRESSION GUARD as a baseline SET-DIFF (no checkout/stash beyond what the command does):\n` +
-      `  1) capture the ${baseBranch} baseline by running this exact line (the script exports WORKTREE and BASE_BRANCH itself and runs the configured command that writes the baseline test log; the command it shows on stderr is information only, never run it yourself):\n     ${configuredLine('baseline')}\n` +
+      `  1) capture the ${baseBranch} baseline by running this exact line (the script exports WORKTREE and BASE_BRANCH itself and runs the configured command that writes the baseline test log; the command it shows on stderr is information only, never run it yourself):\n     ${configuredLine('baseline', pr)}\n` +
       `  2) list the files the PR adds, which survive the baseline overlay: \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`\n` +
       `  3) run the suite on HEAD via ${guardTestRun} and collect its {failures, errors} by fully-qualified test NAME;\n` +
       `  4) DIFF the {failures, errors} SETS (HEAD minus baseline) by test name. ANY test name that fails or errors on HEAD but is NOT in the baseline log is a NEW regression => verdict REQUIRED_CHANGES (REGRESSION_DETECTED if a previously-passing test now fails).\n` +
@@ -5846,7 +5892,7 @@ if (after('review', entryStage)) {
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
       `or its source file is in \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`. ` +
       `Failures whose exact name is in the baseline log (and not in that list) are PRE-EXISTING: check 3 PASSES and each is listed in issues[] as advisory \`pre-existing failure: <name>\`.\n` +
-      `${configuredLine('baseline')}\n`
+      `${configuredLine('baseline', pr)}\n`
     : `BASELINE RULE: no regression baseline is configured (regressionGuard.baselineCmd is empty), so any failing or erroring test fails check 3.\n`
 
   // Artifact-proof gate — lane-agnostic, shared by both Morgan prompts below (initial +
@@ -5854,6 +5900,7 @@ if (after('review', entryStage)) {
   // fresh re-run; a content-only check (the clause above) cannot catch a stale-but-matching
   // artifact. This clause makes freshness/existence itself the proof, machine-re-derived by
   // staleArtifactBlockers() — the workflow overturns an LGTM whose proofs do not hold.
+  const MORGAN_DOCS_TOUCHED = morganDocumentsTouchedText(documentPathsOf(config.docsPaths), `git -C "${worktreePath}" diff --name-only origin/${baseBranch}...HEAD`)
   const artifactProofStep =
     `ARTIFACT-PROOF GATE (lane-agnostic): before ticking ANY acceptance box whose text claims a live ` +
     `or replayed run produced an artifact (report, export, render, log, file at a named path), verify ` +
@@ -5917,7 +5964,7 @@ if (after('review', entryStage)) {
     }
     log(`Preflight check-3 command as run: ${ran}`)
     if (commands.test) {
-      if (!ran.includes(configuredLine('test'))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
+      if (!ran.includes(configuredLine('test', pr))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
       return
     }
     const head = String(testCommand).split(';')[0].trim()
@@ -5952,7 +5999,7 @@ if (after('review', entryStage)) {
           `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
           `Report in \`testCommandRun\` the line you ran, verbatim: a line that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
           `--- BEGIN CHECK-3 COMMAND (run verbatim) ---\n` +
-          `${configuredLine('test')}\n` +
+          `${configuredLine('test', pr)}\n` +
           `--- END CHECK-3 COMMAND ---\n`
         : `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
           `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
@@ -6356,7 +6403,7 @@ if (after('review', entryStage)) {
       `Gate on the acceptance checklist FROM THAT PLAN, review against the project specifics (if any), ` +
       `${regressionGuardStep}` +
       `For asset/render/human-facing lanes, BEFORE any verdict, execute the real-case live run yourself (the exact command the plan names, deps included) and machine-verify the output contract from the plan (e.g. the exact pixel/asset dimensions and named visual elements the plan calls for, screenshot non-empty, named fields written). Units mock the other side, so seam errors pass with the mock; only a taste judgment then remains for the human-gate. ` +
-      `${artifactProofStep}` +
+      `${artifactProofStep}${MORGAN_DOCS_TOUCHED}` +
       `${LITERAL_GREP_RULE} ` +
       `${freshnessStep}` +
       `${morganBoxesNote(acceptanceBlock)}` +
@@ -6663,7 +6710,7 @@ if (after('review', entryStage)) {
         `${MORGAN_PRODUCT_DIRECTION}` +
         `Re-run the regression guard the same way: ${regressionGuardStep}` +
         `For asset/render/human-facing lanes, BEFORE any verdict, execute the real-case live run yourself (the exact command the plan names, deps included) and machine-verify the output contract from the plan (e.g. the exact pixel/asset dimensions and named visual elements the plan calls for, screenshot non-empty, named fields written). Units mock the other side, so seam errors pass with the mock; only a taste judgment then remains for the human-gate. ` +
-        `${artifactProofStep}` +
+        `${artifactProofStep}${MORGAN_DOCS_TOUCHED}` +
         `${LITERAL_GREP_RULE} ` +
         `${freshnessStep}` +
         `${morganBoxesNote(acceptanceBlock)}` +
