@@ -188,7 +188,7 @@ function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope, gatesOpe
   if (!Array.isArray(picked.items) || picked.items.length === 0) { refusals.push(`the frozen list (version ${picked.version}) of issue #${issue} holds no box`); return refusals }
   const fixture = fixtureIndex(engine, picked.items, issue, r2Scope)
   const entries = picked.items.map((item, index) => (index === fixture ? { ...item, humanGate: true } : item))
-  for (const defect of engine.planContractIssues(entries)) refusals.push(`the frozen list of issue #${issue} is not conforming, ${defect}`)
+  for (const defect of engine.planContractIssues(entries, [], r2Scope && Array.isArray(r2Scope.paths) ? r2Scope.paths : [])) refusals.push(`the frozen list of issue #${issue} is not conforming, ${defect}`)
   const carried = gatesOpen ? [] : humanGateCarry(picked, bodyBoxes(engine, block))
   for (const id of carried) refusals.push(`human gate ac:${id} is not ticked in the PR body with the id and text of the frozen list`)
   return refusals
