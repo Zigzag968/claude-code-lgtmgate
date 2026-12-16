@@ -13,15 +13,15 @@
 #        id and text of the list. An `exception:` line changes none of this (P-26). Any read error refuses (fail-closed).
 # With `gates-open` (scripts/ready-replay.sh, #822: only human gates remain open in the body) the verdict and the human-gate ticks are
 # not checked; the date of the latest review marker still bounds the list.
-# It sets the global LM_ISSUE (the linked issue, '' when unlinked). The configuration is read from origin/$LM_DEFAULT (#756).
+# It sets the global LM_ISSUE (the linked issue, '' when unlinked). The branch prefixes are lm_prefixes (#756, #862); r2Scope is read from origin/$LM_DEFAULT.
 # All reads are REST (`gh api`), never `gh pr view`/GraphQL. Each refusal prints one `FAIL: list-check:` line.
 
 lm_list_fail() { echo "${LM_PREFIX:-lead-merge}: FAIL: list-check: $1; see docs/consumer-reference.md (merge-list refusals)" >&2; }
 lm_list_refuse() { lm_list_fail "$1"; die "PR #$PR refused by the list check; nothing bumped, nothing merged"; }
 
-# lm_config_value <python expression over the dict cfg, printing a value>: the default branch's copy of the config (never the PR's own copy)
+# lm_config_value <ref> <python expression over the dict cfg, printing a value>: that ref's copy of the config (never the PR's own copy)
 lm_config_value() {
-  git show "origin/$LM_DEFAULT:.claude/pipeline.config.json" 2>/dev/null | python3 -c '
+  git show "$1:.claude/pipeline.config.json" 2>/dev/null | python3 -c '
 import json, sys
 try:
     cfg = json.load(sys.stdin)
@@ -29,7 +29,23 @@ except ValueError:
     cfg = {}
 if not isinstance(cfg, dict):
     cfg = {}
-'"$1" 2>/dev/null || true
+'"$2" 2>/dev/null || true
+}
+
+# lm_prefixes: the branch prefixes that link a head `<P>issue-<N>` to issue N (#862), one per line; the merge hook reads the same ones
+# (target_prefix in hooks/block-merge-unchecked.sh). A head links when it is `<P>issue-N` for any P of the set:
+#   - the `branchPrefix` of origin/$LM_BASE (the base branch of the pull request) when .claude/pipeline.config.json exists there;
+#   - the `branchPrefix` of origin/$LM_DEFAULT, always (`features/` when that file is absent);
+#   - `features/` for a `branchPrefix` that is unset, empty or not a string.
+# With no configuration on either branch, `features/` is kept as the default here (the script is called explicitly), whereas the hook links
+# nothing (target_prefix in hooks/block-merge-unchecked.sh).
+# A malformed config reads as `{}` here (`features/`); the hook refuses it instead (stricter, fail-closed).
+lm_prefixes() {
+  local expr='print(cfg.get("branchPrefix") if isinstance(cfg.get("branchPrefix"), str) and cfg.get("branchPrefix") else "features/")' v
+  if [ -n "${LM_BASE:-}" ] && git cat-file -e "origin/$LM_BASE:.claude/pipeline.config.json" 2>/dev/null; then
+    v="$(lm_config_value "origin/$LM_BASE" "$expr")"; printf '%s\n' "${v:-features/}"
+  fi
+  v="$(lm_config_value "origin/$LM_DEFAULT" "$expr")"; printf '%s\n' "${v:-features/}"
 }
 
 # lm_candidate_comments <repo> <issue> <out-file>: the one reader of a candidate issue's comments (this gate and the merge hook).
@@ -42,7 +58,7 @@ lm_candidate_comments() {
 }
 
 lm_gate_list() {
-  local tmp="$1" body="$2" gates_open="${3:-}" lc="$SCRIPT_DIR/lib/list-check.cjs" state verdict lgtm_at prefix head_ref cands m out rc issue refusals r2 found
+  local tmp="$1" body="$2" gates_open="${3:-}" lc="$SCRIPT_DIR/lib/list-check.cjs" state verdict lgtm_at prefix prefixes p head_ref cands m out rc issue refusals r2 found
   export LM_ISSUE=""
   command -v node >/dev/null 2>&1 || lm_list_refuse "node is missing, so the list check cannot run"
   [ -f "$lc" ] || lm_list_refuse "$lc is missing"
@@ -50,11 +66,16 @@ lm_gate_list() {
   verdict="${state%% *}"
   [ -n "$gates_open" ] || [ "$verdict" = lgtm ] || lm_list_refuse "the latest review verdict of PR #$PR is '$verdict', not LGTM"
   set -- $state; lgtm_at="${3:-}"
-  prefix="$(lm_config_value 'print(cfg.get("branchPrefix") if isinstance(cfg.get("branchPrefix"), str) and cfg.get("branchPrefix") else "features/")')"
-  [ -n "$prefix" ] || prefix="features/"
+  prefixes="$(lm_prefixes)"; prefix="${prefixes%%$'\n'*}"
   head_ref="$(gh api "repos/$REPO/pulls/$PR" --jq .head.ref)" || lm_list_refuse "the head branch of PR #$PR cannot be read"
   [ -n "$head_ref" ] || lm_list_refuse "the head branch of PR #$PR is empty"
-  out="$(node "$lc" link "$head_ref" "$prefix")" || lm_list_refuse "the link of PR #$PR to an issue cannot be decided (list-check failed)"
+  out=unlinked
+  while IFS= read -r p; do
+    out="$(node "$lc" link "$head_ref" "$p")" || lm_list_refuse "the link of PR #$PR to an issue cannot be decided (list-check failed)"
+    [ "$out" = unlinked ] || break
+  done <<EOF
+$prefixes
+EOF
   if [ "$out" = unlinked ]; then
     cands="$(printf '%s\n' "$body" | node "$lc" refs)" || lm_list_refuse "the issue references of PR #$PR cannot be read"
     set -- "$head_ref" "$prefix"
@@ -75,7 +96,7 @@ lm_gate_list() {
     gh api "repos/$REPO/issues/$issue/comments" --paginate > "$tmp/issue-$issue.json" || lm_list_refuse "the comments of issue #$issue cannot be read (a linked PR needs its frozen list)"
   fi
   printf '%s\n' "$body" | acceptance_extract_block > "$tmp/block.txt" || lm_list_refuse "the acceptance block of PR #$PR cannot be read"
-  r2="$(lm_config_value 'print(json.dumps(cfg.get("r2Scope")))')"; [ -n "$r2" ] || r2=null
+  r2="$(lm_config_value "origin/$LM_DEFAULT" 'print(json.dumps(cfg.get("r2Scope")))')"; [ -n "$r2" ] || r2=null
   rc=0; refusals="$(node "$lc" verify "$issue" "$tmp/issue-$issue.json" "$lgtm_at" "$tmp/block.txt" "$r2" "$gates_open")" || rc=$?
   case "$rc" in
     0) return 0 ;;

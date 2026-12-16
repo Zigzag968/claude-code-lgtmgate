@@ -103,7 +103,7 @@ lm_replay_preflight() {
   git show "origin/$LM_DEFAULT:.claude/pipeline.config.json" > "$lm_tmp/default-config.json" 2>/dev/null || echo '{}' > "$lm_tmp/default-config.json"
   node "$SCRIPT_DIR/lib/proof-replay.cjs" config < "$lm_tmp/default-config.json" > "$lm_tmp/settings.json" 2> "$lm_tmp/settings.err" \
     || lm_replay_refuse replay-config "$(head -n 1 "$lm_tmp/settings.err") (origin/$LM_DEFAULT)" 3
-  r2="$(lm_config_value 'print(json.dumps(cfg.get("r2Scope")))')"; [ -n "$r2" ] || r2=null
+  r2="$(lm_config_value "origin/$LM_DEFAULT" 'print(json.dumps(cfg.get("r2Scope")))')"; [ -n "$r2" ] || r2=null
   node "$SCRIPT_DIR/lib/list-check.cjs" list "$LM_ISSUE" "$lm_tmp/issue-$LM_ISSUE.json" "$r2" "$lm_tmp/rendered.txt" > "$lm_tmp/list.json" \
     || die "the frozen list of issue #$LM_ISSUE cannot be read for the replay; nothing bumped, nothing merged"
   lm_replay_stray "$body" # the PR body read by the caller (step 1)
