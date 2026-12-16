@@ -1,6 +1,6 @@
 {
-  "name": "730-proof-commands-absent-trace",
-  "note": "Issue 730. Synthetic copy of 753-frozen-list-addition (its issue number is kept so the probe digests hold): the items carry commands and the plan carries no proof-command line, so no box is bound; the trace names the case.",
+  "name": "689-proof-commands-absent-refused",
+  "note": "Issue 689. Synthetic copy of 753-frozen-list-addition (its issue number is kept so the probe digests hold): the items carry commands and the plan carries no proof-command line; the plan gate refuses it as plan-not-conforming without a plan-check call, loops back to Sam, and escalates after maxPlanAttempts.",
   "args": {
     "pluginRoot": "/plugin",
     "issue": 753,
@@ -79,24 +79,54 @@
         }
       ]
     },
-    "plan-check-753-1": {
-      "verdict": "CONFORMING",
-      "issues": []
+    "scout-issue-753-2": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n- [ ] <!-- ac:4 --> the default locale is unchanged\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/render.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "the label is formatted per locale",
+          "humanGate": false,
+          "command": "node check.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "the renderer rejects an unknown locale",
+          "humanGate": false,
+          "command": "node reject.cjs",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "a person judges the wording",
+          "humanGate": true
+        },
+        {
+          "text": "the default locale is unchanged",
+          "humanGate": false,
+          "command": "node default.cjs",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ]
     },
     "probe-753-lines-frozen-list-r0": {
       "line": "PROBE name=lines exit=0 sha=06ae76f0f1b66853a9ddcbcee89477fe1738721deb08bb6beff51a4ae851a25f cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
       "verify": "VERIFY ok linesha=160b0dd18ebd480361daa928794aa3119f1a8a7a957eb6c1e819f00bfd9142b5"
     },
-    "probe-753-pr-write-frozen-list-v2-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=dce2404e1520b9d997d5575842fa7eade3171224a61ea6024d90948333b258a6 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok linesha=9cce96a645a32b5b2cf17f04adfe50049109ee5e0625dddadf84e3e9e397c718"
+    "probe-753-pr-write-run-state-escalate-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2cc73d61242a66b27e86857349086ae56efb23b0fae229500d7c25a35432620d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2cc73d61242a66b27e86857349086ae56efb23b0fae229500d7c25a35432620d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
     }
   },
   "expect": {
-    "status": "plan-ready",
-    "callLabelsAbsent": [
-      "scout-issue-753-2"
-    ],
+    "status": "escalate",
+    "reason": "plan-not-conforming",
     "trace": [
       "branch-prefix-fallback-default",
       "probe:lines:haiku",
@@ -105,13 +135,12 @@
       "probe:pr-write:haiku",
       "probe:lines:haiku",
       "plan-proof-commands-absent:1",
-      "probe:pr-write:haiku",
-      "probe:lines:haiku",
+      "plan-proof-commands-absent:2",
       "probe:pr-write:haiku"
     ],
-    "traceExact": true,
     "logsInclude": [
-      "the plan carries no `proof-command` line"
-    ]
+      "refusing without a plan-check call"
+    ],
+    "traceExact": true
   }
 }

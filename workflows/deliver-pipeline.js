@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.37', cutFrom: '12816ea' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.39', cutFrom: '2e37886' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -2785,7 +2785,7 @@ function simFixture(role, round = 0, pullRequestNumber = null) {
       prNumber: nickFx.prNumber ?? pullRequestNumber ?? 999,
       branch: nickFx.branch ?? `${expectedBranchName}`,
       testsPass: nickFx.testsPass ?? true,
-      summary: '(sim)',
+      summary: nickFx.summary ?? '(sim)',
     }
   }
   if (role === 'preflight') {
@@ -4342,14 +4342,19 @@ if (after('plan', entryStage)) {
       const targetIssues = planTargetIssues(sam.plan, sam.targetFiles)
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
       samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
+      // #638: items with commands and no `proof-command` line are refused here, in the same loop (no new status).
+      const absentIssues = []
       if (itemEntries && contractAbsent(itemEntries, sam.plan)) {
         trace.push(`plan-proof-commands-absent:${planPass}`)
-        log('Plan gate: the items carry commands but the plan carries no `proof-command` line, so no box is bound and the run proves its boxes as today (DEBT(#638))')
+        log('Plan-verification gate: the items carry commands but the plan carries no `proof-command` line — refusing without a plan-check call')
+        if (itemIssues.length === 0) {
+          absentIssues.push('The acceptance items carry commands but the plan has no `proof-command` line, so no box is bound to its command. Write one line `proof-command ac:<id>: <the item command>` at column 0 for each item that has a command, in item order, and no other line starting `proof-command `; see docs/consumer-reference.md (plan-not-conforming).')
+        }
       }
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
       // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
       const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenOwnBoxes, samAcceptanceItems, sam.listChangeReasons) : []
-      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues)
+      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues)
       if (listIssues.length > 0) {
         trace.push(`frozen-list-reasons-refused:${planPass}`)
         log(`Plan-verification gate: ${listIssues.length} frozen-list problem(s) found by the script — refusing without a plan-check call`)
@@ -5015,6 +5020,17 @@ if (after('review', entryStage)) {
     // No-PR terminal delivery — Nick can legitimately deliver without opening a PR
     // (e.g. the deliverables were pre-existing PRs). Only treat as terminal when the evidence is
     // there (tests green + a real summary); otherwise this stays the loud dev failure it always was.
+    // A placeholder result (#807) is Nick returning before the push and the draft PR, never a
+    // delivery: refused ahead of noPrDelivery, so testsPass:true + 'placeholder' is refused too.
+    const placeholderResult = typeof nick?.summary === 'string' &&
+      nick.summary.trim().toLowerCase() === 'placeholder'
+    if (placeholderResult) {
+      log('Review stage: nick returned a placeholder result with no PR — escalating')
+      trace.push('dev-placeholder-result')
+      await updateStatus('Blocked')
+      const leadAction = `Lead: Nick returned a placeholder before the push and the draft PR. Check \`git log\` and \`git status\` on ${expectedBranchName} and \`gh pr list --head ${expectedBranchName}\`, then relaunch with entryStage:"dev" (or entryStage:"review" + prNumber if the work is pushed). Keep every test command in the foreground, split under the tool timeout.`
+      return finish(STATUS['escalate'], { reason: 'dev-placeholder-result', issue, summary: nick.summary, leadAction, trace })
+    }
     const noPrDelivery = nick?.testsPass === true &&
       typeof nick?.summary === 'string' && nick.summary.trim().length > 0
     if (noPrDelivery) {

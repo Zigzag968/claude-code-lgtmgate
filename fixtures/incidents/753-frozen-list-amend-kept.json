@@ -34,7 +34,7 @@
     },
     "scout-issue-753-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1\n",
+      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1\nproof-command ac:1: bash check.sh\n",
       "rationale": "",
       "targetFiles": [
         "src/slugify.js"
@@ -79,8 +79,8 @@
       "testCommandRun": "run the unit tests"
     },
     "probe-753-pr-state-window-start-r0": {
-      "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
-      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+      "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=45bdb334edbebce52d34e893bc4b92f7515804e36c35321edf41b6e3eb09cbb4 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=45bdb334edbebce52d34e893bc4b92f7515804e36c35321edf41b6e3eb09cbb4 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
     },
     "morgan-pr-753-42-r0": {
       "verdict": "REQUIRED_CHANGES",
@@ -158,8 +158,8 @@
       "testCommandRun": "run the unit tests"
     },
     "probe-753-pr-state-window-start-r1": {
-      "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
-      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=bc410f78727953cd766c19b0c637f0cce1cef6db47653c8aa1e29ba232d9efc6 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+      "line": "PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=45bdb334edbebce52d34e893bc4b92f7515804e36c35321edf41b6e3eb09cbb4 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3db97813d3f35e5488d7bd0a4df525f2043fbb38bec5e1283d69931d12b70ced cmd=45bdb334edbebce52d34e893bc4b92f7515804e36c35321edf41b6e3eb09cbb4 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
     },
     "probe-753-pr-state-window-end-r1": {
       "line": "PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 cmd=ab19d56631c4490de026ce613907ab7d706cbb3a5c506de5b5fcc6400f97f131 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-753\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
@@ -178,8 +178,8 @@
       "verify": "VERIFY ok linesha=0b85327dcda2bac53c8b1ba5d74032cffe1c2a504a82e2fc423286d3f61e2fb3"
     },
     "probe-753-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=5464a12dc4dd68c573b59e8f4e15151087bf34e6d67c70b99b48754a9dfa6f2f json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok linesha=93351f484e32c9fca6448ff3d916c5cbc8b34961ab41b08c83b662a046822e7d"
+      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=0cce12e83915b8dcd2553cd35f8b05ba7e2bdebb827899e1ab8b4bfe318d33a2 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=be966a27f2f2601f79b07576219088d65460769e0177225386a4336bcc52be97"
     },
     "probe-753-pr-write-acceptance-sync-r1": {
       "line": "PROBE name=pr-write exit=0 sha=a7fc84da9cdb9b56a79de55acbade210dd6a17d98d1c15d88d472620f83d0f3f cmd=c690eae459cd1452160a15f1b71d800b03b4d8f7e4294c422d9fcf05e2acbdcc json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
@@ -188,6 +188,10 @@
     "probe-753-pr-write-run-state-ready-r0": {
       "line": "PROBE name=pr-write exit=0 sha=cc744ba7cddbe68e2f3c15e255e10b726c6701bf730c5cd806e991a8a024d765 cmd=e3230c16e9eef1f88633a9bc76db95d05a7b260ddfacadc891c61bccad833f85 json={\"op\":\"x\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
       "verify": "VERIFY ok linesha=109f5bdfa5dd389b07f8bbf451b89405a9aee8074a053b8ef08bf25de05fca0b"
+    },
+    "probe-753-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}"
     }
   },
   "expect": {
@@ -199,7 +203,7 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
-      "plan-proof-commands-absent:1",
+      "probe:lines:haiku",
       "probe:pr-write:haiku",
       "probe:pr-write:haiku",
       "probe:preflight:haiku",
@@ -207,6 +211,7 @@
       "probe:pr-write:haiku",
       "probe:git-rev-list-count:haiku",
       "probe:pr-state:haiku",
+      "review-nonce-unavailable:0",
       "probe:pr-state:haiku",
       "decision-log-skipped:no-prior-read",
       "plan-amend-round:1",
@@ -215,7 +220,10 @@
       "acceptance-synced:1",
       "nick-skipped-plan-only:1",
       "probe:pr-state:haiku",
+      "review-nonce-unavailable:1",
       "probe:pr-state:haiku",
+      "box-unattested:1",
+      "review-record-empty:1",
       "probe:pr-state:haiku",
       "probe:lines:haiku",
       "replay:green",
