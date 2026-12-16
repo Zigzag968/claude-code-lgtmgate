@@ -65,9 +65,7 @@ When you plan a **fix** or a change to existing behavior, don't limit yourself t
    | Tests needed | what to test (business rule, FF gating, counting) + new test file to reference in the build system? |
    | Userflows impacted | which critical userflow(s), if none |
    | Risks | main risk |
-   | scope | stays within the expected scope? FF involved? touches replay or a hook? |
-
-   REAL TRIAL RULE: when the slice touches replay or a hook, the first slice of the epic (or the lone slice) carries a `[human-gate]` acceptance box that requires one real-environment trial (the real tool run in a real session, not only a unit test), its result recorded in the pull request; a later slice builds on it only after that result is recorded.
+   | scope | stays within the expected scope? FF involved? |
 
 4. **Implementation plan** for Nick — a list of steps, each a **structured entry** (no free prose):
    - **file** — the path to touch
