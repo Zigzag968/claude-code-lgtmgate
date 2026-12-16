@@ -28,11 +28,11 @@
 #      fetch-merge, bump, push, checks or merge.
 #      The `git fetch origin <base>` of this step is unconditional (the next step needs it too).
 #   1b2. R2 waivers (#174): in an engine repo (`engineRepo: true` in .claude/pipeline.config.json on the default branch, never the
-#      PR's copy), a PR that names (closing keyword or Refs, `#N`, `<this repo>#N` or its URL, anywhere in the PR body or in a
+#      PR's copy), a PR that names (closing keyword or Refs, `#N`, `GH-N`, `<this repo>#N` or its URL, anywhere in the PR body or in a
 #      commit message of the PR) a `type:bug` issue and whose judged tip (1b) changes `workflows/` (renames not detected; the
 #      BUILD line the bump commit writes is not a change) must add or modify `fixtures/incidents/<N>-*.json` holding valid
-#      JSON, unless a valid `exception:` line (1b) naming `fixtures/incidents/<N>-` declares the waiver. Every issue found is checked; a gh error reading one
-#      refuses. Otherwise one `FAIL: r2-waiver: <reason>` line and exit before any fetch-merge, bump, push, checks or merge.
+#      JSON, unless a valid `exception:` line (1b) naming `fixtures/incidents/<N>-` declares the waiver. Open issues, and closed ones named by a closing keyword, are judged; a closed issue named only by Refs is not judged; a gh
+#      error or an empty answer reading one refuses. Otherwise one `FAIL: r2-waiver: <reason>` line and exit before any fetch-merge, bump, push, checks or merge.
 #   1b2b. parent close (#656): a closing keyword (PR body or a commit message of the PR) naming an issue that still has open
 #      sub-issues this PR does not close (that issue's own pipeline follow-ups apart) refuses with one `FAIL: parent-close:` line, before
 #      any fetch-merge, bump, push, checks or merge.
@@ -84,7 +84,7 @@
 #      the ticked body, the waived fixture box apart: `replay-body`); then gh pr merge --merge
 #      --delete-branch --match-head-commit <pushed sha> (never the auto-merge flag).
 #   8. read the PR back over REST (merged == true and merged_at set); only then close, with the comment
-#      `Fixed by #<PR> (merged).`, each still-open issue named by a closing keyword (Closes/Fixes/Resolves #N,
+#      `Fixed by #<PR> (merged).`, each still-open issue named by a closing keyword (Closes/Fixes/Resolves #N or GH-N,
 #      same repo, parsed from the body read BEFORE the merge). `Refs #N` is never closed. A failed merge or a
 #      PR not read back as merged exits non-zero and touches no issue (#109).
 # --cleanup (#168): once the read-back verified the merge, remove the merged worktree via scripts/cleanup-worktree.sh (scripts/lib/post-merge-cleanup.sh);
@@ -153,7 +153,7 @@ lm_dep_detect
 
 # --- 1. acceptance checklist -------------------------------------------------
 acceptance_read_pr_body "$PR" "$REPO" || die "cannot read PR #$PR body (or it holds a NUL byte); nothing bumped, nothing merged"
-# header_issue_refs <keyword alternation>: `#N` references in the body's header block (the issue closing, step 8)
+# header_issue_refs <keyword alternation>: `#N` and `GH-N` references in the body's header block (the issue closing, step 8)
 header_issue_refs() { printf '%s\n' "$body" | issue_refs "$1" header; }
 rc=0
 [ "$LM_DEP" -eq 1 ] || { printf '%s\n' "$body" | acceptance_check_body || rc=$?; }
@@ -381,21 +381,49 @@ REPLAY_STATUS="lgtmgate/proof-replay"
 # neither (e.g. a private repo on GitHub Free: both APIs answer 403) never reports one, so decide the mode first.
 # Steps 3-4 merge the PR's base, so the probes ask about it too.
 base_branch="$LM_BASE"
-# api_probe <path>: GET repos/$REPO/<path>. rc 0 + body on stdout; rc 1 on HTTP 403/404 (feature off, nothing set);
-# rc 2 on anything else, a rate-limit 403 included (message on stderr). gh ends its stderr with "... (HTTP <code>)".
+# api_probe <path> [pages]: GET repos/$REPO/<path>. rc 0 + body on stdout; rc 1 on HTTP 403/404 (feature off, nothing set; the
+# captured text, gh's own last line included, is on stdout so the caller can tell the answers apart); rc 2 on anything else, a
+# rate-limit 403 included (message on stderr). gh ends its stderr with "... (HTTP <code>)". With `pages` (#962) the read follows
+# every page (`--paginate` prints one JSON array per page, one after the other) and stdout is ONE JSON array of them all; a page
+# that is not an array, or text that does not parse, is rc 2.
 api_probe() {
   local out rc=0
-  out="$(gh api "repos/$REPO/$1" 2>&1)" || rc=$?
-  if [ "$rc" -eq 0 ]; then printf '%s' "$out"; return 0; fi
-  case "$out" in *"rate limit"*) ;; *"(HTTP 403)"*|*"(HTTP 404)"*) return 1 ;; esac
+  if [ "${2:-}" = pages ]; then out="$(gh api "repos/$REPO/$1" --paginate 2>&1)" || rc=$?; else out="$(gh api "repos/$REPO/$1" 2>&1)" || rc=$?; fi
+  if [ "$rc" -eq 0 ]; then
+    [ "${2:-}" = pages ] || { printf '%s' "$out"; return 0; }
+    printf '%s' "$out" | python3 -c '
+import json, sys
+text, dec, i, rows = sys.stdin.read(), json.JSONDecoder(), 0, []
+while True:
+    while i < len(text) and text[i].isspace():
+        i += 1
+    if i >= len(text):
+        break
+    page, i = dec.raw_decode(text, i)
+    if not isinstance(page, list):
+        raise ValueError("a page is not an array")
+    rows += page
+print(json.dumps(rows))' 2>/dev/null && return 0
+    echo "lead-merge: gh api repos/$REPO/$1 gave a page that is not a JSON array" >&2; return 2
+  fi
+  case "$out" in *"rate limit"*) ;; *"(HTTP 403)"*|*"(HTTP 404)"*) printf '%s' "$out"; return 1 ;; esac
   echo "lead-merge: gh api repos/$REPO/$1 failed: $out" >&2; return 2
 }
 # base_requires_checks: rc 0 = $base_branch requires status checks, 1 = none, 2 = probe inconclusive. Two sources, the
 # two `gh pr checks --required` reads: classic protection (200 only with required status checks enabled) and rulesets
-# (`rules/branches/<base>` lists the active rules, one of type required_status_checks with contexts). The replay status
-# alone, in either source, is none; an unreadable protection body is required.
+# (`rules/branches/<base>`, every page, lists the active rules, one of type required_status_checks with contexts). The replay
+# status alone, in either source, is none; an unreadable protection body is required.
+# The classic read answers 404 `Branch not protected` when none is set, and 403/404 otherwise when the token may not read it
+# (#962). Only the exact line `gh: Branch not protected (HTTP 404)` (observed, not documented) is conclusive; every other 403/404
+# is "not readable". Decision (a 404 `Not Found` from a token without the right looks like none):
+#   classic none       -> the rules decide: yes = 0, anything else = 1 (as before)
+#   classic not read   -> rules readable with rules: yes = 0, no = 1 (one notice line); no rule or unreadable: `branches/<base>`
+#                         .protected exactly false = 1, true / failed / empty = 2 (cannot tell, refused)
+#   classic 200        -> as before
+# Residual limit: a classic protection hidden from the token next to a readable ruleset with no status check reads as none; GitHub
+# still refuses the merge, only the wait is wrong. A base name holding `/` goes raw into the protection and rules paths.
 base_requires_checks() {
-  local body rc=0 verdict
+  local body rc=0 verdict classic=none prot
   body="$(api_probe "branches/$base_branch/protection/required_status_checks")" || rc=$?
   case "$rc" in
     0) printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
@@ -403,18 +431,28 @@ import json, os, sys
 d = json.load(sys.stdin)
 names = list(d.get("contexts") or []) + [c.get("context") for c in d.get("checks") or []]
 sys.exit(0 if names and all(n == os.environ["STATUS"] for n in names) else 1)' 2>/dev/null || return 0 ;;
-    1) ;;
+    1) case "$body" in *"gh: Branch not protected (HTTP 404)") ;; *) classic=unreadable ;; esac ;;
     *) return 2 ;;
   esac
   rc=0
-  body="$(api_probe "rules/branches/$base_branch")" || rc=$?
-  case "$rc" in 0) ;; 1) return 1 ;; *) return 2 ;; esac
-  verdict="$(printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
+  body="$(api_probe "rules/branches/$base_branch?per_page=100" pages)" || rc=$?
+  case "$rc" in 0) ;; 1) body=""; verdict=unreadable ;; *) return 2 ;; esac
+  if [ "$rc" -eq 0 ]; then
+    verdict="$(printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
 import json, os, sys
 rules = json.load(sys.stdin)
 required = [c for r in rules if r.get("type") == "required_status_checks" for c in (r.get("parameters") or {}).get("required_status_checks") or []]
-print("yes" if any(c.get("context") != os.environ["STATUS"] for c in required) else "no")' 2>/dev/null)" || verdict=""
-  case "$verdict" in yes) return 0 ;; no) return 1 ;; *) return 2 ;; esac
+print("yes" if any(c.get("context") != os.environ["STATUS"] for c in required) else ("no" if rules else "empty"))' 2>/dev/null)" || verdict=""
+  fi
+  case "$verdict" in
+    yes) return 0 ;;
+    no) [ "$classic" = none ] || echo "lead-merge: the classic protection of $base_branch could not be read; judged on its rules"; return 1 ;;
+    empty|unreadable) [ "$classic" = none ] && return 1
+      prot="$(lm_branch_protected)" || return 2
+      [ "$prot" = false ] && return 1
+      return 2 ;;
+    *) return 2 ;;
+  esac
 }
 # cli/cli#7401 poll (step 6 header): the PR head is the pushed sha with at least one reported check.
 wait_reported_check() {
@@ -493,7 +531,7 @@ print("\n".join(sorted({n for n in names if n and n != os.environ["STATUS"]})))'
     *) return 2 ;;
   esac
   rc=0
-  body="$(api_probe "rules/branches/$base_branch")" || rc=$?
+  body="$(api_probe "rules/branches/$base_branch?per_page=100" pages)" || rc=$?
   case "$rc" in 0) ;; 1) return 0 ;; *) return 2 ;; esac
   printf '%s' "$body" | STATUS="$REPLAY_STATUS" python3 -c '
 import json, os, sys
@@ -514,7 +552,7 @@ if [ -n "$req" ] && [ "$mode" != "no-ci" ]; then
     0) ;;
     1) req=""; mode="no-required-checks"
        echo "lead-merge: $base_branch requires no status checks (mode: $mode); watching the head's checks (config.ciChecks when set)" ;;
-    *) die "cannot tell whether $base_branch requires status checks; not merging" ;;
+    *) die "cannot tell whether $base_branch requires status checks; not merging (protection-unreadable, see docs/consumer-reference.md)" ;;
   esac
 fi
 if [ "$mode" = "no-ci" ]; then :

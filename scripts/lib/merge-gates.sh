@@ -14,14 +14,16 @@
 # and inline `code` spans are stripped before matching, so proofs quoting `Closes #N` never count. Case-insensitive,
 # deduplicated. Scope `header` (#119): only the lines before the first `## ` line of a chunk (the PR body order puts
 # `Closes #N` first); `all`: the whole chunk. Without <owner/repo> only `#N` matches (owner/repo#N never does); with it
-# `#N`, `<owner/repo>#N` and `https://github.com/<owner/repo>/issues/N` match, a reference to another repo never does.
+# `#N`, `<owner/repo>#N` and `https://github.com/<owner/repo>/issues/N` match, a reference to another repo never does. `GH-N` (#962)
+# matches with and without <owner/repo>, as a same-repository form: the GitHub documentation lists `KEYWORD #N` and
+# `KEYWORD OWNER/REPO#N` only, so `GH-N` is read fail-closed (one more issue judged, closed like `#N` at step 8).
 issue_refs() {
   KW="$1" SCOPE="$2" SAME_REPO="${3:-}" python3 -c '
 import os, re, sys
-ref = r"#(\d+)"
+ref = r"(?:#|GH-)(\d+)"
 if os.environ["SAME_REPO"]:
     r = re.escape(os.environ["SAME_REPO"])
-    ref = r"(?:#|" + r + r"#|https://github\.com/" + r + r"/issues/)(\d+)"
+    ref = r"(?:#|GH-|" + r + r"#|https://github\.com/" + r + r"/issues/)(\d+)"
 pat = re.compile(r"(?<![\w/])(?:" + os.environ["KW"] + r")\s*:?\s+" + ref + r"\b", re.I)
 seen = []
 for chunk in sys.stdin.read().split("\0"):
@@ -151,7 +153,7 @@ lm_gate_self_reference() {
 # partial run carries that bump). Issue numbers are normalised (#030 = 30). Local tests first: no gh call unless engine holds.
 # An issue named only by Refs that is already closed is not judged (#961); a closing keyword is always judged, open or closed, an
 # open issue named by Refs is judged, the same issue named both ways is judged, a failed read refuses. Limit written: an issue
-# closed by hand while the fixing PR names it by Refs only is not judged.
+# closed by hand while the fixing PR names it by Refs only is not judged. An empty answer reading an issue refuses like a failed read (#962).
 r2_fail() { echo "FAIL: r2-waiver: $*" >&2; die "PR #$PR R2 waiver not declared; nothing bumped, nothing merged"; }
 # r2_fixtures_of <tip> <n>: the files fixtures/incidents/<n>-<name>.json (that exact path, no subfolder) the PR added or modified
 # between the base and <tip>, NUL-separated. `-z` keeps non-ASCII names unquoted; renames are split into their parts.
@@ -265,6 +267,7 @@ EOP
     case "$r2_seen" in *" $n "*) continue ;; esac
     r2_seen="$r2_seen$n "
     info="$(gh api "repos/$REPO/issues/$n" --jq '.state + " " + ([.labels[].name] | join(","))')" || r2_fail "cannot read issue #$n"
+    [ -n "$info" ] || r2_fail "empty answer reading issue #$n"
     case "${info%% *}" in closed) case "$r2_closing" in *" $n "*) ;; *) continue ;; esac ;; esac   # #961: closed and named by Refs only = not judged
     case ",${info#* }," in *",type:$r2_type,"*) ;; *) continue ;; esac
     if lm_r2_waived "$n"; then continue; fi
