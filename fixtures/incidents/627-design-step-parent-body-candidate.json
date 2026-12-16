@@ -1,0 +1,63 @@
+{
+  "name": "627-design-step-parent-body-candidate-sentence",
+  "note": "Constructed (no captured data). Case b: the parent is named by a body line (`Parent: #700`) and holds a candidate; the probe answer is the real output of templates/design-decision.cjs run against a stubbed gh, as in tests/scripts/test-design-decision.sh case body-parent-candidate. The reason carries the sentence that the comment is only a candidate a person or the Lead reads before the relaunch, since an agent can write on the same account.",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 753,
+    "brief": "add a stored token table behind a new scope check",
+    "worktreePath": "/wt/root/issue-753",
+    "config": {},
+    "mode": "auto",
+    "entryStage": "plan",
+    "proceedThrough": "dev"
+  },
+  "calls": {
+    "probe-753-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-753-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-753-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "probe-753-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2cc73d61242a66b27e86857349086ae56efb23b0fae229500d7c25a35432620d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2cc73d61242a66b27e86857349086ae56efb23b0fae229500d7c25a35432620d json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "probe-753-pr-write-run-state-design-step-required-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2d2853aecd7a59f5744cc0544df3d94af3016ee2986dc327c66abb0e38dd288f json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2d2853aecd7a59f5744cc0544df3d94af3016ee2986dc327c66abb0e38dd288f json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}"
+    },
+    "diagnose-issue-753": {
+      "confirmed": true,
+      "evidence": "reproduced: the migration and the token check both change",
+      "actualCause": "the schema and the auth boundary change together",
+      "persistentStateSignal": true,
+      "authSecurityBoundarySignal": true,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false,
+      "designStepSignalEvidence": "a table is added and a token scope is checked"
+    },
+    "probe-753-lines-design-decision-r0": {
+      "line": "PROBE name=lines exit=0 sha=0ac538e1ecad3131ac6885c77484e7332d1857f8af813e91db3ab16ce1b282d9 cmd=8fb87f5e95efbae50e40ac9a0ee2e3b27a49a96d655cde53318b4525170442d7 json={\"lines\":[\"https://github.com/acme/widgets/issues/700#issuecomment-333\"]}",
+      "verify": "VERIFY ok linesha=a7f17401aec662e9e45adc632f2f442e59706a8556974beb21e70dfbddf7ceca"
+    }
+  },
+  "expect": {
+    "status": "design-step-required",
+    "reason": "This issue meets the design-step trigger (>=2 of persistent-state/auth-security/deploy-config, or an immature vendor API) but no architecture decision has been approved yet. Relaunch either with proceedThrough:'plan' and a brief scoped to the design-options one-pager only (stops at plan-ready for human sign-off before the full plan is written). Once the decision is recorded, relaunch at entryStage:'plan' with proceedThrough:'plan' and architectureDecisionApproved:true (the plan publishes the acceptance list), then relaunch at entryStage:'dev' with architectureDecisionApproved:true and the plan-ready planText. Candidate decision comment on the parent issue: https://github.com/acme/widgets/issues/700#issuecomment-333. It is only a candidate: a person or the Lead reads it before the relaunch, since an agent can write on the same account. Relaunch ready to run once read (keep the other arguments of this launch): {\"issue\":753,\"entryStage\":\"plan\",\"proceedThrough\":\"plan\",\"architectureDecisionApproved\":true,\"brief\":\"Architecture decision of the parent issue, comment https://github.com/acme/widgets/issues/700#issuecomment-333: plan within it.\"}",
+    "callLabels": [
+      "probe-753-lines-plugin-version-r0",
+      "probe-753-provision-provision-r0",
+      "probe-753-provision-freshness-provision-freshness-r0",
+      "probe-753-pr-write-run-state-plan-r0",
+      "diagnose-issue-753",
+      "probe-753-lines-design-decision-r0",
+      "probe-753-pr-write-run-state-design-step-required-r0"
+    ]
+  }
+}
