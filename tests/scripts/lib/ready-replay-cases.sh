@@ -186,6 +186,15 @@ case_ready_prechecks() {
   check_that "prechecks: a missing fixture: one record" test "$(grep -c '^<!-- pipeline-proof-replay ' "$D/log.comment")" = 1
   check_that "prechecks: a missing fixture: no tick, status or undraft" test ! -e "$D/log.patch" -a "$(status_calls)" = 0 -a "$(grep -c 'gh pr ready' "$D/log" || true)" = 0
 
+  # #851 / #747: the merge gate's own R2 code judges the pull request at ready, from the labels and the real diff (no issueType
+  # anywhere in the script): a type:bug pull request that changes workflows/ without a fixture, or with one the base runner finds red.
+  r2_setup ready-pc-bug-ok 'open type:bug' 1; rbranch t.sh "echo ran >> '$D/ran'"; qrun
+  expect_ready "prechecks: control, a type:bug pull request with its fixture"
+  r2_setup ready-pc-bug 'open type:bug' 0; rbranch t.sh "echo ran >> '$D/ran'"; qrun
+  expect_refused_before "prechecks: a type:bug pull request with no fixture" 'FAIL: r2-waiver' 1
+  r2_setup ready-pc-fx-red 'open type:bug' 1; rmain scripts/run-offline.cjs 'process.exit(1)'; rbranch t.sh "echo ran >> '$D/ran'"; qrun
+  expect_refused_before "prechecks: a fixture that is red with the base runner" 'r2-replay: fixture is not green on the branch' 1
+
   pc_refusals
   pc_merge
   pc_gates_open
