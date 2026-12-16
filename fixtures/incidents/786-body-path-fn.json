@@ -1,0 +1,38 @@
+{
+  "name": "786-body-path-fn",
+  "blocks": [
+    "prBodyPath"
+  ],
+  "cases": [
+    {
+      "fn": "nickPrBodyPath",
+      "args": [
+        "/wt/root/issue-123",
+        123
+      ],
+      "expect": {
+        "returns": "/wt/root/issue-123/.pipeline/nick-pr-body-issue-123.md"
+      }
+    },
+    {
+      "fn": "nickPrBodyPath",
+      "args": [
+        "/wt/root/issue-123/",
+        123
+      ],
+      "expect": {
+        "returns": "/wt/root/issue-123/.pipeline/nick-pr-body-issue-123.md"
+      }
+    },
+    {
+      "fn": "nickPrBodyPath",
+      "args": [
+        "/wt/root/issue-123",
+        124
+      ],
+      "expect": {
+        "returns": "/wt/root/issue-123/.pipeline/nick-pr-body-issue-124.md"
+      }
+    }
+  ]
+}
