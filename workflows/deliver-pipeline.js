@@ -489,6 +489,23 @@ const testFunctionPattern = regressionGuard.testFnPattern || 'func test'
 const baselineCommand = regressionGuard.baselineCmd || ''
 // #867: the first issue of a check-3 failure when the session refused the script call (nothing ran: not a red test)
 const CHECK3_NOT_RUN = 'check-3-not-run:'
+// #867/#869: a configured command is run by scripts/runtime/run-configured.cjs by key; the model types one short line and never the configured text.
+const configuredLine = (key) =>
+  `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
+  (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
+// #869: the green bar Nick gets (dev and review-fix prompts); a key the config does not set keeps the engine's default wording.
+const greenBarLines = () => {
+  const lines = []
+  lines.push(commands.build ? `build via \`${configuredLine('build')}\`` : `build via \`${buildCommand}\``)
+  lines.push(commands.test ? `run unit tests via \`${configuredLine('test')}\` (Bash timeout 600000)` : `run unit tests via \`${testCommand}\``)
+  lines.push(commands.format
+    ? `format each modified file via \`${configuredLine('format')}\` plus \`--file '<path>'\` once per modified file (path relative to the worktree)`
+    : `format each modified file via \`${formatCommand}\``)
+  const rule = (commands.build || commands.test || commands.format)
+    ? ` Run each \`node ...run-configured.cjs\` line exactly as written and never type the configured command yourself; if the session refuses a line or the script's first stderr line starts with \`run-configured: refused\`, stop, try no other form and report the refusal text verbatim in your summary.`
+    : ''
+  return `${lines.join(', ')}.${rule}`
+}
 const provisionLinks = config.provision?.extraLinks || []
 const canonicalStringBan = config.preflight?.canonicalStringBan || []
 // preflight.envNote: free-form, run-specific environment constraints from the Lead (e.g. "the browser
@@ -5282,7 +5299,7 @@ if (after('dev', entryStage)) {
         `Run \`git -C "${worktreePath}" rev-parse --abbrev-ref HEAD\`; if it is not exactly \`${expectedBranchName}\`, ` +
         `if the branch already exists locally (\`git -C "${worktreePath}" rev-parse --verify --quiet refs/heads/${expectedBranchName}\` succeeds) run \`git -C "${worktreePath}" switch ${expectedBranchName}\`, otherwise run \`git -C "${worktreePath}" switch -c ${expectedBranchName}\`; never reset or force the branch (no \`-B\`/\`-C\`, no \`reset --hard\`), and if the switch is refused because of a dirty tree, stop and report instead of forcing. Then re-run \`git -C "${worktreePath}" rev-parse --abbrev-ref HEAD\` to confirm. ` +
         `Every commit, the push and the PR head MUST be \`${expectedBranchName}\`. ` +
-        `Implement the plan on that branch. Write meaningful tests and get the green bar: build via \`${buildCommand}\`, run unit tests via \`${testCommand}\`, and format each modified file via \`${formatCommand}\`. ` +
+        `Implement the plan on that branch. Write meaningful tests and get the green bar: ${greenBarLines()} ` +
       `When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ` +
       `${SANDBOX_INSTALL_HINT} ` +
       `Push the branch explicitly before opening the PR: \`git push origin ${expectedBranchName}\` (no upstream flag — the sandbox cannot write the worktree's .git/config; see .claude/rules/git-workflow.md). ` +
@@ -5777,23 +5794,24 @@ if (after('review', entryStage)) {
   }
 
   // Regression guard — baseline SET-DIFF, not a grep/function-count check.
+  // #869: both suites run through scripts/runtime/run-configured.cjs by key; the not-run rule keeps a refused call from passing silently.
+  const guardTestRun = commands.test ? `the line \`${configuredLine('test')}\`` : `\`${testCommand}\``
+  const guardNotRunRule =
+    ` NOT-RUN RULE (regression guard): if the session refuses a script line (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, the guard did NOT run: verdict REQUIRED_CHANGES, the FIRST items entry \`regression-guard-not-run: <the refusal text, verbatim>\`, and try no other form (never a silent pass). `
   const regressionGuardStep = baselineCommand
     ? `run the REGRESSION GUARD as a baseline SET-DIFF (no checkout/stash beyond what the command does):\n` +
-      `  1) capture the ${baseBranch} baseline by running this exact command (it writes the baseline test log) — export WORKTREE="${worktreePath}" and BASE_BRANCH="${baseBranch}" first:\n     ${baselineCommand}\n` +
+      `  1) capture the ${baseBranch} baseline by running this exact line (the script exports WORKTREE and BASE_BRANCH itself and runs the configured command that writes the baseline test log; the command it shows on stderr is information only, never run it yourself):\n     ${configuredLine('baseline')}\n` +
       `  2) list the files the PR adds, which survive the baseline overlay: \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`\n` +
-      `  3) run the suite on HEAD via \`${testCommand}\` and collect its {failures, errors} by fully-qualified test NAME;\n` +
+      `  3) run the suite on HEAD via ${guardTestRun} and collect its {failures, errors} by fully-qualified test NAME;\n` +
       `  4) DIFF the {failures, errors} SETS (HEAD minus baseline) by test name. ANY test name that fails or errors on HEAD but is NOT in the baseline log is a NEW regression => verdict REQUIRED_CHANGES (REGRESSION_DETECTED if a previously-passing test now fails).\n` +
       `  BRANCH-ONLY-FILES RULE (mandatory): \`git checkout origin/${baseBranch} -- .\` overlays baseline content but does NOT delete files the PR adds, so a brand-new test file ALSO executes during baseline capture and its failures land in the baseline log. A failing/erroring test whose SOURCE FILE appears in the step-2 added-files list is NEW, regardless of whether its name appears in the baseline log.\n` +
-      `  A failure/error may be dismissed as 'pre-existing' ONLY if BOTH hold: its EXACT fully-qualified test name appears in the baseline log AND its source file is NOT in the step-2 added-files list — and you MUST cite both the baseline line and the added-files check. You MUST actually run both suites; do NOT grep test-function counts as a substitute. `
-    : `run the unit suite via \`${testCommand}\` and treat ANY failing or erroring test as REQUIRED_CHANGES (no regression baseline configured; do NOT grep test-function counts as a substitute). `
+      `  A failure/error may be dismissed as 'pre-existing' ONLY if BOTH hold: its EXACT fully-qualified test name appears in the baseline log AND its source file is NOT in the step-2 added-files list — and you MUST cite both the baseline line and the added-files check. You MUST actually run both suites; do NOT grep test-function counts as a substitute.${guardNotRunRule}`
+    : `run the unit suite via ${guardTestRun} and treat ANY failing or erroring test as REQUIRED_CHANGES (no regression baseline configured; do NOT grep test-function counts as a substitute).${commands.test ? guardNotRunRule : ' '}`
 
   // Preflight check 3 — same set-diff rule as the regression guard, stated once (#617): a red whose
   // failing names are all in the baseline log is pre-existing and must not park every PR.
   // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
   // worktree configuration; the model types one short line and never the configured command text.
-  const check3Line = (key) =>
-    `node ${shellSingleQuote(probeScriptPath('run-configured.cjs'))} ${key} --worktree ${shellSingleQuote(worktreePath)}` +
-    (key === 'baseline' ? ` --base ${shellSingleQuote(baseBranch)}` : '')
   const check3NotRunRule =
     `NOT-RUN RULE (either script line of check 3, test or baseline): if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, check 3 did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form.\n`
   const check3BaselineRule = baselineCommand
@@ -5803,7 +5821,7 @@ if (after('review', entryStage)) {
       `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
       `or its source file is in \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`. ` +
       `Failures whose exact name is in the baseline log (and not in that list) are PRE-EXISTING: check 3 PASSES and each is listed in issues[] as advisory \`pre-existing failure: <name>\`.\n` +
-      `${check3Line('baseline')}\n`
+      `${configuredLine('baseline')}\n`
     : `BASELINE RULE: no regression baseline is configured (regressionGuard.baselineCmd is empty), so any failing or erroring test fails check 3.\n`
 
   // Artifact-proof gate — lane-agnostic, shared by both Morgan prompts below (initial +
@@ -5874,7 +5892,7 @@ if (after('review', entryStage)) {
     }
     log(`Preflight check-3 command as run: ${ran}`)
     if (commands.test) {
-      if (!ran.includes(check3Line('test'))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
+      if (!ran.includes(configuredLine('test'))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
       return
     }
     const head = String(testCommand).split(';')[0].trim()
@@ -5909,7 +5927,7 @@ if (after('review', entryStage)) {
           `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
           `Report in \`testCommandRun\` the line you ran, verbatim: a line that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
           `--- BEGIN CHECK-3 COMMAND (run verbatim) ---\n` +
-          `${check3Line('test')}\n` +
+          `${configuredLine('test')}\n` +
           `--- END CHECK-3 COMMAND ---\n`
         : `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
           `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
@@ -6579,7 +6597,7 @@ if (after('review', entryStage)) {
         : `Read Morgan's review on PR #${pr} (gh pr view ${pr}${prFlag} --comments), address every REQUIRED_CHANGES item${planRouted ? ' listed below (the other blockers on this PR are handled by a plan amendment — do NOT touch them)' : ''} while staying faithful to the plan below,`
       const nickFixRound = await callAgentSafe(
         'nick',
-        `Work in the shared worktree "${worktreePath}". ${fixTask} re-run the green bar (\`${buildCommand}\` + \`${testCommand}\`, format modified files via \`${formatCommand}\`), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted || replayOf ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,
+        `Work in the shared worktree "${worktreePath}". ${fixTask} re-run the green bar (${greenBarLines()}), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted || replayOf ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,
         { agentType: 'Nick', phase: roundPhase, label: `nick-pr-${issue}-${pr}`, model: 'sonnet' },
         round,
       )
