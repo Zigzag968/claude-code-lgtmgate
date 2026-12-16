@@ -6244,8 +6244,8 @@ await testCase('T9029 FOLLOWUP_ISSUE_RULE defined once, interpolated once in sam
   const error8 = includes('scan matches the prefix with its trailing colon', deferredLine, 'contains("pipeline-followup:issue-<N>:")')
   const error9 = includes('trigger is every filing', deferredLine, 'Before every filing')
   const error10 = deferredLine.includes('On every relaunch, before filing') ? { ok: false, error: 'the relaunch trigger is back in the rule' } : null
-  const error11 = includes('children listing is filtered by --jq', deferredLine, 'issues/<N>/sub_issues --jq')
-  const error12 = includes('open listing is filtered by --jq', deferredLine, 'per_page=100" --jq')
+  const error11 = includes('children listing is filtered by --jq', deferredLine, 'gh api --paginate "repos/{owner}/{repo}/issues/<N>/sub_issues?per_page=100" --jq')
+  const error12 = includes('open listing is filtered by --jq', deferredLine, 'gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq')
   const error13 = includes('filter selects', deferredLine, 'select(')
   const error14 = includes('filter drops pull requests', deferredLine, 'pull_request')
   const error15 = includes('filter survives a null body', deferredLine, '(.body // "")')
