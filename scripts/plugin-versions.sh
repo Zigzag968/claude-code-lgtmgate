@@ -45,6 +45,8 @@
 # .claude/settings.local.json or settings.json enables it: the sandbox hides that file from the CLI, #480): it never reports "all fine" on something it could not read.
 # Updating an install is a user-level action: the command is printed by the runbook (skills/deliver/SKILL.md step 0), never run here.
 set -uo pipefail
+# #931: isolate every python3 call (here and in nothing sourced from it) from a json.py in the current directory; -I ignores PYTHON* env and cwd.
+python3() { command python3 -I "$@"; }
 
 die2() { echo "plugin-versions: $*" >&2; exit 2; }
 

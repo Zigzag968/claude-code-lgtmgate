@@ -177,7 +177,9 @@ case_invalidated() {
   inv_merge_commit clean; rrun
   expect_skip "invalidated: control, a clean base merge on the reviewed head"
   inv_merge_commit edited; rrun
-  expect_replay "invalidated: a base merge commit with hand-edited content" record-tree
+  # #931: a base merge carrying a hand edit is no longer lead-merge's own commit, so the review is stale and nothing replays or merges
+  expect_no_merge "invalidated: a base merge commit with hand-edited content is refused as review-stale" 'review-stale'
+  check_that "invalidated: a base merge commit with hand-edited content: no proof ran" no_replay
 }
 
 # inv_merge_commit <clean|edited>: the record proved the clean merge of a moved base into the reviewed head; the pushed merge
