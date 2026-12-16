@@ -18,7 +18,7 @@ lm_enter_head_worktree() {
   LM_LAUNCH_DIR="$(pwd -P)"
   export LM_LAUNCH_DIR
   wt="$(git worktree list --porcelain 2>/dev/null | awk -v want="branch refs/heads/$1" '
-    /^worktree /{p=substr($0,10)} $0==want{print p; exit}')" || wt=""
+    /^worktree /{p=substr($0,10)} $0==want&&!d{print p; d=1}')" || wt=""
   if [ -n "$wt" ] && [ -d "$wt" ] && cd "$wt" 2>/dev/null; then
     echo "lead-merge: running in the worktree of $1"
   fi
@@ -27,8 +27,9 @@ lm_enter_head_worktree() {
 
 lm_cleanup_enabled() {
   local v main here files=() d
+  LM_CLEANUP_WHY=""
   [ "${1:-0}" = 1 ] && return 0
-  main="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{sub(/^worktree /,""); print; exit}')"
+  main="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /&&!d{sub(/^worktree /,""); print; d=1}')"
   here="$(git rev-parse --show-toplevel 2>/dev/null)" || here=""
   for d in "$main" "$here"; do
     [ -n "$d" ] || continue
@@ -43,20 +44,21 @@ for f in sys.argv[1:]:
         with open(f) as fh:
             d = json.load(fh)
     except Exception:
-        print("false")
+        print("unreadable")
         sys.exit(0)
     if isinstance(d, dict) and "worktreeCleanup" in d:
         print(str(d["worktreeCleanup"]).lower())
         sys.exit(0)
 print("true")
-' "${files[@]}" 2>/dev/null)" || v=false
-  [ "$v" != false ]
+' "${files[@]}" 2>/dev/null)" || v=unreadable
+  LM_CLEANUP_WHY="$v"
+  [ "$v" != false ] && [ "$v" != unreadable ]
 }
 
 lm_post_merge_cleanup() {
   local flag="${1:-0}" here main offer out
   here="$(cd "$(git rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd -P)" || here=""
-  main="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{sub(/^worktree /,""); print; exit}')"
+  main="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /&&!d{sub(/^worktree /,""); print; d=1}')"
   main="$(cd "$main" 2>/dev/null && pwd -P)" || main=""
   if [ -z "$here" ] || [ -z "$main" ] || [ "$here" = "$main" ]; then
     echo "lead-merge: worktree cleanup skipped (not a linked worktree)"
@@ -64,7 +66,11 @@ lm_post_merge_cleanup() {
   fi
   offer="lead-merge: to remove this merged worktree, sync the main checkout, then run from it: bash $SCRIPT_DIR/cleanup-worktree.sh \"$here\""
   if ! lm_cleanup_enabled "$flag"; then
-    echo "$offer (worktreeCleanup is false in the pipeline config)"
+    if [ "${LM_CLEANUP_WHY:-}" = unreadable ]; then
+      echo "$offer (a pipeline config file cannot be read or parsed, so the worktree is kept)"
+    else
+      echo "$offer (worktreeCleanup is false in the pipeline config)"
+    fi
     return 0
   fi
   case "${LM_LAUNCH_DIR:-}" in

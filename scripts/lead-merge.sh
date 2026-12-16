@@ -218,7 +218,7 @@ head_branch="$(gh pr view "$PR" -R "$REPO" --json headRefName -q .headRefName)" 
 lm_enter_head_worktree "$head_branch" # #633: run from the main checkout, work in the PR worktree
 cur_branch="$(git rev-parse --abbrev-ref HEAD)"
 [ "$cur_branch" = "$head_branch" ] || die "checkout is on '$cur_branch', PR #$PR head is '$head_branch': run from the PR worktree"
-[ -z "$(git status --porcelain)" ] || die "working tree not clean"
+[ -z "$(git status --porcelain --untracked-files=normal)" ] || die "working tree not clean"
 git fetch origin "+refs/heads/$head_branch:refs/remotes/origin/$head_branch" || die "git fetch origin $head_branch failed"
 local_sha="$(git rev-parse HEAD)"; remote_sha="$(git rev-parse "refs/remotes/origin/$head_branch")"
 # the head the review check (step 1a) read must be the head this script goes on with (a push in between = re-run)
@@ -584,7 +584,7 @@ for issue in $closing_issues; do
   fi
 done
 # the main checkout, read before a --cleanup removes the worktree this script runs from (used by lm_post_merge_install, #731)
-LM_MAIN_CHECKOUT="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{sub(/^worktree /,""); print; exit}')" || LM_MAIN_CHECKOUT=""
+LM_MAIN_CHECKOUT="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /&&!d{sub(/^worktree /,""); print; d=1}')" || LM_MAIN_CHECKOUT=""
 export LM_MAIN_CHECKOUT
 lm_post_merge_cleanup "$CLEANUP" # #168: only here, after the verified read-back; never changes the exit code
 
