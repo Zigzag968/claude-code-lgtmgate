@@ -8822,7 +8822,15 @@ await testCase('T933a every non-terminal review-stage result carries a well form
       || includes(`${stop.name} rebuild`, String(absent && absent.rebuild), '--pr 933')
       || includes(`${stop.name} rebuild`, String(absent && absent.rebuild), '--plan-file')
       || includes(`${stop.name} rebuild`, String(absent && absent.rebuild), '.pipeline/plans/issue-1-sam.md')
+      || includes(`${stop.name} rebuild script (no pluginRoot: the worktree copy)`, String(absent && absent.rebuild), `node '${BASE.worktreePath}/scripts/runtime/launch-args.cjs' `)
+      || eq(`${stop.name} rebuild holds no environment variable`, String(absent && absent.rebuild).includes('CLAUDE_PLUGIN_ROOT'), false)
     if (failure2) return failure2
+    const rooted = await run({ ...stop.overrides, pluginRoot: "/plug in/it's" })
+    const rebuilt = String(rooted.planRefAbsent && rooted.planRefAbsent.rebuild)
+    const failure3 = eq(`${stop.name} rooted status`, rooted.status, stop.status)
+      || includes(`${stop.name} rebuild script (pluginRoot given, quoted)`, rebuilt, `node '/plug in/it'\\''s/scripts/runtime/launch-args.cjs' `)
+      || eq(`${stop.name} rooted rebuild holds no environment variable`, rebuilt.includes('CLAUDE_PLUGIN_ROOT'), false)
+    if (failure3) return failure3
   }
   return { ok: true }
 })

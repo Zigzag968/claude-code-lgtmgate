@@ -215,11 +215,15 @@ const STATUS = Object.freeze({
 let reviewStage = null
 const REVIEW_STOP_STATUSES = new Set(['needs-revision', 'escalate', 'review-died', 'preflight-died', 'preflight-stuck', 'ready-pending-human'])
 // Pure: why a review-stage stop has no planRef and the launch command that rebuilds it (full form, plan read from the artifact).
-function planReferenceAbsentFor(issueNumber, pullRequest, worktree, base) {
+// The command holds absolute paths and no environment variable (a session's Bash has no CLAUDE_PLUGIN_ROOT): the script is
+// the one of args.pluginRoot when given, else the worktree's own copy, as probeCommands does for probe-run.cjs.
+function planReferenceAbsentFor(issueNumber, pullRequest, worktree, base, pluginRootPath) {
+  const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const plan = `${worktree}/.pipeline/plans/issue-${issueNumber}-sam.md`
+  const script = (pluginRootPath || worktree) + '/scripts/runtime/launch-args.cjs'
   return {
     reason: `the digest of .pipeline/plans/issue-${issueNumber}-sam.md could not be read, or no plan text was in hand, so no planRef was pinned; the artifact on disk is unchanged`,
-    rebuild: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/runtime/launch-args.cjs" --mode full --root "${worktree}" --ref origin/${base} --stage review --issue ${issueNumber} --pr ${pullRequest} --plan-file "${plan}"`,
+    rebuild: `node ${q(script)} --mode full --root ${q(worktree)} --ref ${q('origin/' + base)} --stage review --issue ${issueNumber} --pr ${pullRequest} --plan-file ${q(plan)}`,
   }
 }
 const finish = async (outcome, extra = {}) => {
@@ -227,7 +231,7 @@ const finish = async (outcome, extra = {}) => {
   let planReferenceCarry = {}
   if (reviewStage !== null && REVIEW_STOP_STATUSES.has(outcome.status) && outcome.planRef === undefined && extra.planRef === undefined) {
     const reference = await planReferenceFor(samPlan ?? planText)
-    planReferenceCarry = reference ? { planRef: reference } : { planRefAbsent: planReferenceAbsentFor(issue, reviewStage.pr, worktreePath, baseBranch) }
+    planReferenceCarry = reference ? { planRef: reference } : { planRefAbsent: planReferenceAbsentFor(issue, reviewStage.pr, worktreePath, baseBranch, pluginRoot) }
   }
   return { buildStamp: BUILD_STAMP, ...planReferenceCarry, ...(simulate ? { nickPromptPreview, provisionCmdPreview: provisionCommandPreview, preflightFixPromptPreview, prBodyPreview } : {}),
   ...(boxesMapped ? { boxes: boxesMapped } : {}),
