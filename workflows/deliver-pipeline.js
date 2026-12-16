@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.42', cutFrom: 'f2c52e6' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.43', cutFrom: '87f8090' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1133,7 +1133,7 @@ function verdictProblem(v, schema) {
 // A line inside a code fence is a quote, never a box (#795), and ends the current run like any other line. A fence opens
 // with three or more backticks or tildes (a backtick one holds no other backtick on its line) and closes with the same
 // character, at least as many, nothing else on the line.
-function itemsFromPlan(plan) {
+function idChecklist(plan) {
   const fenceLength = (t) => {
     if (t[0] !== '`' && t[0] !== '~') return 0
     let n = 1
@@ -1162,8 +1162,18 @@ function itemsFromPlan(plan) {
   if (checklists.some((run) => !run.every(hasId))) return null
   const sequences = checklists.map((run) => parseChecklist(run.join('\n')))
   if (sequences.length === 0 || sequences.some((seq) => JSON.stringify(seq) !== JSON.stringify(sequences[0]))) return null
-  const items = sequences[0]
-  return items.length > 0 && items.every((item, index) => item.id === index + 1) ? items : null
+  return sequences[0]
+}
+function itemsFromPlan(plan) {
+  const items = idChecklist(plan)
+  return items !== null && items.length > 0 && items.every((item, index) => item.id === index + 1) ? items : null
+}
+// planIdsProblem(plan) (#750): null unless the plan holds one consistent id-bearing checklist whose ids are not exactly
+// 1..N in line order (itemsFromPlan then gives null and a resume would run without items); else one sentence naming the ids.
+function planIdsProblem(plan) {
+  const items = idChecklist(plan)
+  if (items === null || items.length === 0 || items.every((item, index) => item.id === index + 1)) return null
+  return `ids ${items.map((item) => `ac:${item.id}`).join(', ')} (ids are positions 1..N in line order)`
 }
 // The deterministic plan-check for Sam's `acceptanceItems` (#182, #169): [] when the entries are valid, else one
 // sentence per problem, appended to Sam's next prompt by the plan-verification loop. It checks STRUCTURE only: a
@@ -3628,6 +3638,11 @@ function frozenListUnread() {
     reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
   }
 }
+function planIdsUnrebuildable(problem) {
+  return {
+    reason: `plan-ids-unrebuildable: the checklist of planText carries ${problem}; nothing ran; fix the order so the ids read ac:1 to ac:N in line order and relaunch; see docs/consumer-reference.md (plan-ids-unrebuildable)`,
+  }
+}
 function frozenListAbsent() {
   return {
     reason: `frozen-list-absent: issue #${issue} has no published acceptance list and the branch ${expectedBranchName} is linked to it, so its pull request could not merge; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-absent)`,
@@ -4656,6 +4671,11 @@ if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'revi
     publishedListInherited = true
     publishedListVersion = publishedList.version
     frozenListHeld = true
+  }
+  // #750: ids out of order or gapped, and no published list to replace them: no items could be rebuilt, refuse by name.
+  if (!publishedList) {
+    const idsProblem = planIdsProblem(planText)
+    if (idsProblem !== null) throw new Error(planIdsUnrebuildable(idsProblem).reason)
   }
   // #631: the proof commands of planText bind only when they hash to planRef.commandsDigest (no digest binds nothing).
   if (!publishedList && samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {
