@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.37', cutFrom: '12816ea' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.38', cutFrom: '7b274b2' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -4342,14 +4342,19 @@ if (after('plan', entryStage)) {
       const targetIssues = planTargetIssues(sam.plan, sam.targetFiles)
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
       samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
+      // #638: items with commands and no `proof-command` line are refused here, in the same loop (no new status).
+      const absentIssues = []
       if (itemEntries && contractAbsent(itemEntries, sam.plan)) {
         trace.push(`plan-proof-commands-absent:${planPass}`)
-        log('Plan gate: the items carry commands but the plan carries no `proof-command` line, so no box is bound and the run proves its boxes as today (DEBT(#638))')
+        log('Plan-verification gate: the items carry commands but the plan carries no `proof-command` line — refusing without a plan-check call')
+        if (itemIssues.length === 0) {
+          absentIssues.push('The acceptance items carry commands but the plan has no `proof-command` line, so no box is bound to its command. Write one line `proof-command ac:<id>: <the item command>` at column 0 for each item that has a command, in item order, and no other line starting `proof-command `; see docs/consumer-reference.md (plan-not-conforming).')
+        }
       }
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
       // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
       const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenOwnBoxes, samAcceptanceItems, sam.listChangeReasons) : []
-      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues)
+      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues)
       if (listIssues.length > 0) {
         trace.push(`frozen-list-reasons-refused:${planPass}`)
         log(`Plan-verification gate: ${listIssues.length} frozen-list problem(s) found by the script — refusing without a plan-check call`)

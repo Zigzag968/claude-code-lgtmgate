@@ -225,7 +225,7 @@
         },
         "scout-issue-123-1": {
           "decision": "GO",
-          "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `npm test` passes",
+          "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `npm test` passes\nproof-command ac:1: bash check.sh\n",
           "rationale": "",
           "targetFiles": [
             "src/slugify.js"
@@ -264,8 +264,12 @@
           "verify": "VERIFY ok linesha=f4aa10d2b474fe0be0ec77b1873badf8bdf36d3de4f5a9022d77f34b5df50906"
         },
         "probe-123-pr-write-frozen-list-v1-r0": {
-          "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=c0b2e84b12afb587c8baa348474950882fca9b6e28f480e69b0184617924bcc7 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-          "verify": "VERIFY ok linesha=269d8dc08bd3c6c5a4cbb1622bd617e10c3e91cc8f23a15846004ed56ddaeac3"
+          "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=03ea9ec4ff33cb9d8596ab1888d9ede984064cbe787b2698833514fd48b6394d json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+          "verify": "VERIFY ok linesha=00a01dcc6a81ba2af7faa1f54668df8af820f8467498c0275439873434c8bdd1"
+        },
+        "probe-123-lines-plan-artifact-r0": {
+          "line": "PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
+          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}"
         }
       },
       "expect": {
@@ -284,10 +288,9 @@
           "probe:pr-write:haiku",
           "lanes:ios",
           "probe:lines:haiku",
-          "plan-proof-commands-absent:1",
+          "probe:lines:haiku",
           "lanes:theo=ios,paths=-",
           "probe:pr-write:haiku",
-          "probe:lines:haiku",
           "probe:pr-write:haiku"
         ],
         "traceExact": true

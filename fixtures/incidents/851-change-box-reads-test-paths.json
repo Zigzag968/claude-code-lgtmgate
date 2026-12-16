@@ -49,7 +49,7 @@
     },
     "scout-issue-752-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the launch-args suite mentions x\n- [ ] <!-- ac:2 --> the launch-args suite still mentions x\n- [ ] <!-- ac:3 --> the renderer formats the label per locale\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the launch-args suite mentions x\n- [ ] <!-- ac:2 --> the launch-args suite still mentions x\n- [ ] <!-- ac:3 --> the renderer formats the label per locale\n\nproof-command ac:1: command grep -F 'x' tests/scripts/test-launch-args.sh\nproof-command ac:2: command grep -F 'x' tests/scripts/test-launch-args.sh\nproof-command ac:3: node check.cjs\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -81,7 +81,7 @@
     },
     "scout-issue-752-2": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n\nproof-command ac:1: node check.cjs\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -106,8 +106,12 @@
       "verify": "VERIFY ok linesha=3e1f126c1c835a1906473b2fb7eff483d4eb8ee3ea065f30bf79523a07775429"
     },
     "probe-752-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=58db08f7e84c5a8510669f07f3fb085e3e47c1a0fa6953261b450adacac49e52 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=a9bb1ee98f89e1c718714fd2eb49ee231b91898b79af897d03b1804e35fb730f"
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=b4a2ea703c7aeecb7777885802c05cf9a31868c31475cfc5f83a57b062cdd90c json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=f1abcf5c639c998ed14eefe031fe4378dd4a352519a1d0ebf433a57f27ab92da"
+    },
+    "probe-752-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=9c7913a713d117edba69d79afe2433160db9087cf3d6376b4916d8f6998c2ef9 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"18828b385cd5d9d10020c0cceb7d3088182d74d732b419b197af802d715c9e6a\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=9c7913a713d117edba69d79afe2433160db9087cf3d6376b4916d8f6998c2ef9 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"18828b385cd5d9d10020c0cceb7d3088182d74d732b419b197af802d715c9e6a\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}"
     }
   },
   "expect": {
@@ -119,11 +123,9 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
-      "plan-proof-commands-absent:1",
       "acceptance-items-refused:1",
-      "plan-proof-commands-absent:2",
-      "probe:pr-write:haiku",
       "probe:lines:haiku",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku"
     ],
     "callLabelsAbsent": [

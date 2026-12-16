@@ -45,7 +45,7 @@
     },
     "scout-issue-752-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines: `wc -l < README.md` prints 25\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines: `wc -l < README.md` prints 25\nproof-command ac:1: wc -l < README.md\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -63,7 +63,7 @@
     },
     "scout-issue-752-2": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines\nproof-command ac:1: test \"$(wc -l < README.md)\" -eq 25\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -94,9 +94,19 @@
       "verify": "VERIFY ok linesha=3e1f126c1c835a1906473b2fb7eff483d4eb8ee3ea065f30bf79523a07775429"
     },
     "probe-752-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=a0cbc27d0ea87e38959c15502503029b4380623d846be8a88bf7dfb651728f30 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=c5c1c1544a89c0f33a7dc48b597e25a19174b2904960748262863a1f54e48a3e"
-    }
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=5ec5fce0923c5d25d294665c266784f3c84c03307503701b5701d853fc344a88 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=20c22c1729b3a196e8f8752bb35b5792a3c01f97d7f3f7e42d17e11c3b9a526b"
+    },
+    "probe-752-lines-plan-artifact-r0": [
+      {
+        "line": "PROBE name=lines exit=0 sha=040292b533c1685464cfd76d51dda907129c9b01cf2c6a14b616d9a0ebd50a03 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"c0226cc67e18be6618667072f03d6f2ca64a27bb80bc9b7225fc3ef97ab7d703\",\"ecdd2109d3bdd273c1d2ed6ae54a7daf51701130bee4bf71fda143bea4744830\"]}",
+        "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=040292b533c1685464cfd76d51dda907129c9b01cf2c6a14b616d9a0ebd50a03 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"c0226cc67e18be6618667072f03d6f2ca64a27bb80bc9b7225fc3ef97ab7d703\",\"ecdd2109d3bdd273c1d2ed6ae54a7daf51701130bee4bf71fda143bea4744830\"]}"
+      },
+      {
+        "line": "PROBE name=lines exit=0 sha=540c189865b41e4aa1716fc2eb5af3f5923dea2eed5b4ec2f85db7ae0da27283 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"5dff9e84988d5e826a224d12dbf78e4ce316f4ecb4295d809ea0d6db2a34405a\",\"5ca1d0c3a220bafa789a2c059bc9c02be7f91e4a98357b6b12ca70171e4a24e2\"]}",
+        "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=540c189865b41e4aa1716fc2eb5af3f5923dea2eed5b4ec2f85db7ae0da27283 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"5dff9e84988d5e826a224d12dbf78e4ce316f4ecb4295d809ea0d6db2a34405a\",\"5ca1d0c3a220bafa789a2c059bc9c02be7f91e4a98357b6b12ca70171e4a24e2\"]}"
+      }
+    ]
   },
   "expect": {
     "status": "plan-ready",
@@ -107,8 +117,9 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
-      "plan-proof-commands-absent:1",
-      "plan-proof-commands-absent:2",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku"
     ],
     "promptIncludes": [

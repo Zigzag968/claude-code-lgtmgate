@@ -71,7 +71,7 @@
     },
     "scout-issue-752-2": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> [human-gate] the maintainer judges the wording of the error message\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> [human-gate] the maintainer judges the wording of the error message\nproof-command ac:1: node check.cjs\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -100,8 +100,12 @@
       "verify": "VERIFY ok linesha=3e1f126c1c835a1906473b2fb7eff483d4eb8ee3ea065f30bf79523a07775429"
     },
     "probe-752-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=a0993044b14bcc02af1911b8bc1282cd6d9cbf2bc7c9d43047a4afa17671d39b json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=9af201d954c63021bd51c7ade3fda35d39fd1c55bc06fd203f11559047b973a6"
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=df9e4cb86020646ffcf08b260e5a6395076c39f72c43b632fee32e58a7f6390f json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=4f9cca45a3bdba3b8f166cf26c4048bb4b818804a4d006e0a334b03c5ff4ac99"
+    },
+    "probe-752-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=9c7913a713d117edba69d79afe2433160db9087cf3d6376b4916d8f6998c2ef9 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"18828b385cd5d9d10020c0cceb7d3088182d74d732b419b197af802d715c9e6a\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=9c7913a713d117edba69d79afe2433160db9087cf3d6376b4916d8f6998c2ef9 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"18828b385cd5d9d10020c0cceb7d3088182d74d732b419b197af802d715c9e6a\",\"3514c5acecf92869a3f13e54b906935ba502e3f60f640082481518c3e14458f3\"]}"
     }
   },
   "expect": {
@@ -113,7 +117,8 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
-      "plan-proof-commands-absent:2",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku"
     ],
     "promptIncludes": [

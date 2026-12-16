@@ -47,7 +47,7 @@
         },
         "scout-issue-753-1": {
           "decision": "GO",
-          "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n",
+          "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\nproof-command ac:1: node check.cjs\nproof-command ac:2: node reject.cjs\n",
           "rationale": "",
           "targetFiles": [
             "src/render.js"
@@ -86,12 +86,16 @@
           "issues": []
         },
         "probe-753-lines-frozen-list-r0": {
-          "line": "PROBE name=lines exit=0 sha=06ae76f0f1b66853a9ddcbcee89477fe1738721deb08bb6beff51a4ae851a25f cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
-          "verify": "VERIFY ok linesha=160b0dd18ebd480361daa928794aa3119f1a8a7a957eb6c1e819f00bfd9142b5"
+          "line": "PROBE name=lines exit=0 sha=d5e533ed35f66fa176cf376ac49cbca1d6cbb523e0b652ba5671e95402624411 cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
+          "verify": "VERIFY ok linesha=36507bddb6f55c4e9c97d2f9ae983a543b4fe40a986a3edf74bda665026e5415"
         },
         "probe-753-pr-write-frozen-list-v2-r0": {
-          "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=4c8ed5101353af7437354dd904297bfc6efd98da498f1a14aaf8a6d3341935fe json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-          "verify": "VERIFY ok linesha=624e598c0ffd923fc60536be54acda7e0b370eb8296cb2c170efe96bff55f061"
+          "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=e0b75bf96d526ef53246a86135ddc2eba8858bdd6c0aa30fee09d2d26adfe121 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+          "verify": "VERIFY ok linesha=9dda13232a4a5792a213c7698fb27193e0ab82d41942ec3fae2e62542fdffd1f"
+        },
+        "probe-753-lines-plan-artifact-r0": {
+          "line": "PROBE name=lines exit=0 sha=dd793a0f795c9546693e15d30aac81e9ec820ecb0579637bd9de1a5135cc4881 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"c75c7a1bf34adbe45cf4258aa507eb69e2820fbd6cf0a98626a7249dbeb9d43b\",\"f95c9bba9f801447f4c78f29c56db117879534a45a99808efd7ad0d9de957e28\"]}",
+          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=dd793a0f795c9546693e15d30aac81e9ec820ecb0579637bd9de1a5135cc4881 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"c75c7a1bf34adbe45cf4258aa507eb69e2820fbd6cf0a98626a7249dbeb9d43b\",\"f95c9bba9f801447f4c78f29c56db117879534a45a99808efd7ad0d9de957e28\"]}"
         }
       },
       "expect": {
@@ -100,7 +104,7 @@
           "label": "probe-753-pr-write-frozen-list-v2-r0",
           "includes": [
             "pr-write.sh",
-            "4db91abf4e38e1407dc9f3e092e6e1c1c432a5ac21566b214aa35b945cd55bff"
+            "9ba511f8a54a6da4dc44186cff6e63c8c6e3b2b0cd32032d05bf57df6a52fb92"
           ]
         },
         "trace": [
@@ -110,9 +114,8 @@
           "probe:provision-freshness:haiku",
           "probe:pr-write:haiku",
           "probe:lines:haiku",
-          "plan-proof-commands-absent:1",
-          "probe:pr-write:haiku",
           "probe:lines:haiku",
+          "probe:pr-write:haiku",
           "probe:pr-write:haiku"
         ]
       }
@@ -162,7 +165,7 @@
         },
         "scout-issue-753-1": {
           "decision": "GO",
-          "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n",
+          "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\nproof-command ac:1: node check.cjs\nproof-command ac:2: node reject.cjs\n",
           "rationale": "",
           "targetFiles": [
             "src/render.js"
@@ -194,8 +197,12 @@
           "issues": []
         },
         "probe-753-lines-frozen-list-r0": {
-          "line": "PROBE name=lines exit=0 sha=0501d7e26452a6fe3fd0b50574f3ab456da34640b834200ab55f7456349e2507 cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":2,\\\"expectedBranchName\\\":\\\"features/issue-753\\\",\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale with a named error\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
-          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=0501d7e26452a6fe3fd0b50574f3ab456da34640b834200ab55f7456349e2507 cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":2,\\\"expectedBranchName\\\":\\\"features/issue-753\\\",\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale with a named error\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}"
+          "line": "PROBE name=lines exit=0 sha=19ed6af65a3107f36181d2b5f05e51fae37be58f61f4ab6632682469c5678e35 cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":2,\\\"expectedBranchName\\\":\\\"features/issue-753\\\",\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale with a named error\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node reject.cjs\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
+          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=19ed6af65a3107f36181d2b5f05e51fae37be58f61f4ab6632682469c5678e35 cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":2,\\\"expectedBranchName\\\":\\\"features/issue-753\\\",\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale with a named error\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node reject.cjs\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}"
+        },
+        "probe-753-lines-plan-artifact-r0": {
+          "line": "PROBE name=lines exit=0 sha=dd793a0f795c9546693e15d30aac81e9ec820ecb0579637bd9de1a5135cc4881 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"c75c7a1bf34adbe45cf4258aa507eb69e2820fbd6cf0a98626a7249dbeb9d43b\",\"f95c9bba9f801447f4c78f29c56db117879534a45a99808efd7ad0d9de957e28\"]}",
+          "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=dd793a0f795c9546693e15d30aac81e9ec820ecb0579637bd9de1a5135cc4881 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"c75c7a1bf34adbe45cf4258aa507eb69e2820fbd6cf0a98626a7249dbeb9d43b\",\"f95c9bba9f801447f4c78f29c56db117879534a45a99808efd7ad0d9de957e28\"]}"
         }
       },
       "expect": {
@@ -223,7 +230,6 @@
           "probe:provision-freshness:haiku",
           "probe:pr-write:haiku",
           "probe:lines:haiku",
-          "plan-proof-commands-absent:1",
           "probe:lines:haiku",
           "probe:pr-write:haiku"
         ]

@@ -33,7 +33,7 @@
     },
     "scout-issue-123-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1\n",
+      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `grep -c FOO file` prints exactly 1\nproof-command ac:1: bash check.sh\n",
       "rationale": "",
       "targetFiles": [
         "src/slugify.js"
@@ -119,8 +119,8 @@
       "verify": "VERIFY ok linesha=f4aa10d2b474fe0be0ec77b1873badf8bdf36d3de4f5a9022d77f34b5df50906"
     },
     "probe-123-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=dc8cf42f374fe99ccd3cd9d41d913ef8a0523cd24f0ec32123e6fbc9e474c7d1 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=dd23b647d57d5c39e8f1fc94e842ef76907819d28e3bccefb9c5b4992150e284"
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=60b11bf81424f2da09adb7f464983ef5caa028a2dd47dd142c4ca09857eef4cc json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=af1c24c624c4f13a6a2d1740a1c621e283dfd7d10629c0607aeb791b2c00abff"
     },
     "probe-123-pr-state-merge-r0": {
       "line": "PROBE name=pr-state exit=0 sha=947e91415ec2829eff0ab7131d5a64e9ed5ec690a3edb4e019c5428aea526bec cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T02:00:00Z\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\"}",
@@ -133,6 +133,10 @@
     "probe-123-pr-write-run-state-ready-r0": {
       "line": "_",
       "verify": "_"
+    },
+    "probe-123-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=70fd86f92039e55531a68d80274522f77d7dd8463c400d93e4f67d3373d254c9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"93ccbf6108f6dabe2d47dd3d69c3ec80a63191610ca52f15727d97da8dc1510b\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}"
     }
   },
   "expect": {

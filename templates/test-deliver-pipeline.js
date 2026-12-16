@@ -794,9 +794,11 @@ const t182Lines = (items, ids = true, visible = true) =>
 const t182BodyLines = (items) => t182Lines(items)
 // The #752 contract fields every non-gate entry of a Sam return carries; the entry's own values win.
 const t752Contract = (items) => items.map((it) => (it.humanGate ? it : { command: 'bash check.sh', expectedExit: 0, type: 'change', ...it }))
+// #638: one `proof-command ac:<position>: <command>` line per non-gate item (item order), as the plan gate now requires.
+const t752ProofLines = (contracted) => contracted.map((it, index) => (it.humanGate || !it.command ? null : `proof-command ac:${index + 1}: ${it.command}`)).filter((l) => l !== null).join('\n')
 // A Sam return carrying the items as data AND their lines in the plan text, as the contract asks.
 const t182Sam = (items, ids = true) => ({
-  plan: '## Plan\n1. change it\ntargetFiles: none\n\n## Acceptance checklist\n' + t182Lines(items, ids, false).join('\n') + '\n',
+  plan: '## Plan\n1. change it\ntargetFiles: none\n\n## Acceptance checklist\n' + t182Lines(items, ids, false).join('\n') + '\n' + (t752ProofLines(t752Contract(items)) ? t752ProofLines(t752Contract(items)) + '\n' : ''),
   acceptanceItems: t752Contract(items),
 })
 // A permissive plan-check model: when a plan is refused, only the script can have refused it.
@@ -6437,7 +6439,7 @@ await testCase('T479a a read-only confirmation item without the inline citation 
   const error2 = eq('bound kept: status', r2.status, 'escalate')
   const error3 = eq('bound kept: reason', r2.reason, 'plan-not-conforming')
   const error4 = eq('bound kept: the issues are the plan check\'s', r2.planCheckIssues, [rewritten])
-  const summary = { plan: '## Plan\nsummary only, see the artifact\ntargetFiles: none\n', acceptanceItems: t752Contract(T182_ITEMS) }
+  const summary = { plan: '## Plan\nsummary only, see the artifact\ntargetFiles: none\n' + t752ProofLines(t752Contract(T182_ITEMS)) + '\n', acceptanceItems: t752Contract(T182_ITEMS) }
   const r3 = await run({ mode: 'semi', simulate: { sam: { 1: summary, 2: summary }, planCheck: T182_CONFORMING } })
   const error5 = eq('summary plan: status', r3.status, 'escalate')
   const error6 = includes('summary plan: the remedy names the plan field', String((r3.planCheckIssues || [])[0]), '`plan` field')
@@ -6651,7 +6653,7 @@ await testCase('T182h source: ACCEPTANCE_ITEMS_RULE once, the Nick note once, th
 // T182i (#153, #182) — the plan gate judges the returned text: a summary plan that lacks the rendered item lines is
 // refused without a plan-check call (one sentence plus one line per item to write), the id comment being optional.
 await testCase('T182i a summary-only plan is refused with one line per missing item; a plan holding the lines without ids passes', async () => {
-  const summary = { plan: '## Plan\nsummary only\ntargetFiles: none', acceptanceItems: t752Contract(T182_ITEMS) }
+  const summary = { plan: '## Plan\nsummary only\ntargetFiles: none\n' + t752ProofLines(t752Contract(T182_ITEMS)), acceptanceItems: t752Contract(T182_ITEMS) }
   const r1 = await run({ mode: 'auto', simulate: { sam: { 1: summary, 2: summary }, planCheck: T182_CONFORMING } })
   const issues = r1.planCheckIssues || []
   const error1 = eq('status', r1.status, 'escalate')
@@ -8470,6 +8472,23 @@ await testCase('T681 the design-step comment lookup passes --paginate (#681)', a
   return error1 || error2 || error3 || { ok: true }
 })
 
+// T638 (#638) — items that carry commands and a plan without any `proof-command` line are refused at the plan gate
+// (no plan-check call, same NOT_CONFORMING loop); the lines in an amendment, or items without commands, pass.
+await testCase('T638 plan gate: items with commands and no proof-command line are refused plan-not-conforming; with the lines the same plan passes', async () => {
+  const stripLines = (sam) => ({ ...sam, plan: sam.plan.split('\n').filter((l) => !l.startsWith('proof-command ')).join('\n') })
+  const bare = stripLines(t182Sam(T182_ITEMS))
+  const refused = await run({ mode: 'semi', simulate: { sam: { 1: bare, 2: bare }, planCheck: T182_CONFORMING } })
+  const check1 = eq('refused: status and reason', [refused.status, refused.reason], ['escalate', 'plan-not-conforming'])
+  const check2 = eq('refused: the issue names proof-command and plan-not-conforming', [String((refused.planCheckIssues || [])[0]).includes('proof-command'), String((refused.planCheckIssues || [])[0]).includes('plan-not-conforming')], [true, true])
+  const check3 = eq('refused: the absent trace on both passes', [(refused.trace || []).includes('plan-proof-commands-absent:1'), (refused.trace || []).includes('plan-proof-commands-absent:2')], [true, true])
+  const amended = await run({ mode: 'semi', simulate: { sam: { 1: bare, 2: t182Sam(T182_ITEMS) }, planCheck: T182_CONFORMING } })
+  const check4 = eq('an amendment carrying the lines passes', amended.status, 'plan-ready')
+  const gateOnly = [{ text: 'the maintainer confirms the wording', humanGate: true }]
+  const noCommand = await run({ mode: 'semi', simulate: { sam: { 1: t182Sam(gateOnly) }, planCheck: T182_CONFORMING } })
+  const check5 = eq('a gate-only plan (no command) passes', [noCommand.status, (noCommand.trace || []).includes('plan-proof-commands-absent:1')], ['plan-ready', false])
+  return check1 || check2 || check3 || check4 || check5 || { ok: true }
+})
+
 // T123 (#42) — every test ID is unique across the suite. Must stay the LAST case so `results`
 // holds every other case name. Includes a negative control proving the detector really detects.
 // T533 (#533) — a plan reference instead of a retyped planText. The engine pins the sha256 of the plan artifact when it
@@ -8752,7 +8771,7 @@ await testCase('T631b commandsDigest vectors and a resume that binds only lines 
   const altered = [items[0], items[1], { ...items[2], command: 'bash t.sh ' }]
   const check2 = eq('altered byte', f.commandsDigest(altered, sha), 'be56f6f364fdf4ee6f980e91da37242dbc6590daf1121629100129fb8c6b70d5')
   const check3 = eq('no command gives null', f.commandsDigest([{ id: 1, text: 'a', humanGate: false }], sha), null)
-  const planText = t182Sam(T182_ITEMS).plan
+  const planText = t182Sam(T182_ITEMS).plan.split('\n').filter((l) => !l.startsWith('proof-command ')).join('\n')
   const withLines = (lines) => planText + lines + '\n'
   const base = t182Sam(T182_ITEMS)
   const plan = (lines) => withLines(lines)
@@ -8791,9 +8810,9 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
   if (!f || !sha || !source) return t182Skip('T631c')
   const lines2 = 'proof-command ac:1: git grep -c foo -- a.txt\nproof-command ac:2: bash t.sh'
   const refusals = (r) => (r.trace || []).filter((t) => String(t).startsWith('plan-proof-commands-refused:'))
-  const none = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan(T631_PLAN_ITEMS, '') }, planCheck: T182_CONFORMING } })
-  const check1 = eq('no contract: no refusal', refusals(none), [])
-  const check1b = eq('no contract: no commandsDigest', none.planRef && none.planRef.commandsDigest, undefined)
+  const none = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan(T631_PLAN_ITEMS, ''), 2: t631Plan(T631_PLAN_ITEMS, '') }, planCheck: T182_CONFORMING } })
+  const check1 = eq('no contract: refused plan-not-conforming (#638)', [none.status, none.reason, (none.trace || []).includes('plan-proof-commands-absent:1')], ['escalate', 'plan-not-conforming', true])
+  const check1b = eq('no contract: the issue names proof-command', String((none.planCheckIssues || [])[0]).includes('proof-command'), true)
   const partial = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan(T631_PLAN_ITEMS, lines2.split('\n')[0]), 2: t631Plan(T631_PLAN_ITEMS, lines2.split('\n')[0]) }, planCheck: T182_CONFORMING } })
   const check2 = eq('partial contract refused at pass 1', refusals(partial)[0], 'plan-proof-commands-refused:1')
   const noCommand = await run({ mode: 'semi', simulate: { sam: { 1: t631Plan([{ text: 'item one', humanGate: true }], 'proof-command ac:1: x'), 2: t631Plan([{ text: 'item one', humanGate: true }], 'proof-command ac:1: x') }, planCheck: T182_CONFORMING } })
@@ -8825,7 +8844,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const check8d = eq('the engine holds no inline plan program', source.includes('PLAN_ARTIFACT_JS'), false)
     const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
     const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
-    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues)'), true)
+    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues)'), true)
     const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
     return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check8b || check8c || check8d || check9 || check10 || { ok: true }
   } finally {
