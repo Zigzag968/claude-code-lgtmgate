@@ -467,7 +467,8 @@ log(`worktreeRoot: ${worktreeRoot ?? '(unresolved)'} (env=${runtimeEnvironment.L
 const repository = config.repo || null
 const prFlag = repository ? ` -R ${repository}` : ''
 // Shared sentence for the diagnose and plan prompts: the issue body is the contract, read before the brief.
-const fence = (label, text) => fenceText(JSON.stringify([stamp, issue]), label, text)
+// Named `defence`, not `fence`: the mirrored blocks (fenceAfter, acceptanceSpan, ...) keep a local `fence` byte for byte, which a `fence` helper would shadow (no-shadow audit).
+const defence = (label, text) => fenceText(JSON.stringify([stamp, issue]), label, text)
 const ISSUE_BODY_FIRST = `Read the issue body first: \`gh api repos/${repository || '{owner}/{repo}'}/issues/${issue} --jq .body\` (REST, one call; the repository is config.repo, else gh resolves it from the working directory). The issue body takes precedence over the brief when they differ.`
 // #545 — run state the hook derived or the Lead declared (merged dependencies, epic, parallel launches, a decision); '' when none is set, so a prompt without the keys is byte-identical.
 const RUN_STATE_LINES = runStateLines({ merged: mergedArgument, epic: epicArgument, parallel, decided })
@@ -771,12 +772,12 @@ function spliceAcceptanceBlock(body, checklist) {
 // The fence a line leaves open after `fence` (the fence open before it, '' for none): a line opening with 3+ backticks or
 // tildes (up to 3 spaces of indent, no backtick in the info string of a backtick fence) opens one, a line closing it
 // with the same character, at least as long, closes it. String operations only.
-function fenceAfter(line, openFence) {
+function fenceAfter(line, fence) {
   const t = line.trimStart()
   const c = t[0]
   let run = 0
   if ((c === '`' || c === '~') && line.length - t.length <= 3) while (t[run] === c) run += 1
-  if (openFence !== '') return run >= openFence.length && c === openFence[0] && t.slice(run).trim() === '' ? '' : openFence
+  if (fence !== '') return run >= fence.length && c === fence[0] && t.slice(run).trim() === '' ? '' : fence
   return run >= 3 && !(c === '`' && t.slice(run).includes('`')) ? c.repeat(run) : ''
 }
 // The contents of the acceptance block of `src`, as { from, to, eol } (`from`: just after the start marker line, before its
@@ -787,18 +788,18 @@ function acceptanceSpan(source) {
   let s = -1
   let sEnd = -1
   let endIndex = -1
-  let openFence = ''
+  let fence = ''
   let pos = 0
   for (const raw of source.split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(line, openFence)
-    if (openFence === '' && next === '') {
+    const next = fenceAfter(line, fence)
+    if (fence === '' && next === '') {
       let end = line.length
       while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end -= 1
       const marker = line.slice(0, end)
       if (marker === ACCEPTANCE_START) { s = pos; sEnd = pos + line.length } else if (marker === ACCEPTANCE_END) endIndex = pos
     }
-    openFence = next
+    fence = next
     pos += raw.length + 1
   }
   if (s === -1 || endIndex === -1 || endIndex <= s) return null
@@ -816,12 +817,12 @@ function acceptanceBoxes(text) {
   const all = String(text).split('\n')
   if (all.length > 0 && all[0].split('\r').join('') === '') all.shift()
   if (all.length > 0 && all[all.length - 1] === '') all.pop()
-  let openFence = ''
+  let fence = ''
   for (const raw of all) {
     const l = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(l, openFence)
-    const fenced = openFence !== '' || next !== ''
-    openFence = next
+    const next = fenceAfter(l, fence)
+    const fenced = fence !== '' || next !== ''
+    fence = next
     const t = l.trimStart()
     const head = t.slice(0, 5)
     const ticked = head === '- [x]' || head === '- [X]'
@@ -858,13 +859,13 @@ function openAcceptanceBoxCount(body) {
   const source = String(body ?? '')
   const span = acceptanceSpan(source)
   if (span === null) return 0
-  let openFence = ''
+  let fence = ''
   let count = 0
   for (const raw of source.slice(span.from, span.to).split('\n')) {
     const l = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const next = fenceAfter(l, openFence)
-    const fenced = openFence !== '' || next !== ''
-    openFence = next
+    const next = fenceAfter(l, fence)
+    const fenced = fence !== '' || next !== ''
+    fence = next
     const t = l.trimStart()
     if (!fenced && t.slice(0, 5) === '- [ ]' && (t.length === 5 || t[5] === ' ' || t[5] === '\t')) count += 1
   }
@@ -1163,14 +1164,14 @@ function idChecklist(plan) {
     while (t[n] === t[0]) n += 1
     return n >= 3 ? n : 0
   }
-  let openFence = null
+  let fence = null
   const quoted = (t) => {
     const n = fenceLength(t)
-    if (openFence) {
-      if (n >= openFence.length && t[0] === openFence.char && t.slice(n).trim() === '') openFence = null
+    if (fence) {
+      if (n >= fence.length && t[0] === fence.char && t.slice(n).trim() === '') fence = null
       return true
     }
-    if (n > 0 && (t[0] === '~' || !t.slice(n).includes('`'))) { openFence = { char: t[0], length: n }; return true }
+    if (n > 0 && (t[0] === '~' || !t.slice(n).includes('`'))) { fence = { char: t[0], length: n }; return true }
     return false
   }
   const isBox = (t) => t.startsWith('- [ ]') || t.startsWith('- [x]') || t.startsWith('- [X]')
@@ -4353,7 +4354,7 @@ if (after('plan', entryStage)) {
   }
   diag = await callAgentSafe(
     'theo',
-    `Qualify issue #${issue} before Sam plans anything — this gate runs for EVERY dispatched issue, no exceptions. Brief: ${fence('brief', brief)}\n\n` +
+    `Qualify issue #${issue} before Sam plans anything — this gate runs for EVERY dispatched issue, no exceptions. Brief: ${defence('brief', brief)}\n\n` +
       `${ISSUE_BODY_FIRST}\n${RUN_STATE_LINES}` +
       `${prNumber ? `\nPR #${prNumber} of this issue is open and not merged: what it already holds does not make the issue "already done".\n` : ''}${wrongProofBlock}` +
       `If this issue claims a root cause or a specific bug behavior: reproduce it for real in worktree "${worktreePath}" (frozen base; never checkout/commit) — ` +
@@ -4527,7 +4528,7 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
       `Your plan MUST explicitly answer: does this ship as ONE PR, or as N independently-shippable slices — if N, name them, their acceptance criteria, and their order; if one, justify why despite the risk classification. ` +
       `This is a mandatory section, not optional prose — the human decides the split-or-not call from your answer.`
     : ''
-  return `cd into the shared worktree "${worktreePath}" (frozen base; never checkout/commit). Scout and plan issue #${issue}. Brief: ${fence('brief', brief)}${pm ? `\n\nPM framing:\n${JSON.stringify(pm)}` : ''}${diag ? `\n\nConfirmed diagnosis (Theo):\n${diag.evidence}` : ''}\n\n` +
+  return `cd into the shared worktree "${worktreePath}" (frozen base; never checkout/commit). Scout and plan issue #${issue}. Brief: ${defence('brief', brief)}${pm ? `\n\nPM framing:\n${JSON.stringify(pm)}` : ''}${diag ? `\n\nConfirmed diagnosis (Theo):\n${diag.evidence}` : ''}\n\n` +
     `${ISSUE_BODY_FIRST}\n${RUN_STATE_LINES}\n${wrongProofBlock}` +
     `Write the full plan (including the acceptance checklist) as a Markdown ARTIFACT at "${planPath}" inside the worktree (create the .pipeline/plans/ directory if needed). ` +
     `This artifact is the canonical hand-off Nick and Morgan will consume — make it self-contained. ` +
@@ -4567,7 +4568,7 @@ if (after('plan', entryStage)) {
   if (pmReview) {
     pm = await callAgentSafe(
       'mia',
-      `PM framing for issue #${issue}. Brief: ${fence('brief', brief)}`,
+      `PM framing for issue #${issue}. Brief: ${defence('brief', brief)}`,
       { agentType: 'Mia', phase: PHASE_TITLES.plan, model: 'haiku', label: `mia-issue-${issue}` },
     )
     if (isAgentDeath(pm)) {
@@ -4723,7 +4724,7 @@ if (after('plan', entryStage)) {
           }
         : await callAgentSafe(
         'planCheck',
-        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted, (text) => fence('plan', text)),
+        planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted, (text) => defence('plan', text)),
         { schema: PLAN_CHECK, label: `plan-check-${issue}-${planPass}`, model: 'haiku' },
         planPass,
       )
@@ -4752,8 +4753,8 @@ if (after('plan', entryStage)) {
       `You are an INDEPENDENT plan auditor for issue #${issue}. You did NOT write this plan and have no stake in it. ` +
       `Find what is WRONG with it before a single line of code exists — a friendly review is a failed review.\n\n` +
       `Target stack: ${auditStack || 'not declared — infer it from the worktree'}. Worktree "${worktreePath}" is READ-ONLY for you — never checkout, commit, or modify anything in it.\n` +
-      `Issue #${issue}. Brief: ${fence('brief', brief)}\nThe plan text below is authoritative — do NOT re-read the issue or the plan from GitHub.\n\n` +
-      `PLAN:\n${fence('plan', samPlan)}\n\n` +
+      `Issue #${issue}. Brief: ${defence('brief', brief)}\nThe plan text below is authoritative — do NOT re-read the issue or the plan from GitHub.\n\n` +
+      `PLAN:\n${defence('plan', samPlan)}\n\n` +
       `AXIS 1 — SECURITY, a lightweight structured pass (design-stage practice: OWASP Threat Modeling / Secure-by-Design):\n` +
       `1. Enumerate the surfaces this plan creates or touches: inputs, outputs/rendering, authn/authz boundaries, third-party or user-imported content, headers / caching / storage. Skip untouched surfaces explicitly.\n` +
       `2. STRIDE-lite sweep per surface — Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege.\n` +
@@ -4988,11 +4989,11 @@ if ((entryStage === 'dev' || entryStage === 'review') && (lanesFound.length > 0 
 // stale plan on PR #96). The hand-off invariant itself is unchanged: the plan is NEVER
 // re-read from GitHub, only recomputed from the in-process `samPlan` script variable.
 let planBlock = samPlan && String(samPlan).trim()
-  ? `Sam's plan (authoritative — do NOT re-read it from GitHub):\n${fence('plan', samPlan)}`
+  ? `Sam's plan (authoritative — do NOT re-read it from GitHub):\n${defence('plan', samPlan)}`
   : `Sam's plan artifact lives at "${planPath}" inside the worktree — read it from there (do NOT re-read it from GitHub issue comments).`
 const refreshPlanBlock = () => {
   planBlock = samPlan && String(samPlan).trim()
-    ? `Sam's plan (authoritative — do NOT re-read it from GitHub):\n${fence('plan', samPlan)}`
+    ? `Sam's plan (authoritative — do NOT re-read it from GitHub):\n${defence('plan', samPlan)}`
     : `Sam's plan artifact lives at "${planPath}" inside the worktree — read it from there (do NOT re-read it from GitHub issue comments).`
 }
 
@@ -5291,7 +5292,7 @@ if (after('dev', entryStage)) {
     : ''
   const nickPrompt = (
     `Work in the shared worktree "${worktreePath}" (cd into it; it already exists${worktreeRoot ? `; worktree root: ${worktreeRoot}` : ''}). ` +
-      `Issue #${issue}. Brief: ${fence('brief', brief)}\nThe plan text below is authoritative — do NOT re-read the issue or the plan from GitHub.\n${RUN_STATE_LINES}\n` +
+      `Issue #${issue}. Brief: ${defence('brief', brief)}\nThe plan text below is authoritative — do NOT re-read the issue or the plan from GitHub.\n${RUN_STATE_LINES}\n` +
       `${planBlock}\n\n${planFreshnessNote(planStaleFiles, baseBranch)}${resumeReasonNote(resumeReason, prNumber, baseBranch)}` +
       `FIRST, before ANY commit: the worktree may have been dispatched on a foreign branch. ` +
         `Run \`git -C "${worktreePath}" rev-parse --abbrev-ref HEAD\`; if it is not exactly \`${expectedBranchName}\`, ` +
