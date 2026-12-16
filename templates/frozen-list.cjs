@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // #753: the frozen acceptance list read, as a short script run by path (a read probe, like plan-digest.cjs).
-//   node frozen-list.cjs read <issue>
+//   node frozen-list.cjs read <issue> [k|-] [round]   (#976: `-` = the header; round 1 = pages of 1000 characters, 0 = 3000)
 // Lists the comments of the issue (`gh api repos/{owner}/{repo}/issues/<issue>/comments`, from the current directory's
 // repository), keeps the ones whose FIRST line starts with `<!-- pipeline-frozen-list:issue-<issue> v=` (a mention of the marker
 // later in a comment, or another issue's marker, is not a version), takes the fenced `json` block of the highest version and
@@ -134,7 +134,7 @@ function renderVersion(issue, version, branch, repository, fixtureDirectory, dig
 }
 
 // #804: a line within one page is printed as it is; above it, `read <issue>` prints the pages header and `read <issue> <k>` page k.
-function readLatest(issue, page) {
+function readLatest(issue, page, round) {
   const best = pickLatest(fetchBodies(issue), issue)
   if (best === null) return
   const out = { version: best.version }
@@ -143,7 +143,7 @@ function readLatest(issue, page) {
   const line = JSON.stringify(out)
   const engine = loadEngine()
   const chars = Array.from(line)
-  const size = engine.frozenListPageChars()
+  const size = engine.frozenListPageChars(round)
   if (page === undefined && chars.length <= size) { console.log(line); return }
   const pages = Math.ceil(chars.length / size)
   if (page === undefined) { console.log(JSON.stringify({ pages, digest: crypto.createHash('sha256').update(line, 'utf8').digest('hex') })); return }
@@ -174,8 +174,10 @@ function main([command, ...parameters]) {
   if (!isDigits(issue)) throw new Error('issue')
   if (command === 'read') {
     const page = parameters[1]
-    if (page !== undefined && !isDigits(String(page))) throw new Error('page')
-    readLatest(issue, page === undefined ? undefined : Number(page))
+    const round = parameters[2]
+    if (page !== undefined && page !== '-' && !isDigits(String(page))) throw new Error('page')
+    if (round !== undefined && round !== '0' && round !== '1') throw new Error('round')
+    readLatest(issue, page === undefined || page === '-' ? undefined : Number(page), round === undefined ? 0 : Number(round))
     return
   }
   const version = String(parameters[1] ?? '')

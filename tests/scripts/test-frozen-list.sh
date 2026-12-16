@@ -49,7 +49,7 @@ echo '[]' > "$GHSTATE/comments.json"
 for name in sha256Hex acceptanceItems frozenList; do
   awk -v n="$name" '$0 ~ "^// --- " n ":start" {grab=1} grab {print} grab && $0 ~ "^// --- " n ":end" {exit}' "$REPO_ROOT/workflows/deliver-pipeline.js"
 done > "$A/engine.js"
-echo 'module.exports = { sha256Hex, numberItems, withContract, bindCommands, withR2Item, fixtureItemText, renderFrozenList, diffFrozenList, frozenListAssemble, frozenListPageDecode, frozenListPagesHeader, frozenFileFingerprint, frozenItemsFileIssues, unescapedItemsData }' >> "$A/engine.js"
+echo 'module.exports = { sha256Hex, numberItems, withContract, bindCommands, withR2Item, fixtureItemText, renderFrozenList, diffFrozenList, frozenListAssemble, frozenListPageChars, frozenListPageDecode, frozenListPagesHeader, frozenFileFingerprint, frozenItemsFileIssues, unescapedItemsData }' >> "$A/engine.js"
 node -e 'require(process.argv[1])' "$A/engine.js" 2>/dev/null || { bad "setup: the engine blocks were not found in workflows/deliver-pipeline.js"; echo "[test-frozen-list] passed=$PASS failed=$FAIL"; exit 1; }
 
 # expect.js <engine> <version> <items-file> <sam-file> <previous-items-file|->: the digest the engine sends, then the body size
@@ -299,6 +299,41 @@ node "$A/paged-check.js" "$FL" "$A/wt" "$A/paged-header.out" "$A/paged-items.jso
 [ "$(cat "$A/paged-range.out")" = "FROZEN-LIST-ERROR" ] && ok "paged read reassembles: a page out of range prints the error line" || bad "paged read reassembles: out of range ($(cat "$A/paged-range.out"))"
 ( cd "$A/wt" && node "$FL" read 753 0 ) > "$A/paged-zero.out" 2>&1
 [ "$(cat "$A/paged-zero.out")" = "FROZEN-LIST-ERROR" ] && ok "paged read reassembles: page 0 prints the error line" || bad "paged read reassembles: page 0 ($(cat "$A/paged-zero.out"))"
+# #976: an altered page is refused at every round
+( cd "$A/wt" && node "$FL" read 753 - 1 ) > "$A/paged-header1.out" 2>&1
+cat > "$A/paged-check1.js" <<'JS'
+const fs = require('fs'), cp = require('child_process')
+const [, , fl, wt, header0, header1, expected, engineFile] = process.argv
+const e = require(engineFile)
+const h0 = JSON.parse(fs.readFileSync(header0, 'utf8')), h1 = JSON.parse(fs.readFileSync(header1, 'utf8'))
+const fail = (why) => { console.log(why); process.exit(1) }
+if (!(h1.pages > h0.pages)) fail('round 1 has no more pages than round 0: ' + h1.pages + ' / ' + h0.pages)
+if (h1.digest !== h0.digest) fail('the digest moved between rounds')
+if (e.frozenListPageChars() !== 3000 || e.frozenListPageChars(0) !== 3000 || e.frozenListPageChars(1) !== 1000) fail('page sizes')
+const read = (round, header) => {
+  const chunks = []
+  for (let k = 1; k <= header.pages; k++) {
+    const page = cp.execFileSync('node', [fl, 'read', '753', String(k), String(round)], { cwd: wt, encoding: 'utf8' }).trim()
+    if (page === '' || page.includes(' ') || page.includes('"') || page.includes('\\')) fail('page ' + k + ' is not plain at round ' + round)
+    if (Array.from(e.frozenListPageDecode(page)).length > e.frozenListPageChars(round)) fail('page ' + k + ' too long at round ' + round)
+    chunks.push(page)
+  }
+  return chunks
+}
+for (const [round, header] of [[0, h0], [1, h1]]) {
+  const chunks = read(round, header)
+  const line = e.frozenListAssemble(chunks, header.digest, e.sha256Hex)
+  if (line === null) fail('round ' + round + ': the pages do not join to the digest')
+  if (JSON.stringify(JSON.parse(line).items) !== fs.readFileSync(expected, 'utf8')) fail('round ' + round + ': items differ')
+  chunks.forEach((c, i) => { if (e.frozenListAssemble(chunks.map((x, j) => (j === i ? 'x' + x.slice(1) : x)), header.digest, e.sha256Hex) !== null) fail('round ' + round + ': an altered page ' + (i + 1) + ' was accepted') })
+}
+JS
+node "$A/paged-check1.js" "$FL" "$A/wt" "$A/paged-header.out" "$A/paged-header1.out" "$A/paged-items.json" "$A/engine.js" > "$A/paged1.out" 2>&1 \
+  && ok "round 1: shorter pages join to the same digest, an altered page is refused at round 0 and round 1" || bad "round 1 pages ($(cat "$A/paged1.out"))"
+( cd "$A/wt" && node "$FL" read 753 - 2 ) > "$A/round-bad.out" 2>&1
+[ "$(cat "$A/round-bad.out")" = "FROZEN-LIST-ERROR" ] && ok "round 1: a round other than 0 or 1 prints the error line" || bad "round 1: bad round ($(cat "$A/round-bad.out"))"
+( cd "$A/wt" && node "$FL" read 753 1 x ) > "$A/round-bad2.out" 2>&1
+[ "$(cat "$A/round-bad2.out")" = "FROZEN-LIST-ERROR" ] && ok "round 1: a non-digit round prints the error line" || bad "round 1: non-digit round ($(cat "$A/round-bad2.out"))"
 # a list within one page keeps printing its one line, whatever page is asked for is an error
 cp "$A/good.json" "$GHSTATE/comments.json"
 ( cd "$A/wt" && node "$FL" read 753 ) > "$A/small.out" 2>&1
