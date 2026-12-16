@@ -43,7 +43,7 @@ export const meta = {
 // | `maxAuditRoundsOverrideReason` | required non-empty string whenever maxAuditRounds > 2; ignored (trimmed to '') otherwise. See "HARD CEILING" above. |
 // | `architectureDecisionApproved` | asserts the design-step-trigger's architecture-only pass (see Theo's design-step signals below) already happened and was approved, so the design-step gate does not require proceedThrough:'plan' on this launch. Also required (#208) on an entryStage='dev'\|'review' launch whose `planText` announces a declared one-way-door kind: the entry answers design-step-required otherwise, and also when `planText` is blank on a repo that declares kinds or paths (the door cannot be read). The entry also stops (#221) on a `design-step: required` line and on a `targetFiles:` line matching `oneWayDoorPaths`. |
 // | `maxPlanAmendRounds` | optional, DEFAULT 0 (issue #97): dark-launch kill-switch for routing a Morgan-classified PLAN defect (as opposed to a code defect) back to Sam for a plan amendment instead of forever re-dispatching Nick against a frozen, unfixable plan. 0 (the shipped default) is SHADOW MODE — Morgan's itemOwners classification is still computed and traced (`plan-route-shadow:<round>`), but every item is still routed to Nick as a code defect, so the off-path behaviour is byte-for-bit identical to before #97. Must be a non-negative integer; a non-integer or negative value throws. Flipped by the human only after observing shadow-mode `trace` evidence that the classification is trustworthy. |
-// | `simulate` | test fixture object; the only key the engine reads is `simulate.probes`, a map keyed by seam name (agent mocks sam/mia/nick/morgan/theo/audit/planCheck/preflight, parsed-value probes such as alreadyDoneCheck (the already-done facts, no agent behind it)/headSha/prBody/mergeState/behindCount, agentTypeUnresolved, branchCheckRaw, ...). When set, no real agent is spawned and the trace is still recorded. The translation from the suite's flat keys to `probes` and every default live in run() of the flow suite (scripts/run-flow-suite.cjs runs it); the engine carries no `??` default on a seam. `simulate.probes[<role>] = 'DIE'` (the literal string) is the plain-death lever for a role, since `null` is nullish. An object value of `sam` is a per-attempt map of partial Sam returns (the plan-verification attempt, or the review round of a plan amendment), keyed like `planCheck`'s (#182). |
+// | `simulate` | test fixture object; the only key the engine reads is `simulate.probes`, a map keyed by seam name (agent mocks sam/mia/nick/morgan/theo/audit/planCheck/preflight, parsed-value probes such as designDecisionLines (the lines the parent-decision lookup prints, #627), alreadyDoneCheck (the already-done facts, no agent behind it)/headSha/prBody/mergeState/behindCount, agentTypeUnresolved, branchCheckRaw, ...). When set, no real agent is spawned and the trace is still recorded. The translation from the suite's flat keys to `probes` and every default live in run() of the flow suite (scripts/run-flow-suite.cjs runs it); the engine carries no `??` default on a seam. `simulate.probes[<role>] = 'DIE'` (the literal string) is the plain-death lever for a role, since `null` is nullish. An object value of `sam` is a per-attempt map of partial Sam returns (the plan-verification attempt, or the review round of a plan amendment), keyed like `planCheck`'s (#182). |
 // | `stamp` | optional epoch ms of the run (the harness bans an argless `new Date()`, which breaks resume): read by the already-done guard's future-merged check, the artifact-floor fallback and the preflight probes' `--stamp`; absent -> each degrades gracefully. It also seeds the nonce of the fenced brief and plan blocks (fenceText); absent -> the nonce is bound to the text alone. |
 // | `title` | optional string, at most 80 bytes, no newline (#545): the issue title shortened by the Lead. Read by the expansion hook for the launch file name and description (scripts/lib/launch-file.cjs); the engine only validates it (`launch-argument-invalid`). |
 // | `parallel` | optional array of at most 10 distinct positive integers, never the run's own issue (#545): the launches in flight next to this one. Rendered as `parallel:` in the Theo, Sam and Nick prompts; the hook compares it with the active runs as an advisory. Shape only: a pull request number cannot be told from an issue offline. |
@@ -1682,6 +1682,28 @@ function reviewAttestNote(nonce, items, worktree) {
     bound.map((item) => `ac:${item.id}: ${reviewLine(worktree, item.command)}`).join('\n') + '\n'
 }
 // --- acceptanceItems:end ---
+
+// --- designDecision:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// #627: the design-step stop (Theo trigger) names the parent's candidate decision comment and prints the relaunch ready to run.
+// The lookup is the shipped script run by path (a read probe); only its link reaches the result, never a comment text. The gate is
+// not lifted by it: an agent can write on the same account, so the comment is only a candidate a person reads first.
+function designDecisionCommand(issueNumber) {
+  return `node "$LGTMGATE_TEMPLATES/design-decision.cjs" ${Number(issueNumber)}`
+}
+const DESIGN_DECISION_LINK = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/issues\/[0-9]+#issuecomment-[0-9]+$/
+function designDecisionLink(lines) {
+  if (!Array.isArray(lines) || lines.length !== 1 || typeof lines[0] !== 'string') return null
+  return DESIGN_DECISION_LINK.test(lines[0]) ? lines[0] : null
+}
+function designStepParentNote(link, issueNumber) {
+  const relaunch = JSON.stringify({
+    issue: Number(issueNumber), entryStage: 'plan', proceedThrough: 'plan', architectureDecisionApproved: true,
+    brief: `Architecture decision of the parent issue, comment ${link}: plan within it.`,
+  })
+  return `Candidate decision comment on the parent issue: ${link}. It is only a candidate: a person or the Lead reads it before the relaunch, since an agent can write on the same account. ` +
+    `Relaunch ready to run once read (keep the other arguments of this launch): ${relaunch}`
+}
+// --- designDecision:end ---
 
 // --- frozenList:start --- (pure & self-contained — keep extractable by the consuming project's tests)
 // #753: the acceptance list as a frozen, versioned, published artifact. The plan stage publishes one issue comment per version
@@ -4486,18 +4508,31 @@ if (after('plan', entryStage)) {
   if (designStepTriggered && !architectureDecisionApproved && proceedThrough !== 'plan') {
     log(`Design-step trigger fired (signals: ${designStepSignalCount}/3 + immatureVendorApi=${!!diag.immatureVendorApiSignal}) — architecture decision not yet approved`)
     await updateStatus('Blocked')
-    return finish(STATUS['design-step-required'], {
-      issue, trace,
-      designStepSignalCount,
-      immatureVendorApiSignal: !!diag.immatureVendorApiSignal,
-      designStepSignalEvidence: diag.designStepSignalEvidence || '',
-      reason:
+    // #627: the parent's candidate decision comment, read by script after the stop is decided; fail-open, only a validated link travels.
+    let designDecisionLines = null
+    try {
+      if (simulate) designDecisionLines = simulate.probes?.designDecisionLines
+      else {
+        const r = await probe('lines', designDecisionCommand(issue), { label: 'design-decision', noReuse: true, b64: true, onFail: () => null })
+        designDecisionLines = r && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+      }
+    } catch (error) {
+      designDecisionLines = null
+    }
+    const designDecisionFound = designDecisionLink(designDecisionLines)
+    const designStepReason =
         'This issue meets the design-step trigger (>=2 of persistent-state/auth-security/deploy-config, or an ' +
         'immature vendor API) but no architecture decision has been approved yet. Relaunch either with ' +
         `proceedThrough:'plan' and a brief scoped to the design-options one-pager only (stops at plan-ready ` +
         'for human sign-off before the full plan is written). Once the decision is recorded, relaunch at ' +
         "entryStage:'plan' with proceedThrough:'plan' and architectureDecisionApproved:true (the plan publishes the acceptance list), " +
-        "then relaunch at entryStage:'dev' with architectureDecisionApproved:true and the plan-ready planText.",
+        "then relaunch at entryStage:'dev' with architectureDecisionApproved:true and the plan-ready planText."
+    return finish(STATUS['design-step-required'], {
+      issue, trace,
+      designStepSignalCount,
+      immatureVendorApiSignal: !!diag.immatureVendorApiSignal,
+      designStepSignalEvidence: diag.designStepSignalEvidence || '',
+      reason: designDecisionFound ? designStepReason + ' ' + designStepParentNote(designDecisionFound, issue) : designStepReason,
     })
   }
 }
