@@ -64,6 +64,22 @@ if (live) {
     const PROV = 'probe-123-provision-provision-r0'
     const provCmd = `(SCRIPT="${root}/templates/provision-worktree.sh"; if [ -f "$SCRIPT" ]; then PROVISION_ENV_SYMLINK="required" bash "$SCRIPT" "${smoke.args.worktreePath}"; else echo "PROVISION-SKIPPED-NO-SCRIPT $SCRIPT (no provision.extraLinks configured - nothing to link)"; exit 0; fi) 2>&1`
     for (const k of ['line', 'verify']) smoke.calls[PROV][k] = smoke.calls[PROV][k].replace(/cmd=[0-9a-f]{64}/, 'cmd=' + sha(provCmd))
+    // #763: the plan now returns items, so the frozen list is published by a pr-write probe whose command names the plugin's script
+    const FROZEN = "bash '" + root + "/scripts/runtime/pr-write.sh' frozen-list '--number' '123' '--version' '1' '--digest' '6a68aae876e1a9ee4bdb9c5a250dc87651c9c86eaea0865492eb45d67569be2b' '--branch' 'features/issue-123' '--worktree' '" + smoke.args.worktreePath + "'"
+    for (const label of ['probe-123-pr-write-frozen-list-v1-r0', 'probe-123-pr-write-frozen-list-v1-r1']) {
+      const fe = smoke.calls[label]
+      if (!fe) continue
+      fe.line = fe.line.replace(/cmd=[0-9a-f]{64}/, 'cmd=' + sha(padForBase64(FROZEN)))
+      fe.verify = fe.verify.replace(/linesha=[0-9a-f]{64}/, 'linesha=' + sha(fe.line))
+    }
+    // #763: the ready replay now runs, and it reads the clock from the merge-state probe, whose command names the root as well
+    const PRS = { 'probe-123-pr-state-window-start-r0': " '--mint-nonce' '1'", 'probe-123-pr-state-window-end-r0': " '--since' '2026-01-01T00:00:00Z'", 'probe-123-pr-state-merge-r0': '' }
+    for (const [label, tail] of Object.entries(PRS)) {
+      const pe = smoke.calls[label]
+      if (!pe) continue
+      const prCmd = "bash '" + root + "/scripts/runtime/pr-state.sh' '--pr' '42' '--worktree' '" + smoke.args.worktreePath + "'" + tail
+      for (const k of ['line', 'verify']) pe[k] = pe[k].replace(/cmd=[0-9a-f]{64}/, 'cmd=' + sha(prCmd))
+    }
   }
 }
 const isSkew = mut === 'skewrun' || mut === 'stampskew'
