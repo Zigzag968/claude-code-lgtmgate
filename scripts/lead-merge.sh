@@ -224,6 +224,8 @@ if [ "$local_sha" != "$remote_sha" ]; then
   if git merge-base --is-ancestor "$local_sha" "$remote_sha"; then
     git merge --ff-only "origin/$head_branch" || die "fast-forward to origin/$head_branch failed"
   elif git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+    review_own_commits_only "$remote_sha" "$local_sha" "origin/$LM_BASE" \
+      || die "FAIL: review-stale: the local branch holds commits above origin/$head_branch that are not this script's own (a bump, a recount or a merge of origin/$LM_BASE); push them and re-review, or drop them; nothing pushed"
     echo "lead-merge: local branch is ahead of origin/$head_branch (will be pushed)"
   else
     die "local $head_branch and origin/$head_branch have diverged; reconcile by hand"
@@ -234,7 +236,7 @@ fi
 git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" || die "git fetch origin $LM_BASE failed"
 LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || die "cannot resolve origin/$LM_BASE"
 lm_merge_base_in "$LM_BASE" \
-  || die "merging origin/$LM_BASE conflicts (${LM_CONFLICTS:-unknown}); resolve in the worktree, push, re-run. Nothing pushed."
+  || die "merging origin/$LM_BASE conflicts (${LM_CONFLICTS:-unknown}); resolve in the worktree, push, have the new head reviewed, re-run. Nothing pushed."
 
 # --- 3b. project specifics visibility (#265; not blocking) ------------------------------------------------------
 # Every later run reads the specifics from the base, so a PR changing them changes every future prompt: print the diff of .claude/lgtmgate/
@@ -274,13 +276,13 @@ fi
 # Two PRs green alone can break a per-file ceiling together (each added a line to a file at the ceiling). Run the audit CI runs, on the tree
 # just built from main and before the bump and the push; engine repo only (a consumer has no scripts/guards.cjs). Never edits the baseline.
 if lm_audit_applies; then
-  audit_out="$(eval "$LM_AUDIT_COMMAND" 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
+  audit_out="$(eval "$LM_AUDIT_COMMAND" 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit and push, have the new head reviewed, re-run. Nothing pushed."; }
 fi
 
 # --- 3e. README test recount (#677) ----------------------------------------------------------------------------------
 # Another PR may have added a test case on the base: the README counts must follow, in a commit of this script (not a hand edit, which a review would refuse).
 if lm_recount_applies; then
-  lm_recount_readme || die "the README test recount failed on the tree merged from origin/$LM_BASE (a suite is red or the README has no count sentence); fix in the worktree, commit, re-run. Nothing pushed."
+  lm_recount_readme || die "the README test recount failed on the tree merged from origin/$LM_BASE (a suite is red or the README has no count sentence); fix in the worktree, commit and push, have the new head reviewed, re-run. Nothing pushed."
 fi
 
 ver_of() { python3 -c "import json,sys; print(json.load(sys.stdin).get('version',''))"; }
@@ -338,20 +340,8 @@ else
   if semver gt "$branch_ver" "$main_ver"; then base_ver="$branch_ver"; fi
   new_ver="$(semver next "$base_ver")" || die "cannot compute the next version of '$base_ver'"
   cut_from="$(git rev-parse --short "origin/$LM_BASE")"
-  NEW_VER="$new_ver" CUT_FROM="$cut_from" MANIFEST="$MANIFEST" WORKFLOW="$WORKFLOW" HAVE_BUILD="$have_build" python3 - <<'PY' || die "bump edit failed"
-import os, re, sys
-v, cut = os.environ["NEW_VER"], os.environ["CUT_FROM"]
-def edit(path, pat, repl):
-    s = open(path).read()
-    out, n = re.subn(pat, repl, s, count=1)
-    if n != 1:
-        sys.exit("pattern not found in " + path)
-    open(path, "w").write(out)
-edit(os.environ["MANIFEST"], r'("version"\s*:\s*")[^"]*(")', lambda m: m.group(1) + v + m.group(2))
-if os.environ["HAVE_BUILD"] == "1":
-    edit(os.environ["WORKFLOW"], r"const BUILD = \{[^}]*\}",
-         "const BUILD = { plugin: 'lgtmgate', version: '%s', cutFrom: '%s' }" % (v, cut))
-PY
+  # the one bump writer (scripts/lib/review-check.sh): the replay of review_is_bump_commit runs the same function (#931)
+  review_bump_write "$new_ver" "$cut_from" "$have_build" "$MANIFEST" "$WORKFLOW" || die "bump edit failed"
   git add "$MANIFEST"
   if [ "$have_build" = 1 ]; then git add "$WORKFLOW"; fi
   git commit -m "chore: bump $new_ver (lead-merge)" || die "bump commit failed"

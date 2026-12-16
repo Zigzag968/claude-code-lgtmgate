@@ -27,6 +27,8 @@
 # When a human gate is open at the start, neither the verdict nor the gates are checked and the pull request stays in draft.
 # Exit codes: 0 green; 1 refusal (a proof or a pre-check); 3 the environment or a failed write; 4 the slice ended, run again.
 set -euo pipefail
+# #931: isolate every python3 call (here and in the sourced libs) from a json.py in the current directory; -I ignores PYTHON* env and cwd.
+python3() { command python3 -I "$@"; }
 
 RR_STARTED="$(date +%s)" # the deadline of a slice counts the pre-checks too
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

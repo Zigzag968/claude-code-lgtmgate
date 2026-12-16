@@ -97,6 +97,7 @@ Project-specific rules, when the repo provides any, arrive in a `<project_specif
    **ELSE (`LGTM`)** — compact ✅ line + collapsed audit trail:
    ```
    ✅ **Ready to merge**
+   The pull request stays a draft until the ready replay is green: this verdict ticks no box, and a refused or red replay is reported by the run, not by this comment.
 
    - Regression guard: N tests passing, none removed
    - Plan match: all steps implemented as specified

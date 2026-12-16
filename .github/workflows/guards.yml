@@ -253,6 +253,8 @@ jobs:
         run: bash tests/scripts/test-lead-merge-parent.sh
       - name: lead-merge dependency update test
         run: bash tests/scripts/test-lead-merge-dependency.sh
+      - name: merge own-commits test
+        run: bash tests/scripts/test-merge-own-commits.sh
       - name: doctor script regression test
         run: bash tests/scripts/test-doctor.sh
       - name: ca-bundle-check script regression test
