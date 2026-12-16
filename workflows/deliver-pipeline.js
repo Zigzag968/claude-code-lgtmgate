@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.41', cutFrom: '3453774' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.45', cutFrom: 'c0f8a7b' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1133,7 +1133,7 @@ function verdictProblem(v, schema) {
 // A line inside a code fence is a quote, never a box (#795), and ends the current run like any other line. A fence opens
 // with three or more backticks or tildes (a backtick one holds no other backtick on its line) and closes with the same
 // character, at least as many, nothing else on the line.
-function itemsFromPlan(plan) {
+function idChecklist(plan) {
   const fenceLength = (t) => {
     if (t[0] !== '`' && t[0] !== '~') return 0
     let n = 1
@@ -1162,8 +1162,18 @@ function itemsFromPlan(plan) {
   if (checklists.some((run) => !run.every(hasId))) return null
   const sequences = checklists.map((run) => parseChecklist(run.join('\n')))
   if (sequences.length === 0 || sequences.some((seq) => JSON.stringify(seq) !== JSON.stringify(sequences[0]))) return null
-  const items = sequences[0]
-  return items.length > 0 && items.every((item, index) => item.id === index + 1) ? items : null
+  return sequences[0]
+}
+function itemsFromPlan(plan) {
+  const items = idChecklist(plan)
+  return items !== null && items.length > 0 && items.every((item, index) => item.id === index + 1) ? items : null
+}
+// planIdsProblem(plan) (#750): null unless the plan holds one consistent id-bearing checklist whose ids are not exactly
+// 1..N in line order (itemsFromPlan then gives null and a resume would run without items); else one sentence naming the ids.
+function planIdsProblem(plan) {
+  const items = idChecklist(plan)
+  if (items === null || items.length === 0 || items.every((item, index) => item.id === index + 1)) return null
+  return `ids ${items.map((item) => `ac:${item.id}`).join(', ')} (ids are positions 1..N in line order)`
 }
 // The deterministic plan-check for Sam's `acceptanceItems` (#182, #169): [] when the entries are valid, else one
 // sentence per problem, appended to Sam's next prompt by the plan-verification loop. It checks STRUCTURE only: a
@@ -1637,6 +1647,73 @@ function frozenListPromptBlock(previous) {
   const rows = previous.items.map((item) => `- ac:${item.id}${item.humanGate ? ' [human-gate]' : ''} ${String(item.text).trim()}${item.command ? ` | command: ${item.command} | exit: ${item.expectedExit} | type: ${item.type}` : ''}`)
   return `\n\nPUBLISHED ACCEPTANCE LIST (version ${previous.version}, frozen; it changes only through a plan):\n${rows.join('\n')}\n` +
     'A box of this list that your new list removes or modifies (any change of its text, gate tag, command, expected exit code or type) needs one entry { id, reason } in `listChangeReasons`, keyed by its id in THIS list, with a non-empty reason; add `to` (the id of its replacement in your new list) when there is one. Adding a box needs no entry.'
+}
+// #804: a list above one page (3000 code points of its one compact line) is read in short pages: `read <issue>` prints a header
+// `{"pages":P,"digest":"<sha256 of the line>"}`, `read <issue> <k>` prints page k encoded so it holds no quote, backslash or space
+// (`~` -> `~t`, `"` -> `~q`, `\` -> `~s`, space -> `~w`). Each page is attested by the probe's own line digest, the whole by `digest`.
+function frozenListPageChars() { return 3000 }
+function frozenListPageEncode(text) {
+  return String(text).split('~').join('~t').split('"').join('~q').split('\\').join('~s').split(' ').join('~w')
+}
+// The text an encoded page stands for, or null on a malformed escape.
+function frozenListPageDecode(text) {
+  const codes = { t: '~', q: '"', s: '\\', w: ' ' }
+  const parts = String(text).split('~')
+  let out = parts[0]
+  for (const part of parts.slice(1)) {
+    const code = part.slice(0, 1)
+    if (!Object.hasOwn(codes, code)) return null
+    out += codes[code] + part.slice(1)
+  }
+  return out
+}
+// { pages, digest } when the read rows are exactly one pages header, else null.
+function frozenListPagesHeader(rows) {
+  const list = (Array.isArray(rows) ? rows : []).map((l) => String(l ?? '').trim()).filter((l) => l !== '')
+  if (list.length !== 1) return null
+  let parsed = null
+  try { parsed = JSON.parse(list[0]) } catch (error) { parsed = null }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const digest = parsed.digest
+  const hexDigest = typeof digest === 'string' && digest.length === 64 && [...digest].every((c) => '0123456789abcdef'.includes(c))
+  return Number.isInteger(parsed.pages) && parsed.pages >= 1 && hexDigest ? { pages: parsed.pages, digest } : null
+}
+// The compact line the encoded pages stand for, or null when a page is malformed or the whole does not hash to `digest`.
+function frozenListAssemble(chunks, digest, hash) {
+  const decoded = (Array.isArray(chunks) ? chunks : []).map((chunk) => frozenListPageDecode(chunk))
+  if (decoded.length === 0 || decoded.some((part) => part === null)) return null
+  const line = decoded.join('')
+  return hash(line) === digest ? line : null
+}
+// #804: the fingerprint of an items data file ({ acceptanceItems, listChangeReasons }), the same function on both sides: per box the
+// first 8 hex of the hash of its published tuple (id = position), then the same of the normalised reasons; `digest` covers them all.
+function frozenFileFingerprint(data, hash) {
+  const entries = data && Array.isArray(data.acceptanceItems) ? data.acceptanceItems : []
+  const boxes = entries.map((entry, index) => hash(frozenListTuple({ id: index + 1, ...entry })).slice(0, 8))
+  const reasons = hash(JSON.stringify(frozenListReasonsOf(data ? data.listChangeReasons : undefined).reasons)).slice(0, 8)
+  return { digest: hash(boxes.concat(reasons).join(',')), boxes, reasons }
+}
+// The refusals of the items data file against the returned items: `line` is the script's `FILE-ITEMS <digest> <decodedDigest>
+// <boxes> <reasons>` line; [] when it is absent (`-`), malformed, or either digest is the returned items' own.
+function frozenItemsFileIssues({ issue: issueNumber, entries, reasons, line, hash }) {
+  const parts = String(line ?? '').trim().split(' ')
+  if (parts.length !== 5 || parts[0] !== 'FILE-ITEMS') return []
+  const own = frozenFileFingerprint({ acceptanceItems: entries, listChangeReasons: reasons }, hash)
+  if (parts[1] === own.digest || parts[2] === own.digest) return []
+  const file = `.pipeline/plans/issue-${Number(issueNumber)}-items.json`
+  const fileBoxes = parts[3] === '-' ? [] : parts[3].split(',')
+  const remedy = `rewrite ${file} from the acceptanceItems you return (same boxes, same order, each character written as itself, never as a \\u escape); see docs/consumer-reference.md (plan-not-conforming)`
+  const issues = []
+  if (fileBoxes.length !== own.boxes.length) issues.push(`The items data file ${file} holds ${fileBoxes.length} box(es) but your returned acceptanceItems hold ${own.boxes.length}; ${remedy}`)
+  own.boxes.forEach((box, index) => {
+    if (index >= fileBoxes.length || fileBoxes[index] === box) return
+    const item = entries[index] || {}
+    const marks = [...new Set([...`${item.text ?? ''}${item.command ?? ''}`].filter((c) => c.codePointAt(0) > 127).map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`))]
+    issues.push(`ac:${index + 1} of the items data file ${file} differs from the box you return${marks.length > 0 ? ` (its text or command holds ${marks.join(', ')})` : ''}; ${remedy}`)
+  })
+  if (parts[4] !== own.reasons) issues.push(`The listChangeReasons of the items data file ${file} differ from the ones you return; ${remedy}`)
+  if (issues.length === 0) issues.push(`The items data file ${file} differs from your returned acceptanceItems; ${remedy}`)
+  return issues
 }
 // --- frozenList:end ---
 
@@ -3460,6 +3537,9 @@ function readyReplayResult(lines, token) {
 }
 // -> { replay: 'green' | 'none' } when the run is ready, else { reason, refusal, sandbox } of an escalation. A red in a sandbox,
 // or a step longer than a slice (exit 4 here means a slice that got no further), says nothing certain: same remedy, one reason.
+// #886: a refusal in a sandbox where no proof ran (network, version, prepare, an unnamed pre-check) gets its own reason,
+// replay-sandbox-refused. #860: an exit 3 after a named red outside a sandbox is a judge failure (no record posted), not a red
+// a Nick round can change: replay-judge-failed.
 function readyReplayVerdict(result) {
   if (!result) {
     return {
@@ -3474,9 +3554,24 @@ function readyReplayVerdict(result) {
   const refusal = (exit === 3 ? names[names.length - 1] : names[0]) || null
   const own = names.find((name) => ['replay-write', 'replay-config', 'replay-body'].includes(name))
   if (own) return { reason: own, refusal: own, sandbox }
-  if (exit === 4 || names.includes('replay-slice') || sandbox === 'yes') {
+  const proofRan = names.some((name) => ['replay-red', 'replay-timeout', 'replay-fixture', 'replay-hollow', 'replay-proof-wrong', 'replay-proof-wrong-twice'].includes(name))
+  if (exit === 4 || names.includes('replay-slice') || (sandbox === 'yes' && proofRan)) {
     return {
       reason: 'replay-sandbox-red',
+      refusal,
+      sandbox,
+    }
+  }
+  if (sandbox === 'yes') {
+    return {
+      reason: 'replay-sandbox-refused',
+      refusal,
+      sandbox,
+    }
+  }
+  if (exit === 3 && proofRan) {
+    return {
+      reason: 'replay-judge-failed',
       refusal,
       sandbox,
     }
@@ -3606,7 +3701,7 @@ function planDigestCommand(issueNumber) {
 async function readPlanArtifact() {
   const r = await probe('lines', planDigestCommand(issue), { label: 'plan-artifact', noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
   const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines.map((l) => String(l ?? '').trim()) : []
-  return lines.length >= 2 && isHex64(lines[0]) && isHex64(lines[1]) ? { digest: lines[0], linesDigest: lines[1] } : null
+  return lines.length >= 2 && isHex64(lines[0]) && isHex64(lines[1]) ? { digest: lines[0], linesDigest: lines[1], itemsFile: lines[2] ?? null } : null
 }
 // #753: the latest published version of the frozen list -> { list, unread }; { list: null, unread: false } under simulate,
 // dryRun and probeOnly (no filesystem or GitHub there). An unreadable answer is tried once more (#798); each failed attempt
@@ -3615,7 +3710,21 @@ async function readFrozenList(label) {
   if (simulate || dryRun || probeOnly) return { list: null, unread: false }
   const readOnce = async (round) => {
     const r = await probe('lines', frozenListReadCommand(issue), { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
-    const lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+    let lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+    // #804: a list above one page comes as a pages header; each page is its own probe (attested by the probe's line digest), the whole by the header digest
+    const header = lines === null ? null : frozenListPagesHeader(lines)
+    if (header !== null) {
+      const chunks = []
+      // one probe per page, in order; the first page that fails stops the chain (no loop: the probe body keeps its single retry, T486)
+      await Array.from({ length: header.pages }, (_, index) => index + 1).reduce((chain, k) => chain.then(async () => {
+        if (chunks.length !== k - 1) return
+        const page = await probe('lines', frozenListReadCommand(issue) + ' ' + k, { label: `${label}-p${k}`, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+        const rows = page && !page.probeFailed && page.json && Array.isArray(page.json.lines) ? page.json.lines : null
+        if (rows !== null && rows.length === 1) chunks.push(String(rows[0] ?? '').trim())
+      }), Promise.resolve())
+      const line = chunks.length === header.pages ? frozenListAssemble(chunks, header.digest, sha256Hex) : null
+      lines = line === null ? null : [line]
+    }
     const read = lines === null ? { list: null, unread: true } : latestFrozenList(lines)
     if (read.unread) trace.push('frozen-list-unread')
     return read
@@ -3628,21 +3737,29 @@ function frozenListUnread() {
     reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
   }
 }
+function planIdsUnrebuildable(problem) {
+  return {
+    reason: `plan-ids-unrebuildable: the checklist of planText carries ${problem}; nothing ran; fix the order so the ids read ac:1 to ac:N in line order and relaunch; see docs/consumer-reference.md (plan-ids-unrebuildable)`,
+  }
+}
 function frozenListAbsent() {
   return {
     reason: `frozen-list-absent: issue #${issue} has no published acceptance list and the branch ${expectedBranchName} is linked to it, so its pull request could not merge; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-absent)`,
   }
 }
 // Plan gate of the contract (#631): clears the pins, then -> the issues (a plan with no proof-command line has none).
+let artifactSeen = null // #804: the artifact the last checkProofLines read (null when none), for the items-file check at the plan gate
 async function checkProofLines(items, returnedPlan) {
   planDigestPinned = null
   commandsDigestPinned = null
+  artifactSeen = null
   if (proofLinesOf(returnedPlan) === '') return []
   if (!items.some((item) => typeof item.command === 'string' && item.command !== '')) return proofCommandIssues(items, returnedPlan, null, sha256Hex, planPath)
   let artifact = null
   if (simulate) artifact = { digest: null, linesDigest: sha256Hex(proofLinesOf(returnedPlan)) }
   else artifact = await readPlanArtifact()
   if (artifact === null) { trace.push('plan-artifact-unreadable'); return proofCommandIssues(items, returnedPlan, null, sha256Hex, planPath) }
+  artifactSeen = artifact
   const issues = proofCommandIssues(items, returnedPlan, artifact.linesDigest, sha256Hex, planPath)
   if (issues.length === 0) {
     commandsDigestPinned = commandsDigest(items, sha256Hex)
@@ -3724,6 +3841,8 @@ async function alreadyDoneGuard() {
 async function prWrite(op, label, round, argv) {
   let out = null
   prWriteFailure = null
+  // #806: a failed `frozen-list` write ends the run (plan-died after two failures); every other op is fail-open
+  const outcome = op === 'frozen-list' ? 'the run stops' : 'fail-open'
   try {
     const script = probeScriptPath('pr-write.sh')
     const arguments_ = [...argv, '--worktree', worktreePath, ...(repository ? ['--repo', repository] : [])]
@@ -3733,13 +3852,13 @@ async function prWrite(op, label, round, argv) {
       round,
       noReuse: true,   // a write is never replayed from a stored record (#85)
       gateCmd: true,   // a write runs only if the copied command hashes to the composed one (#212)
-      onFail: (reason) => { prWriteFailure = reason; log(`pr-write ${op} (${label}, round ${round}): probe failed (${reason}) — fail-open`); return null },
+      onFail: (reason) => { prWriteFailure = reason; log(`pr-write ${op} (${label}, round ${round}): probe failed (${reason}) — ${outcome}`); return null },
     })
     if (r && r.json && !r.json.error) out = r.json
-    else if (r) { prWriteFailure = 'unusable-result'; log(`pr-write ${op} (${label}, round ${round}): unusable result (${r.json && r.json.error}) — fail-open`) }
+    else if (r) { prWriteFailure = 'unusable-result'; log(`pr-write ${op} (${label}, round ${round}): unusable result (${r.json && r.json.error}) — ${outcome}`) }
   } catch (error) {
     prWriteFailure = 'probe-error'
-    log(`pr-write ${op} (${label}, round ${round}): failed (${error.message}) — fail-open`)
+    log(`pr-write ${op} (${label}, round ${round}): failed (${error.message}) — ${outcome}`)
   }
   if (out) log(`pr-write ${op} (${label}, round ${round}): ${out.result}${out.reason ? ' — ' + out.reason : ''}${out.detail ? ' (' + out.detail + ')' : ''}`)
   return out
@@ -4384,10 +4503,19 @@ if (after('plan', entryStage)) {
           absentIssues.push('The acceptance items carry commands but the plan has no `proof-command` line, so no box is bound to its command. Write one line `proof-command ac:<id>: <the item command>` at column 0 for each item that has a command, in item order, and no other line starting `proof-command `; see docs/consumer-reference.md (plan-not-conforming).')
         }
       }
+      artifactSeen = null
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
       // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
       const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenOwnBoxes, samAcceptanceItems, sam.listChangeReasons) : []
-      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues)
+      // #804: the items data file against the returned items, from the third line of the artifact read above (no second probe)
+      const fileIssues = itemEntries && artifactSeen && artifactSeen.itemsFile
+        ? frozenItemsFileIssues({ issue, entries: itemEntries, reasons: sam.listChangeReasons, line: artifactSeen.itemsFile, hash: sha256Hex })
+        : []
+      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues, fileIssues)
+      if (fileIssues.length > 0) {
+        trace.push(`plan-items-file-refused:${planPass}`)
+        log(`Plan-verification gate: ${fileIssues.length} items data file problem(s) found by the script — refusing without a plan-check call`)
+      }
       if (listIssues.length > 0) {
         trace.push(`frozen-list-reasons-refused:${planPass}`)
         log(`Plan-verification gate: ${listIssues.length} frozen-list problem(s) found by the script — refusing without a plan-check call`)
@@ -4656,6 +4784,11 @@ if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'revi
     publishedListInherited = true
     publishedListVersion = publishedList.version
     frozenListHeld = true
+  }
+  // #750: ids out of order or gapped, and no published list to replace them: no items could be rebuilt, refuse by name.
+  if (!publishedList) {
+    const idsProblem = planIdsProblem(planText)
+    if (idsProblem !== null) throw new Error(planIdsUnrebuildable(idsProblem).reason)
   }
   // #631: the proof commands of planText bind only when they hash to planRef.commandsDigest (no digest binds nothing).
   if (!publishedList && samAcceptanceItems && planReferenceArgument && planReferenceArgument.commandsDigest !== undefined) {

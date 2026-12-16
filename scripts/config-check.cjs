@@ -4,6 +4,7 @@
 // Warns when a project's .claude/pipeline.config.json is out of date for this engine (#398).
 // Single source of truth for "which keys are recommended, which are retired": the SessionStart hook and
 // /lgtmgate:deliver step 1 both run this script and show its output unchanged.
+// Also warns (#769, #770) about a rule file the engine refuses as agent context and about a commands.test that is not a command.
 // Read-only, stdlib only, no network, no model call, ALWAYS exit 0 (a failure is a warn line, never a throw).
 //
 // Usage: node scripts/config-check.cjs <path to .claude/pipeline.config.json>
@@ -12,6 +13,8 @@
 
 const fs = require('fs')
 const path = require('path')
+const { normalise, parseFrontmatter, checkContent } = require('./lib/agent-context-text.cjs')
+const { ownsName } = require('./lib/agent-context-lanes.cjs')
 
 // Keys the engine ignores today, with what replaces them.
 const RETIRED = [{ key: 'conventionsRule', replacement: 'agentContext["*"]' }]
@@ -56,6 +59,9 @@ function check(file) {
   }
   const environmentLine = environmentFileLine(file, config)
   if (environmentLine) lines.push(environmentLine)
+  const testLine = testCommandLine(config)
+  if (testLine) lines.push(testLine)
+  lines.push(...ruleFileLines(file, config))
   return { lines, retired, missing }
 }
 
@@ -85,6 +91,81 @@ function environmentFileLine(file, config) {
     // .git is a directory or unreadable: this is the main checkout
   }
   return 'warn: preflight.envSymlink is required but the repository has no .env file, so the first preflight stops the run after planning and development; fix before the run: set preflight.envSymlink to "ignore" in .claude/pipeline.config.json (or create the .env file at the repository root), then commit and push the config on the base branch with git'
+}
+
+// #770: a commands.test that is blank or starts with N/A cannot run, so check 3 of the preflight ends the run preflight-stuck.
+// Absent or non-string values are left to the engine (run-configured.cjs readCommand). No other value is judged.
+function testCommandLine(config) {
+  const value = config.commands && config.commands.test
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (trimmed !== '' && !/^n\/a(?![\w/])/i.test(trimmed)) return null
+  const shown = trimmed === '' ? 'empty' : JSON.stringify(value)
+  return `warn: commands.test is not a command (${shown}), so check 3 of the preflight cannot run it and the run ends preflight-stuck; fix before the run: set commands.test to the command that runs your suite (for a repository with no suite, a command that exits 0 such as true) in .claude/pipeline.config.json, then commit and push on the base branch`
+}
+
+// #769: rule files the engine would refuse. Candidates: agentContext paths and, with projectSpecifics, shared.md and the role files.
+const ROLE_NAMES = ['Mia', 'Sam', 'Nick', 'Morgan', 'Theo']
+const RULE_FILE_CEILING = 1024 * 1024
+
+function safeRulePath(candidate) {
+  if (typeof candidate !== 'string' || !candidate.endsWith('.md') || path.isAbsolute(candidate)) return false
+  return candidate.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
+}
+
+function agentContextPaths(config) {
+  const paths = []
+  const context = config.agentContext
+  if (context === null || typeof context !== 'object' || Array.isArray(context)) return paths
+  for (const list of Object.values(context)) {
+    if (Array.isArray(list)) paths.push(...list.filter(safeRulePath))
+  }
+  return paths
+}
+
+function specificsPaths(root, config) {
+  const specifics = config.projectSpecifics
+  if (typeof specifics !== 'string' || specifics.trim() === '') return []
+  const folder = specifics.replace(/\/+$/, '')
+  if (folder === '' || folder.split('/').some((segment) => segment === '' || segment === '.' || segment === '..') || path.isAbsolute(folder)) return []
+  let names
+  try {
+    names = fs.readdirSync(path.join(root, folder), { withFileTypes: true }).filter((entry) => !entry.isDirectory()).map((entry) => entry.name)
+  } catch (error) {
+    return []
+  }
+  const owned = names.filter((name) => name === 'shared.md' || ROLE_NAMES.some((role) => ownsName(role.toLowerCase(), name)))
+  return owned.map((name) => `${folder}/${name}`)
+}
+
+function refusalReasons(absolute) {
+  try {
+    const status = fs.lstatSync(absolute)
+    if (!status.isFile() || status.size > RULE_FILE_CEILING) return []
+    let text
+    try {
+      text = normalise(fs.readFileSync(absolute))
+    } catch (error) {
+      return ['invalid-utf8']
+    }
+    return checkContent(text).concat(parseFrontmatter(text).errors)
+  } catch (error) {
+    return []
+  }
+}
+
+function ruleFileLines(file, config) {
+  const directory = path.dirname(path.resolve(file))
+  if (path.basename(file) !== 'pipeline.config.json' || path.basename(directory) !== '.claude') return []
+  const root = path.dirname(directory)
+  const candidates = new Set([...agentContextPaths(config), ...specificsPaths(root, config)])
+  const lines = []
+  for (const candidate of candidates) {
+    const reasons = refusalReasons(path.join(root, candidate))
+    if (reasons.length === 0) continue
+    lines.push(`warn: rule file ${candidate} is refused as agent context (${reasons.join(', ')}), so its rules reach no agent; fix before the run: remove what the reason names from the file, or take it out of agentContext in .claude/pipeline.config.json, then commit and push on the base branch`)
+  }
+  return lines
 }
 
 function main() {

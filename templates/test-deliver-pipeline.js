@@ -8556,6 +8556,50 @@ await testCase('T533a plan-ready returns a planRef with the digest of the plan i
     || { ok: true }
 })
 
+// T750 (#750) — a relaunch whose planText holds ONE id-bearing checklist with ids that are not 1..N in line order is refused
+// by name before any agent runs (itemsFromPlan still gives null: its contract is unchanged); in id order it keeps working.
+const t750Plan = (ids) => '## Plan\n- [ ] step one: a task, not an acceptance item\n\n## Acceptance checklist\n' +
+  ids.map((id) => `- [ ] <!-- ac:${id} --> ${T182_ITEMS[(id <= 3 ? id : 3) - 1].humanGate ? '[human-gate] ' : ''}${T182_ITEMS[(id <= 3 ? id : 3) - 1].text}`).join('\n') + '\n'
+await testCase('T750a a planText with ids out of order or gapped is refused by name at entryStage dev, before any agent call', async () => {
+  const fns = t182Block()
+  if (!fns) return t182Skip('T750a')
+  const simulate = { morgan: [{ verdict: 'LGTM' }] }
+  const permuted = await t533Message({ mode: 'semi', entryStage: 'dev', planText: t750Plan([1, 3, 2]), simulate })
+  const gapped = await t533Message({ mode: 'semi', entryStage: 'dev', planText: t750Plan([1, 2, 4]), simulate })
+  const error1 = includes('permuted: reason name', String(permuted), 'plan-ids-unrebuildable')
+    || includes('permuted: ids found', String(permuted), 'ac:1, ac:3, ac:2')
+  const error2 = includes('gapped: reason name', String(gapped), 'plan-ids-unrebuildable') || includes('gapped: ids found', String(gapped), 'ac:1, ac:2, ac:4')
+  const error3 = String(permuted).includes('simulate fixture missing') ? { ok: false, msg: 'an agent was called before the refusal' } : null
+  const error4 = eq('itemsFromPlan unchanged for the permuted plan', fns.itemsFromPlan(t750Plan([1, 3, 2])), null)
+  return error1 || error2 || error3 || error4 || { ok: true }
+})
+await testCase('T750b a review relaunch with a planText in id order: only the human gate open ends ready-pending-human, boxes mapped by id', async () => {
+  const lines = t182Lines(T182_ITEMS)
+  const r = await run({
+    mode: 'semi',
+    entryStage: 'review',
+    prNumber: 750,
+    planText: t750Plan([1, 2, 3]),
+    simulate: {
+      morgan: [{
+        verdict: 'REQUIRED_CHANGES',
+        items: [lines[1]],
+        boxes: [{ id: 1, proven: true, proof: '0' }, { id: 2, proven: false, proof: '' }, { id: 3, proven: true, proof: 'failed=0' }],
+      }],
+    },
+  })
+  const error1 = eq('status', r.status, 'ready-pending-human')
+  const error2 = eq('proven box ids', (r.boxes || []).filter((b) => b.proven).map((b) => b.id), [1, 3])
+  return error1 || error2 || { ok: true }
+})
+await testCase('T750c out-of-order ids are refused at entryStage review too; a plan with no ids still runs', async () => {
+  const review = await t533Message({ mode: 'semi', entryStage: 'review', prNumber: 750, planText: t750Plan([2, 1, 3]), simulate: { morgan: [{ verdict: 'LGTM' }] } })
+  const error1 = includes('review: reason name', String(review), 'plan-ids-unrebuildable') || includes('review: ids found', String(review), 'ac:2, ac:1, ac:3')
+  const control = await run({ mode: 'semi', entryStage: 'dev', planText: t182PlanText(false), simulate: { morgan: [{ verdict: 'LGTM' }] } })
+  const error2 = eq('control: a plan with no ids still runs', control.status, 'ready')
+  return error1 || error2 || { ok: true }
+})
+
 // T749 (#749) — the plan-not-sound escalate carries the planRef of the plan artifact (placed here, not next to T54:
 // it reuses t533Sha and T77_CK, both defined later in the file).
 await testCase('T749 plan-not-sound escalate carries the planRef of the plan artifact (#749)', async () => {
@@ -8877,7 +8921,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const same = runScript(temporary, '7')
     fsm.writeFileSync(pathm.join(temporary, '.pipeline', 'plans', 'issue-7-sam.md'), art.replace('bash t.sh', 'bash t.sh '))
     const diff = runScript(temporary, '7')
-    const check6 = eq('lines digest equals the plan\'s', same, [sha(art), sha(lines2)])
+    const check6 = eq('lines digest equals the plan\'s, and a missing items data file is the third line (#804)', same, [sha(art), sha(lines2), 'FILE-ITEMS -'])
     const check7 = eq('one byte differs', diff[1] !== same[1], true)
     const check8 = eq('read failure (no file)', runScript(emptyDirectory, '7'), ['PLAN-DIGEST-ERROR'])
     const check8b = eq('a non-numeric argument', [runScript(temporary, '../7'), runScript(temporary, '')], [['PLAN-DIGEST-ERROR'], ['PLAN-DIGEST-ERROR']])
@@ -8885,7 +8929,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const check8d = eq('the engine holds no inline plan program', source.includes('PLAN_ARTIFACT_JS'), false)
     const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
     const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
-    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues)'), true)
+    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues, fileIssues)'), true)
     const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
     return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check8b || check8c || check8d || check9 || check10 || { ok: true }
   } finally {
