@@ -3704,6 +3704,19 @@ await testCase('T70c preflight.envSymlink ignore → check 1 omitted, aggregatio
   return error ? error : { ok: true }
 })
 
+// #879: the review-stage check-3 lines (test and baseline) carry --pr, so the script runs the command of the pull request's base ref.
+await testCase('check 3 line carries --pr', async () => {
+  const r = await run({
+    mode: 'auto',
+    config: { ...CONFIG, commands: { ...CONFIG.commands, test: 'echo suite' }, regressionGuard: { ...CONFIG.regressionGuard, baselineCmd: 'echo base' } },
+    simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
+  })
+  const p = r.preflightPromptPreview
+  const test = /run-configured\.cjs' test --worktree '[^']+' --pr [1-9][0-9]*\n/.test(p)
+  const baseline = /run-configured\.cjs' baseline --worktree '[^']+' --base '[^']+' --pr [1-9][0-9]*\n/.test(p)
+  return test && baseline ? { ok: true } : { ok: false, msg: `expected the test and baseline lines to end with --pr <n>, test=${test} baseline=${baseline}: ${JSON.stringify(p)}` }
+})
+
 await testCase('T70d preflight.envSymlink invalid value → throws under dryRun (zero agent spawns)', async () => {
   try {
     await run({
