@@ -3470,6 +3470,9 @@ function readyReplayResult(lines, token) {
 }
 // -> { replay: 'green' | 'none' } when the run is ready, else { reason, refusal, sandbox } of an escalation. A red in a sandbox,
 // or a step longer than a slice (exit 4 here means a slice that got no further), says nothing certain: same remedy, one reason.
+// #886: a refusal in a sandbox where no proof ran (network, version, prepare, an unnamed pre-check) gets its own reason,
+// replay-sandbox-refused. #860: an exit 3 after a named red outside a sandbox is a judge failure (no record posted), not a red
+// a Nick round can change: replay-judge-failed.
 function readyReplayVerdict(result) {
   if (!result) {
     return {
@@ -3484,9 +3487,24 @@ function readyReplayVerdict(result) {
   const refusal = (exit === 3 ? names[names.length - 1] : names[0]) || null
   const own = names.find((name) => ['replay-write', 'replay-config', 'replay-body'].includes(name))
   if (own) return { reason: own, refusal: own, sandbox }
-  if (exit === 4 || names.includes('replay-slice') || sandbox === 'yes') {
+  const proofRan = names.some((name) => ['replay-red', 'replay-timeout', 'replay-fixture', 'replay-hollow', 'replay-proof-wrong', 'replay-proof-wrong-twice'].includes(name))
+  if (exit === 4 || names.includes('replay-slice') || (sandbox === 'yes' && proofRan)) {
     return {
       reason: 'replay-sandbox-red',
+      refusal,
+      sandbox,
+    }
+  }
+  if (sandbox === 'yes') {
+    return {
+      reason: 'replay-sandbox-refused',
+      refusal,
+      sandbox,
+    }
+  }
+  if (exit === 3 && proofRan) {
+    return {
+      reason: 'replay-judge-failed',
       refusal,
       sandbox,
     }
