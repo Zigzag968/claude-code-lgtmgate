@@ -12,9 +12,13 @@
 #   3. the path is under the worktree root (hooks/lib-worktree-root.sh), or is exactly a sub-agent worktree
 #      <main tree>/.claude/worktrees/agent-<alnum> (the shape hooks/worktree-create.sh makes; no other name)
 #   4. the caller's cwd is neither the path nor inside it
+#      With no worktree root configured (env or config) only the default layout <main tree>/.claude/worktrees/<name> is accepted,
+#      on its branch worktree-<name> (#734)
 #   5. its class (scripts/lib/worktree-state.sh, #168) is merged, closed-unmerged or no-pr-empty. Never removed: detached,
 #      in-flight (a run in flight), dirty (uncommitted or untracked files), open-pr, unknown (PR lookup failed), ahead
 #      (commits ahead of the base and no PR)
+#   6. the optional frictionLog file (config key, path relative to the worktree) has no untreated entry (a `- [ ]` line)
+#   7. no live process has its working directory inside (lsof; an empty answer proves nothing under a sandbox, so it is no refusal)
 # Then: git worktree remove <path> (never --force) + git worktree prune; prints REMOVED <path>. The branch is then deleted
 # with git branch -d (never -D) in the main tree when the class is merged or the branch has no commit ahead of the base;
 # a refusal prints BRANCH-KEPT <branch> (<reason>), it is not an error. A closed-unmerged branch with commits is never touched.
@@ -98,14 +102,29 @@ if [ "$(dirname "$target")" = "$main_phys/.claude/worktrees" ]; then
     agent-*) agent_shape=1 ;;
   esac
 fi
+default_layout=0
 if [ "$agent_shape" -eq 0 ]; then
-  root="$(cd "$target" && resolve_worktree_root)"
-  [ -n "$root" ] || refuse "worktree root cannot be resolved (set LGTMGATE_WORKTREE_ROOT or worktreeRoot in pipeline.config.json)"
-  root_phys="$(cd "$root" 2>/dev/null && pwd -P || printf '%s' "$root")"
-  case "$target" in
-    "$root_phys"/*) ;;
-    *) refuse "$target is not under the worktree root $root_phys" ;;
-  esac
+  # #734: with no worktree root configured (env or config, absolute) the only accepted place is the default layout
+  # <main>/.claude/worktrees/<name>; the parent-directory fallback of resolve_worktree_root would accept any linked worktree.
+  configured=0
+  case "${LGTMGATE_WORKTREE_ROOT:-}" in /*) configured=1 ;; esac
+  if [ "$configured" -eq 0 ]; then
+    case "$(cd "$target" && resolve_config_value worktreeRoot)" in /*) configured=1 ;; esac
+  fi
+  if [ "$configured" -eq 0 ]; then
+    tbase="$(basename "$target")"
+    [ "$(dirname "$target")" = "$main_phys/.claude/worktrees" ] && case "$tbase" in -*|.*|*[!A-Za-z0-9._-]*) false ;; *) true ;; esac \
+      || refuse "$target is not under the default layout $main_phys/.claude/worktrees (no worktreeRoot configured)"
+    default_layout=1
+  else
+    root="$(cd "$target" && resolve_worktree_root)"
+    [ -n "$root" ] || refuse "worktree root cannot be resolved (set LGTMGATE_WORKTREE_ROOT or worktreeRoot in pipeline.config.json)"
+    root_phys="$(cd "$root" 2>/dev/null && pwd -P || printf '%s' "$root")"
+    case "$target" in
+      "$root_phys"/*) ;;
+      *) refuse "$target is not under the worktree root $root_phys" ;;
+    esac
+  fi
 fi
 
 branch=""
@@ -126,6 +145,8 @@ done <<EOF_PORCELAIN
 $porcelain
 EOF_PORCELAIN
 [ "$found" -eq 1 ] || refuse "$target is not a registered worktree"
+[ "$default_layout" -eq 0 ] || [ "$branch" = "worktree-$(basename "$target")" ] \
+  || refuse "$target is in the default layout but its branch is not worktree-$(basename "$target")"
 
 # Caller cwd must not be the target or inside it.
 here="$(pwd -P)"
@@ -144,6 +165,23 @@ case "$WT_CLASS" in
   ahead) refuse "class ahead: branch $branch has $WT_AHEAD commit(s) ahead of the base and no PR" ;;
   *) refuse "class $WT_CLASS: the PR state of branch $branch could not be read" ;;
 esac
+
+# Friction log (#633): the optional frictionLog key (a path relative to the worktree); an unchecked box line is an untreated entry.
+fl="$(cd "$target" && resolve_config_value frictionLog)"
+if [ -n "$fl" ]; then
+  case "$fl" in /*|*..*) refuse "frictionLog $fl must be a path relative to the worktree, without .." ;; esac
+  if [ -f "$target/$fl" ]; then
+    entry="$(grep -m1 -E '^[[:space:]]*[-*][[:space:]]+\[ \]' "$target/$fl" 2>/dev/null || true)"
+    [ -z "$entry" ] || refuse "friction log $fl has an untreated entry: $entry"
+  fi
+fi
+
+# Live process (#633): a positive lsof answer refuses. An empty answer, an error or no lsof is no refusal: under a sandbox
+# lsof cannot see the processes of others, so an empty answer proves nothing.
+if command -v lsof >/dev/null 2>&1; then
+  hit="$(lsof -b -w -a -d cwd -Fn 2>/dev/null | awk -v t="$target" 'substr($0,1,1)=="n"{p=substr($0,2); if (p==t || index(p, t "/")==1) {print p; exit}}' || true)"
+  [ -z "$hit" ] || refuse "a live process has its working directory inside the worktree (an empty lsof answer proves nothing under a sandbox)"
+fi
 
 git -C "$main_phys" worktree remove "$target" || refuse "git worktree remove failed for $target"
 git -C "$main_phys" worktree prune

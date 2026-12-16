@@ -59,16 +59,21 @@ wt_issue_of() {
 }
 
 # wt_inflight <main> <worktree> <issue>: rc 0 when a run is in flight on that worktree.
-# State file <main>/.pipeline/issue-<N>.json with status in-progress|plan|dev|review; with no state file or no issue
-# number, any file under <worktree>/.pipeline touched within supervision.staleMinutes (default 30).
+# State file issue-<N>.json, read in <main>/.pipeline and in <worktree>/.pipeline: status in-progress|plan|dev|review = in flight
+# (rc 0); at least one state file found and none non-terminal = finished (rc 1) whatever its age or the freshness of the files
+# around it (#633); no state file, or no issue number: any file under <worktree>/.pipeline touched within
+# supervision.staleMinutes (default 30).
 wt_inflight() {
-  local sf st mins=30 cfg v hit
+  local sf st mins=30 cfg v hit found=0 d
   if [ -n "$3" ]; then
-    sf="$1/.pipeline/issue-$3.json"
-    if [ -f "$sf" ]; then
+    for d in "$1" "$2"; do
+      sf="$d/.pipeline/issue-$3.json"
+      [ -f "$sf" ] || continue
+      found=1
       st="$(tr '\n' ' ' < "$sf" 2>/dev/null | grep -o '"status"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/')"
-      case "$st" in in-progress|plan|dev|review) return 0 ;; *) return 1 ;; esac
-    fi
+      case "$st" in in-progress|plan|dev|review) return 0 ;; esac
+    done
+    [ "$found" -eq 0 ] || return 1
   fi
   cfg="$1/.claude/pipeline.config.json"
   if [ -f "$cfg" ]; then
