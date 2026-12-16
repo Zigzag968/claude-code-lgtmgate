@@ -87,6 +87,10 @@
     "probe-123-pr-write-list-sync-r0": {
       "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=ed5986aa68152eff9de7156f2a0ec0429e93d12528f6e17951dc588dd5f25c5d json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=ed5986aa68152eff9de7156f2a0ec0429e93d12528f6e17951dc588dd5f25c5d json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
+    },
+    "probe-123-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
     }
   },
   "expect": {
@@ -109,7 +113,8 @@
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "artifact-proof-rejected:artifact-empty",
-      "probe:pr-write:haiku"
+      "probe:pr-write:haiku",
+      "probe:lines:haiku"
     ],
     "traceExact": true,
     "callLabels": [
@@ -127,7 +132,8 @@
       "probe-123-pr-state-window-start-r0",
       "morgan-pr-123-42-r0",
       "probe-123-pr-state-window-end-r0",
-      "probe-123-pr-write-run-state-escalate-r0"
+      "probe-123-pr-write-run-state-escalate-r0",
+      "probe-123-lines-plan-digest-r0"
     ]
   }
 }

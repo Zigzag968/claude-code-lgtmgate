@@ -100,6 +100,10 @@
     "probe-123-pr-write-run-state-needs-revision-r0": {
       "line": "PROBE name=pr-write exit=0 sha=7f3d4d799cc7c6d54da6c4ae4e65259c03e467e2b7d7f48d0f9ae2dae61eb4e2 cmd=341efe662edefac787722b11791bc214aa229a7f5c28b755ec5ab2628fa9abca json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":60}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=7f3d4d799cc7c6d54da6c4ae4e65259c03e467e2b7d7f48d0f9ae2dae61eb4e2 cmd=341efe662edefac787722b11791bc214aa229a7f5c28b755ec5ab2628fa9abca json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":60}"
+    },
+    "probe-123-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
     }
   },
   "expect": {
