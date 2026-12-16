@@ -131,6 +131,10 @@
     "probe-123-lines-ready-replay-r1": {
       "line": "PROBE name=lines exit=0 sha=3d767d5306d414dd019be062460dbe9baab49dfdb454df25cb5447b24f62599f cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-10-04T12:00:00Z.1 0 no 0 -\"]}",
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=3d767d5306d414dd019be062460dbe9baab49dfdb454df25cb5447b24f62599f cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-10-04T12:00:00Z.1 0 no 0 -\"]}"
+    },
+    "probe-123-lines-plan-digest-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
     }
   },
   "expect": {
@@ -155,7 +159,8 @@
       "probe:lines:haiku",
       "probe:lines:haiku",
       "replay:green",
-      "probe:pr-write:haiku"
+      "probe:pr-write:haiku",
+      "probe:lines:haiku"
     ],
     "traceExact": true,
     "logsInclude": [

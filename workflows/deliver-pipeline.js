@@ -25,6 +25,7 @@ export const meta = {
 // | `mode` | 'auto' (default) \| 'semi' \| 'manual' |
 // | `entryStage` | 'plan' (default) \| 'dev' \| 'review' (skip completed stages on crash-resume) |
 // | `proceedThrough` | last stage the Lead authorized to RUN on resume ('plan'\|'dev'\|'review'\|null). The pipeline PAUSES before any stage beyond it, in every mode (mode 'auto' without it runs through; #187). proceedThrough='plan' stops at plan-ready. Validated up front (#208): any other value escalates `invalid-proceedThrough`, nothing runs; echoed by dryRun. 'plan' is what resolves a design-step stop at entryStage='plan' (both triggers); a later stage does not. |
+// | `planRefAbsent` | result field (#933): a review-stage stop (needs-revision, escalate, preflight-stuck, `*-died`, ready-pending-human) with no pinned planRef carries `{reason, rebuild}`; `rebuild` is the full-form launch command to run as is (docs/consumer-reference.md, plan-ref-unavailable). |
 // | `planRef` | optional `{issue, digest, targets?, designStep?, lanes?}` (#533): the reference a plan-ready, dev-done or needs-revision result returns; the expansion hook (hooks/workflow-args-expand.sh) replaces it in place by `planText` = the bytes of the plan artifact when their sha256 equals `digest`, and the entry reads the script-written facts (`targets`, `designStep`, `lanes`) from the reference instead of from the text. Present without `planText` -> `unexpanded-reference`; `sha256(planText) !== digest` -> throws `plan-ref-mismatch` before any agent call. |
 // | `planText` | Sam's plan text, supplied on resume (entryStage='dev'\|'review') so the hand-off survives a crash without re-reading GitHub. If absent on resume, the plan is re-materialized from the artifact file (see planPath below). The `plan` of a plan-ready result carries script-written `targetFiles:` and `design-step: required` lines (beside `lanes:`) that the dev\|review entry reads; the on-disk artifact lacks them. |
 // | `resumeReason` | optional, null by default. Set by the Lead on an entryStage:'dev' relaunch that follows a status:'escalate', reason:'mergeable-conflicting' result (#170), to thread WHY the resume happens into Nick's prompt (#183) — otherwise Nick reasons only from branch/plan content. Allow-list deliberately narrow (one value today): a branch-mismatch or plan-stale escalate doesn't resolve by relaunching Nick with this same message. |
@@ -132,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.49', cutFrom: '6d4229c' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.51', cutFrom: '1f641a8' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -209,9 +210,30 @@ const STATUS = Object.freeze({
   'ready-pending-human': { status: 'ready-pending-human', resumable: true },
   'ready': { status: 'ready' },
 })
+// #933: set once the review stage knows its PR; a non-terminal review-stage stop then carries a planRef, or planRefAbsent
+// (reason + rebuild command). Declared before `const finish` like the lets above (null until the review block runs).
+let reviewStage = null
+const REVIEW_STOP_STATUSES = new Set(['needs-revision', 'escalate', 'review-died', 'preflight-died', 'preflight-stuck', 'ready-pending-human'])
+// Pure: why a review-stage stop has no planRef and the launch command that rebuilds it (full form, plan read from the artifact).
+// The command holds absolute paths and no environment variable (a session's Bash has no CLAUDE_PLUGIN_ROOT): the script is
+// the one of args.pluginRoot when given, else the worktree's own copy, as probeCommands does for probe-run.cjs.
+function planReferenceAbsentFor(issueNumber, pullRequest, worktree, base, pluginRootPath) {
+  const q = (x) => `'${String(x).split("'").join("'\\''")}'`
+  const plan = `${worktree}/.pipeline/plans/issue-${issueNumber}-sam.md`
+  const script = (pluginRootPath || worktree) + '/scripts/runtime/launch-args.cjs'
+  return {
+    reason: `the digest of .pipeline/plans/issue-${issueNumber}-sam.md could not be read, or no plan text was in hand, so no planRef was pinned; the artifact on disk is unchanged`,
+    rebuild: `node ${q(script)} --mode full --root ${q(worktree)} --ref ${q('origin/' + base)} --stage review --issue ${issueNumber} --pr ${pullRequest} --plan-file ${q(plan)}`,
+  }
+}
 const finish = async (outcome, extra = {}) => {
   if (runStateStarted) await runState(outcome.status)
-  return { buildStamp: BUILD_STAMP, ...(simulate ? { nickPromptPreview, provisionCmdPreview: provisionCommandPreview, preflightFixPromptPreview, prBodyPreview } : {}),
+  let planReferenceCarry = {}
+  if (reviewStage !== null && REVIEW_STOP_STATUSES.has(outcome.status) && outcome.planRef === undefined && extra.planRef === undefined) {
+    const reference = await planReferenceFor(samPlan ?? planText)
+    planReferenceCarry = reference ? { planRef: reference } : { planRefAbsent: planReferenceAbsentFor(issue, reviewStage.pr, worktreePath, baseBranch, pluginRoot) }
+  }
+  return { buildStamp: BUILD_STAMP, ...planReferenceCarry, ...(simulate ? { nickPromptPreview, provisionCmdPreview: provisionCommandPreview, preflightFixPromptPreview, prBodyPreview } : {}),
   ...(boxesMapped ? { boxes: boxesMapped } : {}),
   ...(specificsLine ? { specifics: specificsLine } : {}),
   ...(specificsOversize ? { specificsOversize } : {}),
@@ -5313,6 +5335,7 @@ if (after('review', entryStage)) {
     await updateStatus('Blocked')
     return finish(STATUS['escalate'], { reason: 'dev-stage-no-pr', issue, trace })
   }
+  reviewStage = { pr }   // #933: from here a review-stage stop carries planRef or planRefAbsent (see finish)
 
   // Branch-conformance guard, resume path (lgtmgate#45) — `entryStage:'review'` is the only
   // entryStage for which the Dev block above never ran in THIS process, so it is the only one that
@@ -6064,7 +6087,7 @@ if (after('review', entryStage)) {
     if (!onlyWordingBlockers(samAcceptanceItems, v.items, v.itemOwners)) return null
     trace.push(`checklist-wording-only:${roundNumber}`)
     log(`Checklist wording only: ${v.items.length} blocker(s), no code defect — needs-revision, no Nick round`)
-    const planReference = await planReferenceFor(samPlan)
+    const planReference = await planReferenceFor(samPlan ?? planText)
     return finish(STATUS['needs-revision'], { reason: 'checklist-wording-only', round: roundNumber, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), trace, decisionLog })
   }
 
@@ -6420,7 +6443,7 @@ if (after('review', entryStage)) {
       continue
     }
     if (gate('review', v.verdict)) {
-      const planReference = await planReferenceFor(samPlan)
+      const planReference = await planReferenceFor(samPlan ?? planText)
       const paused = { round, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), trace }
       if (v.replayOf) return finish(STATUS['needs-revision'], { reason: 'replay-red', ...paused, ...gatesOf(v.replayOf) })
       return finish(STATUS['needs-revision'], paused)
