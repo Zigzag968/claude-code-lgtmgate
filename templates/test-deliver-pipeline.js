@@ -6189,7 +6189,7 @@ await testCase('T479b READ_ONLY_CONFIRMATION_RULE is shared by Sam and the plan 
     includes('interpolated inside samScoutPrompt', scout, '${READ_ONLY_CONFIRMATION_RULE}'),
     // #727: the plan-check prompt is a function now; the (5) line interpolates its parameter, the call site passes the constant.
     includes('interpolated on the (5) line', planCheck, '${readOnlyRule}'),
-    includes('the call site passes the constant', source, 'planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted)'),
+    includes('the call site passes the constant', source, 'planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted, (text) => fence(\'plan\', text))'),
     includes('plan check returns the rewritten item', planCheck, 'put the REWRITTEN item'),
     eq('old remedy "Write this line in the artifact" occurrences', source.split('Write this line in the artifact').length - 1, 0),
     includes('pointer refusal names the plan field', source, 'is a summary/pointer, not the full plan'),
@@ -6694,7 +6694,7 @@ await testCase('T182h source: ACCEPTANCE_ITEMS_RULE once, the Nick note once, th
   const error2 = eq('nickBlockNote interpolations (Nick prompt)', count('${nickBlockNote(acceptanceBlock)}'), 1)
   const error3 = eq('morganBoxesNote interpolations (initial + re-review)', count('${morganBoxesNote(acceptanceBlock)}'), 2)
   // #727: the plan-check prompt is a function (planCheckPrompt): its site interpolates the `humanGateNote` parameter, the call site passes the constant.
-  const error4 = eq('HUMAN_GATE_CHECK_NOTE interpolations (plan-audit) + plan-check parameter and call site', [count('${HUMAN_GATE_CHECK_NOTE}'), count('${humanGateNote}'), count('planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted)')], [1, 1, 1])
+  const error4 = eq('HUMAN_GATE_CHECK_NOTE interpolations (plan-audit) + plan-check parameter and call site', [count('${HUMAN_GATE_CHECK_NOTE}'), count('${humanGateNote}'), count('planCheckPrompt(issue, samPlan, READ_ONLY_CONFIRMATION_RULE, HUMAN_GATE_CHECK_NOTE, itemEntries, accepted, (text) => fence(\'plan\', text))')], [1, 1, 1])
   const rule = source.split('\n').find((l) => l.startsWith('const ACCEPTANCE_ITEMS_RULE = ')) || ''
   const missing = ['acceptanceItems', '<!-- ac:N -->', '[human-gate]', 'a command written in its text is judged by the plan check'].filter((w) => !rule.includes(w))
   const error5 = missing.length ? { ok: false, msg: `ACCEPTANCE_ITEMS_RULE lacks ${JSON.stringify(missing)}` } : null
@@ -7698,7 +7698,11 @@ await testCase('T727c plan-check prompt for a plan with an unjustified mechanism
   if (!source) return t182Skip('T727c')
   const block = extractBetween(source, '// --- planCheckPrompt:start ---', '// --- planCheckPrompt:end ---')
   if (!block) throw new Error('planCheckPrompt:start/:end markers not found in the pipeline source')
-  const prompt = new Function(block + '\nreturn planCheckPrompt')()(727, T727_UNJUSTIFIED_PLAN, 'READ-ONLY-RULE', 'GATE-NOTE')
+  const sha = extractBetween(source, '// --- sha256Hex:start ---', '// --- sha256Hex:end ---')
+  const fenceBlock = extractBetween(source, '// --- fenceText:start ---', '// --- fenceText:end ---')
+  if (!sha || !fenceBlock) throw new Error('sha256Hex or fenceText markers not found in the pipeline source')
+  const { planCheckPrompt, fenceText } = new Function(sha + '\n' + fenceBlock + '\n' + block + '\nreturn { planCheckPrompt, fenceText }')()
+  const prompt = planCheckPrompt(727, T727_UNJUSTIFIED_PLAN, 'READ-ONLY-RULE', 'GATE-NOTE', undefined, null, (text) => fenceText('s', 'plan', text))
   const at = prompt.indexOf(T727_UNJUSTIFIED_PLAN)
   const criterion = prompt.indexOf('(6) MINIMALITY')
   const error1 = at >= 0 ? null : { ok: false, msg: 'the plan text does not reach the prompt' }
