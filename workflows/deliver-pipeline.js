@@ -2785,7 +2785,7 @@ function simFixture(role, round = 0, pullRequestNumber = null) {
       prNumber: nickFx.prNumber ?? pullRequestNumber ?? 999,
       branch: nickFx.branch ?? `${expectedBranchName}`,
       testsPass: nickFx.testsPass ?? true,
-      summary: '(sim)',
+      summary: nickFx.summary ?? '(sim)',
     }
   }
   if (role === 'preflight') {
@@ -5020,6 +5020,17 @@ if (after('review', entryStage)) {
     // No-PR terminal delivery — Nick can legitimately deliver without opening a PR
     // (e.g. the deliverables were pre-existing PRs). Only treat as terminal when the evidence is
     // there (tests green + a real summary); otherwise this stays the loud dev failure it always was.
+    // A placeholder result (#807) is Nick returning before the push and the draft PR, never a
+    // delivery: refused ahead of noPrDelivery, so testsPass:true + 'placeholder' is refused too.
+    const placeholderResult = typeof nick?.summary === 'string' &&
+      nick.summary.trim().toLowerCase() === 'placeholder'
+    if (placeholderResult) {
+      log('Review stage: nick returned a placeholder result with no PR — escalating')
+      trace.push('dev-placeholder-result')
+      await updateStatus('Blocked')
+      const leadAction = `Lead: Nick returned a placeholder before the push and the draft PR. Check \`git log\` and \`git status\` on ${expectedBranchName} and \`gh pr list --head ${expectedBranchName}\`, then relaunch with entryStage:"dev" (or entryStage:"review" + prNumber if the work is pushed). Keep every test command in the foreground, split under the tool timeout.`
+      return finish(STATUS['escalate'], { reason: 'dev-placeholder-result', issue, summary: nick.summary, leadAction, trace })
+    }
     const noPrDelivery = nick?.testsPass === true &&
       typeof nick?.summary === 'string' && nick.summary.trim().length > 0
     if (noPrDelivery) {

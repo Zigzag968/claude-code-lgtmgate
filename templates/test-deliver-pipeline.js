@@ -3614,6 +3614,28 @@ await testCase('nick delivers with prNumber:0 + testsPass:false → escalate dev
   return (error1 || error2 || error3) ? (error1 || error2 || error3) : { ok: true }
 })
 
+await testCase('placeholder dev result (prNumber:0, testsPass:false) → escalate dev-placeholder-result', async () => {
+  const r = await run({
+    mode: 'auto',
+    simulate: { sam: 'GO', nick: { prNumber: 0, testsPass: false, summary: 'placeholder' } },
+  })
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'dev-placeholder-result')
+  const error3 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'dev-placeholder-result', 'Blocked'])
+  return (error1 || error2 || error3) ? (error1 || error2 || error3) : { ok: true }
+})
+
+await testCase('placeholder dev result (prNumber:0, testsPass:true) → escalate dev-placeholder-result, never delivered-no-pr', async () => {
+  const r = await run({
+    mode: 'auto',
+    simulate: { sam: 'GO', nick: { prNumber: 0, testsPass: true, summary: ' Placeholder ' } },
+  })
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'dev-placeholder-result')
+  const error3 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'dev-placeholder-result', 'Blocked'])
+  return (error1 || error2 || error3) ? (error1 || error2 || error3) : { ok: true }
+})
+
 // preflight.envSymlink (#70) — gates HARD preflight check 1. Repo-local knob, numbered
 // T70a-T70d after the last local case (nick no-PR delivery).
 await testCase('T70a preflight.envSymlink default (unset) → required, byte-identical check 1', async () => {
