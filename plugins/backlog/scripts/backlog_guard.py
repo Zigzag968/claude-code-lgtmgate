@@ -1,7 +1,7 @@
 """PreToolUse guard: deny RAW `gh` label writes that touch an owned-axis label, deny a bare issue creation, deny an
 undeclared axis value in any mode but `off`, and ASK before an apply. Stdlib only, no I/O.
 
-Three independent rules, in `check`:
+Four independent rules, in `check`:
 
 1. **Namespace-touch** (modes `propose`, `write-supervised` only): a raw `gh issue create|edit` or `gh label
    create|edit|delete` naming a label of an owned axis (type, status, priority, exec, size) would bypass the
@@ -14,6 +14,11 @@ Three independent rules, in `check`:
    with a value NOT in `.claude/backlog.yml` is denied — including in `free`, which rule 1 never gates. This
    closes the REST bypass too (`gh api repos/.../issues/N/labels`, not just the `gh issue`/`gh label` shapes of
    rule 1). A free axis (no declared values, e.g. the default `area: []`) and any bare flag are out of scope.
+4. **Raw status PATCH** (modes `propose`, `write-supervised` only): a raw `gh api -X PATCH
+   repos/OWNER/REPO/issues/N -f status=...` writes the native issue status around the one class that may write it
+   (`backlog_gh.StatusGh`, reached through `set --status ready|inbox --apply`). Same modes as rule 1; `off` and
+   `free` allow. Limit: the guard reads the command text, so a JSON `--input` payload (or a command built from a
+   variable) is not seen; the real gate is the applier.
 
 The wrapper's own `gh` calls run in a child process of the plugin script, not through the Bash tool, so this
 guard never sees them. `check` is a regex pass over the raw command string (compound commands included), the
@@ -49,6 +54,12 @@ _POSITIONAL = re.compile(r"""^\s*("[^"]*"|'[^']*'|[^\s;&|-][^\s;&|]*)""")
 _BARE_ISSUE_CREATE = re.compile(r"(?:^|[^\w-])gh\s+issue\s+create\b")
 _API_LABEL_WRITE = re.compile(
     r"""(?:^|[^\w-])gh\s+api\b(?:\s+-X\s+\S+)?\s+["']?repos/[^\s"']+/(?:issues/\d+/labels|labels)\b(""" + _SEGMENT_END + ")"
+)
+_API_ANY = re.compile(r"(?:^|[^\w-])gh\s+api\b(" + _SEGMENT_END + ")")
+_API_ISSUE_PATH = re.compile(r"""["']?repos/[^\s"']+/issues/(?:\d+|\{\w+\})["']?(?=\s|$)""")
+_API_PATCH_METHOD = re.compile(r"""(?:^|\s)(?:-X\s*|--method(?:=|\s+))["']?PATCH\b""", re.IGNORECASE)
+_API_STATUS_FIELD = re.compile(
+    r"""(?:^|\s)(?:(?:-f|-F)\s*|(?:--raw-field|--field)(?:=|\s+))["']?status="""
 )
 _API_FIELD_FLAG = re.compile(r"""(?:-f|-F|--raw-field|--field)(?:=|\s+)("[^"]*"|'[^']*'|[^\s;&|]+)""")
 
@@ -105,6 +116,15 @@ def api_touched_labels(command: str) -> List[str]:
     return found
 
 
+def api_status_patch(command: str) -> bool:
+    """A raw `gh api` PATCH of an issue whose field list sets `status` (the native issue status)."""
+    for match in _API_ANY.finditer(command):
+        segment = match.group(1)
+        if _API_ISSUE_PATH.search(segment) and _API_PATCH_METHOD.search(segment) and _API_STATUS_FIELD.search(segment):
+            return True
+    return False
+
+
 def _taxonomy_violation(label: str, cfg) -> Optional[str]:
     """Doctrine rule 3: a label naming a declared axis with a value NOT in `.claude/backlog.yml`. A bare flag
     (no ':'), an axis outside the contract, or a free axis (no declared values) is out of scope: `None`."""
@@ -123,7 +143,7 @@ def _taxonomy_violation(label: str, cfg) -> Optional[str]:
 
 
 def check(command: str, cfg) -> Optional[str]:
-    """Return a denial reason, or None to allow. Three rules (see the module docstring); only mode `off` skips
+    """Return a denial reason, or None to allow. Four rules (see the module docstring); only mode `off` skips
     all of them."""
     if cfg.mode == "off":
         return None
@@ -138,6 +158,12 @@ def check(command: str, cfg) -> Optional[str]:
                     "Bare flags, auto:* and area:* labels are not affected."
                     % (label, cfg.mode, ", ".join(owned))
                 )
+    if cfg.mode in _GATED_MODES and api_status_patch(command):
+        return (
+            "backlog guard: a raw gh api PATCH of an issue status is denied in mode %s. The native status is written "
+            "by the backlog plugin only: `backlog_cli.py set --issue N --status ready|inbox --apply` "
+            "(status_source: native)." % cfg.mode
+        )
     if cfg.mode in ("write-supervised", "free") and getattr(cfg, "guard_issue_create", True) and _BARE_ISSUE_CREATE.search(command):
         return (
             "backlog guard: raw 'gh issue create' is denied in mode %s — the only qualified creation path is "

@@ -23,6 +23,7 @@ import re
 from typing import List, Optional, Sequence, Set
 
 from backlog_gh import MAX_DEP_LINKS, DepGh
+from backlog_config import NATIVE_ROLES
 from backlog_common import is_open, label_names, load_json_list, positive_int
 from backlog_lint import lint
 
@@ -35,8 +36,11 @@ def normalize_title(title: str) -> str:
 
 
 def final_labels(labels: Sequence[str], cfg) -> List[str]:
-    """The labels the issue would be created with: the requested ones plus the forced intake status."""
+    """The labels the issue would be created with: the requested ones plus the forced intake status (none with
+    `status_source: native`)."""
     out = list(dict.fromkeys(labels))
+    if cfg.status_source == "native":
+        return out  # the issue is created in the Backlog status by GitHub's default: no status label is set
     intake = cfg.role_label("intake")
     if intake not in out:
         out.append(intake)
@@ -68,7 +72,10 @@ def validate_intake(
     if len(title) > MAX_TITLE:
         codes.append("title-too-long")
 
-    intake = cfg.role_label("intake")
+    native = cfg.status_source == "native"
+    intake = None if native else cfg.role_label("intake")
+    if native and cfg.roles["intake"] != NATIVE_ROLES["intake"]:
+        codes.append("intake-status-not-backlog")  # a new issue is created in Backlog; `file` writes no status
     known = cfg.axis_label_names()
     free = cfg.free_namespaces()
     for label in dict.fromkeys(labels):
