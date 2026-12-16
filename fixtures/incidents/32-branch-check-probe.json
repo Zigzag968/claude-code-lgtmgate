@@ -33,13 +33,21 @@
     },
     "scout-issue-32-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] `npm test` passes",
+      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `npm test` passes\nproof-command ac:1: npm test\n",
       "rationale": "",
       "targetFiles": [
         "src/slugify.js"
       ],
       "absorbedIssues": [],
-      "acceptanceChecklist": "- [ ] `npm test` passes"
+      "acceptanceItems": [
+        {
+          "text": "`npm test` passes",
+          "humanGate": false,
+          "command": "npm test",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ]
     },
     "plan-check-32-1": {
       "verdict": "CONFORMING",
@@ -114,6 +122,18 @@
     "probe-32-lines-frozen-list-r0": {
       "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=5007923de49ef5d5994915bcc9b73010a1c88e4e099f6ee7a54775b972436691 json={\"lines\":[]}",
       "verify": "VERIFY ok linesha=77b3449965d8a3ef4ef46c44e70a5c6de1ee790625a094195de82662d607edde"
+    },
+    "probe-32-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=cefd97790c8584d29165dc5fdc8c7554640559fe436554e388fd3321233292f9 cmd=603312f152a639fab7cf9f2b45d883dfe74c4a08e6531a8b98d2b9e5012c89b5 json={\"lines\":[\"8ad082472ae623aaa70177c3316ca8a2c3b43a481cbbe1d3ab86babbe37c72da\",\"3fbe45a38312fadba1372ad8eb8bb994216777293a7a597fd35a36c52d6755ea\"]}",
+      "verify": "VERIFY ok linesha=78571d24b01bfcaac01f8c1cc6b19f0fb16b56361a5bbfdec89190b07e295ad9"
+    },
+    "probe-32-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=fde8909647d120ca26471617ea5b2c0df27b13eb365a876bc0f4c74f41957ecb json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=c0d5c82f031ff2bff4098b5ffc37ad92bc9d37c123069cbf37463c1239227599"
+    },
+    "probe-32-pr-write-frozen-list-v1-r1": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=fde8909647d120ca26471617ea5b2c0df27b13eb365a876bc0f4c74f41957ecb json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=c0d5c82f031ff2bff4098b5ffc37ad92bc9d37c123069cbf37463c1239227599"
     }
   },
   "expect": {

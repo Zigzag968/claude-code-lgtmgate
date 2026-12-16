@@ -33,13 +33,21 @@
     },
     "scout-issue-123-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] `npm test` passes",
+      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `npm test` passes\nproof-command ac:1: npm test\n",
       "rationale": "",
       "targetFiles": [
         "src/slugify.js"
       ],
       "absorbedIssues": [],
-      "acceptanceChecklist": "- [ ] `npm test` passes"
+      "acceptanceItems": [
+        {
+          "text": "`npm test` passes",
+          "humanGate": false,
+          "command": "npm test",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ]
     },
     "plan-check-123-1": {
       "verdict": "CONFORMING",
@@ -77,7 +85,14 @@
       "items": [],
       "ciGreen": true,
       "artifactProofs": [],
-      "itemOwners": []
+      "itemOwners": [],
+      "boxes": [
+        {
+          "id": 1,
+          "proven": true,
+          "proof": "(recorded) the command exits 0"
+        }
+      ]
     },
     "probe-123-pr-state-window-end-r0": {
       "line": "PROBE name=pr-state exit=0 sha=a2ecf0cc9d123582b92813d2aaafa231fa1201ab8e083ba1ff8d690d08376805 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",

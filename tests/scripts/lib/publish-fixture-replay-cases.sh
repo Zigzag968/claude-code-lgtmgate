@@ -68,6 +68,17 @@ smoke.args.pluginRoot = root
 const PROV = "probe-123-provision-provision-r0"
 const provCmd = `(SCRIPT="${root}/templates/provision-worktree.sh"; if [ -f "$SCRIPT" ]; then PROVISION_ENV_SYMLINK="required" bash "$SCRIPT" "${smoke.args.worktreePath}"; else echo "PROVISION-SKIPPED-NO-SCRIPT $SCRIPT (no provision.extraLinks configured - nothing to link)"; exit 0; fi) 2>&1`
 for (const k of ["line", "verify"]) smoke.calls[PROV][k] = smoke.calls[PROV][k].replace(/cmd=[0-9a-f]{64}/, "cmd=" + crypto.createHash("sha256").update(provCmd).digest("hex"))
+// #763: the plan returns items, so the frozen list is published (pr-write) and the merge-state read feeds the ready replay: both name the root
+const sha = (x) => crypto.createHash("sha256").update(x).digest("hex")
+const FROZEN = "bash \x27" + root + "/scripts/runtime/pr-write.sh\x27 frozen-list \x27--number\x27 \x27123\x27 \x27--version\x27 \x271\x27 \x27--digest\x27 \x276a68aae876e1a9ee4bdb9c5a250dc87651c9c86eaea0865492eb45d67569be2b\x27 \x27--branch\x27 \x27features/issue-123\x27 \x27--worktree\x27 \x27" + smoke.args.worktreePath + "\x27"
+const fe = smoke.calls["probe-123-pr-write-frozen-list-v1-r0"]
+fe.line = fe.line.replace(/cmd=[0-9a-f]{64}/, "cmd=" + sha(padForBase64(FROZEN)))
+fe.verify = fe.verify.replace(/linesha=[0-9a-f]{64}/, "linesha=" + sha(fe.line))
+const PRS = { "probe-123-pr-state-window-start-r0": " \x27--mint-nonce\x27 \x271\x27", "probe-123-pr-state-window-end-r0": " \x27--since\x27 \x272026-01-01T00:00:00Z\x27", "probe-123-pr-state-merge-r0": "" }
+for (const [label, tail] of Object.entries(PRS)) {
+  const prCmd = "bash \x27" + root + "/scripts/runtime/pr-state.sh\x27 \x27--pr\x27 \x2742\x27 \x27--worktree\x27 \x27" + smoke.args.worktreePath + "\x27" + tail
+  for (const k of ["line", "verify"]) smoke.calls[label][k] = smoke.calls[label][k].replace(/cmd=[0-9a-f]{64}/, "cmd=" + sha(prCmd))
+}
 const runDir = path.join(proj, "-proj", "sess1", "subagents", "workflows", runId)
 const recFile = path.join(proj, "-proj", "sess1", "workflows", runId + ".json")
 fs.mkdirSync(runDir, { recursive: true }); fs.mkdirSync(path.dirname(recFile), { recursive: true })

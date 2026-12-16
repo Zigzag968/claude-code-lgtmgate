@@ -29,7 +29,6 @@
         "docs/design-session-token.md"
       ],
       "absorbedIssues": [],
-      "acceptanceChecklist": "- [ ] <!-- ac:1 --> [human-gate] the maintainer picks option A or B in the one-pager",
       "acceptanceItems": [
         {
           "text": "the maintainer picks option A or B in the one-pager",
