@@ -167,6 +167,88 @@ json_config test commands 'VAR=/x env printf ok'
 run test --worktree "$WT"
 [ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = ok ] && ok "7b a command still runs as written" || bad "7b rc=$RC out='$(cat "$SCRATCH/out")'"
 
+# 8. --pr (#879): the command comes from the pull request's base ref, read over REST; a gh shim answers, never the network.
+# The shim prints $SCRATCH/base-ref for pulls/<n> and $SCRATCH/base-config.json for contents/..., exits 1 when $SCRATCH/gh-fail exists.
+mkdir -p "$SCRATCH/bin"
+cat > "$SCRATCH/bin/gh" <<'SHIM'
+#!/bin/sh
+[ -e "$SHIM_DIR/gh-fail" ] && { echo "gh: HTTP 503 (shim)" >&2; exit 1; }
+for last; do :; done
+case "$last" in
+  repos/\{owner\}/\{repo\}/pulls/*) cat "$SHIM_DIR/base-ref" ;;
+  repos/\{owner\}/\{repo\}/contents/*) cat "$SHIM_DIR/base-config.json" ;;
+  *) echo "gh shim: unexpected $last" >&2; exit 2 ;;
+esac
+SHIM
+chmod +x "$SCRATCH/bin/gh"
+ORIG_PATH="$PATH"
+export SHIM_DIR="$SCRATCH"
+PATH="$SCRATCH/bin:$PATH"
+printf 'main\n' > "$SCRATCH/base-ref"
+BASE_JSON='{"commands":{"test":"touch marker-base; echo base-suite; exit 7"},"regressionGuard":{"baselineCmd":"touch marker-base; echo \"$BASE_BRANCH\""}}'
+printf '%s' "$BASE_JSON" > "$SCRATCH/base-config.json"
+pr_refused() { # <label> <expected first stderr line> <args...>: refused, exact first line, no marker
+  local label="$1" want="$2"; shift 2
+  rm -f "$WT/marker" "$WT/marker-base"
+  run "$@"
+  if [ "$RC" -eq 125 ] && [ "$(head -n 1 "$SCRATCH/err")" = "run-configured: refused: $want" ] && [ ! -e "$WT/marker-base" ] && [ ! -s "$SCRATCH/out" ]; then ok "8 refused: $label"
+  else bad "8 not refused as expected: $label (rc=$RC, stderr='$(head -n 1 "$SCRATCH/err")')"; fi
+}
+
+# 8a. positive control: the worktree equals the base, the command runs and its exit code is the command's
+write_config "$BASE_JSON"
+rm -f "$WT/marker-base"
+run test --worktree "$WT" --pr 957
+[ "$RC" -eq 7 ] && [ "$(cat "$SCRATCH/out")" = base-suite ] && [ -e "$WT/marker-base" ] && ok "8a an unedited command runs with --pr, exit code 7 is the command's" || bad "8a rc=$RC out='$(cat "$SCRATCH/out")' err='$(cat "$SCRATCH/err")'"
+rm -f "$WT/marker-base"
+run baseline --worktree "$WT" --base main --pr 957
+[ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = main ] && ok "8a baseline with --pr exports the base ref as BASE_BRANCH" || bad "8a baseline rc=$RC out='$(cat "$SCRATCH/out")' err='$(cat "$SCRATCH/err")'"
+
+# 8b. the PR edits commands.test (to something that would run)
+write_config '{"commands":{"test":"touch marker; exit 0"},"regressionGuard":{"baselineCmd":"touch marker-base; echo \"$BASE_BRANCH\""}}'
+pr_refused "edited commands.test" 'commands.test of the worktree differs from the base ref main of pull request #957; land the edit on main first, then relaunch' test --worktree "$WT" --pr 957
+
+# 8c. the PR edits regressionGuard.baselineCmd
+write_config '{"commands":{"test":"touch marker-base; echo base-suite; exit 7"},"regressionGuard":{"baselineCmd":"touch marker; true"}}'
+pr_refused "edited regressionGuard.baselineCmd" 'regressionGuard.baselineCmd of the worktree differs from the base ref main of pull request #957; land the edit on main first, then relaunch' baseline --worktree "$WT" --base main --pr 957
+
+# 8d. the base branch named by the caller (or by an edited baseBranch) is not the PR's
+write_config "$BASE_JSON"
+pr_refused "--base evil while the base ref is main" '--base evil differs from the base ref main of pull request #957' baseline --worktree "$WT" --base evil --pr 957
+write_config '{"baseBranch":"evil","commands":{"test":"touch marker-base; echo base-suite; exit 7"}}'
+printf '%s' '{"baseBranch":"main","commands":{"test":"touch marker-base; echo base-suite; exit 7"}}' > "$SCRATCH/base-config.json"
+run test --worktree "$WT" --pr 957
+[ "$RC" -eq 7 ] && [ "$(cat "$SCRATCH/out")" = base-suite ] && ok "8d an edited baseBranch changes nothing for test: the base command runs" || bad "8d rc=$RC err='$(cat "$SCRATCH/err")'"
+printf '%s' "$BASE_JSON" > "$SCRATCH/base-config.json"
+
+# 8e. the edit is committed in the worktree; the PR base (the shim) still holds the old text, as after a push by name or by URL
+write_config '{"commands":{"test":"touch marker; exit 0"}}'
+git -C "$WT" add -A >/dev/null 2>&1; git -C "$WT" commit -q -m "edit commands.test"
+pr_refused "a committed edit" 'commands.test of the worktree differs from the base ref main of pull request #957; land the edit on main first, then relaunch' test --worktree "$WT" --pr 957
+
+# 8f. a relaunch is a second call: refused again, still nothing runs
+pr_refused "relaunch, second call" 'commands.test of the worktree differs from the base ref main of pull request #957; land the edit on main first, then relaunch' test --worktree "$WT" --pr 957
+
+# 8g. gh failing, an invalid base config, a key missing at the base: refused
+write_config "$BASE_JSON"
+: > "$SCRATCH/gh-fail"
+pr_refused "gh failing" 'cannot read the base ref of pull request #957: gh: HTTP 503 (shim)' test --worktree "$WT" --pr 957
+rm -f "$SCRATCH/gh-fail"
+printf '{not json' > "$SCRATCH/base-config.json"
+pr_refused "invalid JSON at the base" 'cannot read .claude/pipeline.config.json at the base ref main of pull request #957: invalid JSON' test --worktree "$WT" --pr 957
+printf '%s' '{"commands":{}}' > "$SCRATCH/base-config.json"
+pr_refused "key missing at the base" 'cannot read .claude/pipeline.config.json at the base ref main of pull request #957: commands.test is missing, not a string or blank' test --worktree "$WT" --pr 957
+printf '%s' "$BASE_JSON" > "$SCRATCH/base-config.json"
+
+# 8h. flag misuse
+pr_refused "--pr on build" '--pr is only for test or baseline' build --worktree "$WT" --pr 957
+pr_refused "--pr on format" '--pr is only for test or baseline' format --worktree "$WT" --pr 957
+pr_refused "--pr not numeric" '--pr must be a positive integer' test --worktree "$WT" --pr abc
+pr_refused "--pr zero" '--pr must be a positive integer' test --worktree "$WT" --pr 0
+pr_refused "--pr without a value" '--pr needs a value' test --worktree "$WT" --pr
+
+PATH="$ORIG_PATH"
+
 rm -rf "$SCRATCH"
 echo "[test-run-configured] passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
