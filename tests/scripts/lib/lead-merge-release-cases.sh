@@ -182,6 +182,12 @@ r2_prep r2-outside 'Refs #30' '' 'open type:bug'; r2_main_cfg "$D" "$R2_ENGINE";
 r2_merges "diff outside workflows/: merges"
 r2_prep r2-consumer 'Refs #30' '' 'open type:bug'; r2_branch "$D"; r2_go
 r2_merges "consumer repo (no engineRepo on main): merges"
+r2_prep r2-closed-refs 'Refs #30' '' 'closed type:bug'; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D"; r2_go
+r2_merges "closed issue named by Refs only (#961): not judged, merges"
+r2_prep r2-closed-closes 'Closes #30' '' 'closed type:bug'; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D"; r2_go
+r2_refused "closed issue named by a closing keyword (#961): still judged, refused"
+r2_prep r2-closed-both "$(printf 'Refs #30\nCloses #30')" '' 'closed type:bug'; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D"; r2_go
+r2_refused "closed issue named by Refs and by a closing keyword (#961): judged, refused"
 r2_prep r2-tamper 'Refs #30' '' 'open type:bug'; r2_main_cfg "$D" "$R2_ENGINE"; r2_branch "$D"
 ( cd "$D/work" && mkdir -p .claude && echo '{"engineRepo": false}' > .claude/pipeline.config.json && git add -A && git commit -qm "cfg off" && git push -q origin feat/x ) >/dev/null 2>&1
 r2_go
