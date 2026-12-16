@@ -23,7 +23,6 @@ trap 'rm -rf "$T"' EXIT
 PASS_N=0; FAIL_N=0
 ok()  { echo "PASS: $1"; PASS_N=$((PASS_N + 1)); }
 ko()  { echo "FAIL: $1"; FAIL_N=$((FAIL_N + 1)); }
-
 BASE="$T/base.js"
 cat > "$BASE" <<'JS'
 async function callAgent(role, prompt) {
@@ -36,7 +35,6 @@ async function run() {
   return /a/.test(out)
 }
 JS
-
 # run_r1 <branch-file> -> sets RC and OUT
 run_r1() {
   OUT="$(GUARDS_ONLY=r1 GUARDS_BASE_FILE="$BASE" GUARDS_BRANCH_FILE="$1" node scripts/guards.cjs 2>&1)"; RC=$?
@@ -44,19 +42,15 @@ run_r1() {
 expect_up() { # <label> <counter>
   if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qE "^R1 $2 base=[0-9]+ branch=[0-9]+ UP$"; then ok "$1"; else ko "$1 (rc=$RC) $OUT"; fi
 }
-
 # positive: identical file
 run_r1 "$BASE"
 if [ "$RC" -eq 0 ] && [ "$(echo "$OUT" | grep -c ' ok$')" -eq 3 ]; then ok "same counts -> exit 0, three ok lines"; else ko "same counts (rc=$RC) $OUT"; fi
-
 # negative: one more await agent( outside callAgent
 cp "$BASE" "$T/b1.js"; printf 'async function extra() { return await agent("p", {}) }\n' >> "$T/b1.js"
 run_r1 "$T/b1.js"; expect_up "extra await agent( outside callAgent -> agent-calls UP" agent-calls
-
 # negative: one more distinct simulate key
 cp "$BASE" "$T/b2.js"; printf 'const k = simulate.x\n' >> "$T/b2.js"
 run_r1 "$T/b2.js"; expect_up "new simulate.x key -> simulate-seams UP" simulate-seams
-
 # negative: a new simulate.probes.<key> (dotted, bracket, optional-chain forms) counts as a seam
 cp "$BASE" "$T/b2a.js"; printf 'const k = simulate.probes.brandNewSeamA\n' >> "$T/b2a.js"
 run_r1 "$T/b2a.js"; expect_up "new simulate.probes.x key -> simulate-seams UP" simulate-seams
@@ -362,6 +356,12 @@ if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q '^FAIL: sam-parity:.*follow-up issue
 sed 's/sub_issues/children/g' "$T/sam-ok.md" > "$T/sam-nosub.md"
 run_parity "$T/sam-nosub.md" "$T/sam-js-ok.md"
 if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q '^FAIL: sam-parity:.*agents/sam.md follow-up issue rule lacks sub_issues'; then ok "sam-parity: follow-up issue rule without sub_issues in the persona -> FAIL"; else ko "sam-parity follow-up sub_issues (rc=$RC) $OUT"; fi
+sed 's/--paginate//g' "$T/sam-ok.md" > "$T/sam-nopag.md"
+run_parity "$T/sam-nopag.md" "$T/sam-js-ok.md"
+if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q '^FAIL: sam-parity:.*agents/sam.md follow-up issue rule lacks --paginate on both listings'; then ok "sam-parity: follow-up issue rule without --paginate in the persona -> FAIL"; else ko "sam-parity follow-up paginate persona (rc=$RC) $OUT"; fi
+sed 's/--paginate//g' "$T/sam-js-ok.md" > "$T/sam-js-nopag.md"
+run_parity "$T/sam-ok.md" "$T/sam-js-nopag.md"
+if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q '^FAIL: sam-parity:.*workflows/deliver-pipeline.js follow-up issue rule lacks --paginate on both listings'; then ok "sam-parity: follow-up issue rule without --paginate in the workflow -> FAIL"; else ko "sam-parity follow-up paginate workflow (rc=$RC) $OUT"; fi
 printf '%s\nextra pipeline-followup:issue-<N> line\n' "$(cat "$T/sam-ok.md")" > "$T/sam-mark2.md"
 run_parity "$T/sam-mark2.md" "$T/sam-js-ok.md"
 if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q '^FAIL: sam-parity:.*agents/sam.md carries the follow-up marker [0-9]* times'; then ok "sam-parity: follow-up marker repeated in the persona -> FAIL"; else ko "sam-parity follow-up marker (rc=$RC) $OUT"; fi
