@@ -2750,7 +2750,8 @@ const t678Harness = (source, scripted, { isDeath = false } = {}) => {
   const names = ['sha256Hex', 'probeNotRun', 'base64Utf8', 'probeCommands']
   const blocks = names.map((n) => extractBetween(source, `// --- ${n}:start ---`, `// --- ${n}:end ---`))
   if (blocks.some((b) => !b)) return null
-  const retry = extractBetween(source, '// --- probeRetryable:start ---', '// --- probeRetryable:end ---') || ''
+  const retry = (extractBetween(source, '// --- probeRetryable:start ---', '// --- probeRetryable:end ---') || '') + '\n' +
+    (extractBetween(source, '// --- probeGateRefusal:start ---', '// --- probeGateRefusal:end ---') || '')
   const state = { calls: 0, logs: [], prompts: [] }
   const callAgentSafe = async (_name, prompt) => { state.prompts.push(prompt); const a = scripted[Math.min(state.calls, scripted.length - 1)]; state.calls += 1; return a }
   const body = source.slice(pStart, pEnd) + '\n' + blocks.join('\n') + '\n' + retry + '\n' + source.slice(pFrom, pUpTo) + '\nreturn probe'
@@ -2779,6 +2780,24 @@ await testCase('T678a probeRetryable(): truth table (#678)', async () => {
     ...gatedRetried.map((r) => eq(`${r} on a gated write is retried (#848)`, retryable(r, true), true)),
     ...[...other, 'unparseable-line'].map((r) => eq(`${r} on a gated write is not retried`, retryable(r, true), false)),
     ...other.map((r) => eq(`${r} is not retried`, retryable(r, false), false)),
+  ]
+  return checks.find(c => c) || { ok: true }
+})
+await testCase('T932a probeGateRefusal(): a gated write needs noReuse (#932)', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) {
+    log('SKIP — T932a: SUITE_ARGS.fpSource absent (suite not run via scripts/run-flow-suite.cjs)')
+    return { ok: true }
+  }
+  const blk = extractBetween(source, '// --- probeGateRefusal:start ---', '// --- probeGateRefusal:end ---')
+  if (!blk) return { ok: false, msg: 'probeGateRefusal block not found in pipeline source' }
+  const refusal = new Function(blk + '\nreturn probeGateRefusal')()
+  const checks = [
+    eq('gated + noReuse false is refused by name', refusal(true, false), 'gated-write-needs-no-reuse'),
+    eq('gated + noReuse true runs', refusal(true, true), null),
+    eq('ungated + noReuse false runs', refusal(false, false), null),
+    eq('ungated + noReuse true runs', refusal(false, true), null),
+    eq('probe() calls the guard with its own options', source.includes('probeGateRefusal(gateCommand, noReuse)'), true),
   ]
   return checks.find(c => c) || { ok: true }
 })
@@ -2827,7 +2846,7 @@ await testCase('T678c probe(): two copy-mismatches end fail-open naming the reas
     return { calls: h.state.calls, reasons }
   }
   const two = await probeRun([altered, altered])
-  const gated = await probeRun([altered, altered], { gateCmd: true })
+  const gated = await probeRun([altered, altered], { gateCmd: true, noReuse: true })
   const lineMismatch = await probeRun([{ line, verify: 'VERIFY ok line=' + line.replace('"src/a.js"', '"src/b.js"') }])
   const unparseableVerify = await probeRun([{ line, verify: '' }])
   const unparseableLine = await probeRun([{ line: '', verify: '' }])

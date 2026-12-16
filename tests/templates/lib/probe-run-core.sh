@@ -180,8 +180,19 @@ node "$PR" --label X --round 0 --out "$RT" --parser lines --call c0ffee000003 --
 RR="$(node "$PR" --label L --round 0 --out "$RT" --parser lines --call c0ffee000003 --cmd "$RCM")"
 ok=0
 case "$RR" in "PROBE name=lines exit=-1 "*) case "$RR" in *stale-earlier-launch*) ok=0 ;; *) ok=1 ;; esac ;; esac
-[ "$ok" = 1 ] && { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(r.stdout===""?0:1)' "$RT/L-r0.json" || ok=0; }
+[ "$ok" = 1 ] && { [ ! -e "$RT/L-r0.json" ] || ok=0; }
 check "[874] a first attempt under another label retires the record of an earlier launch, the replay is refused and prints nothing of it" "$ok"
+
+# [932] a replay-only refusal prints a refusal line and leaves the stored record of the first run untouched
+RF="$WORK/refuse932"; RFM="printf 'first-run\\n' >> $WORK/refuse932-marker"; : > "$WORK/refuse932-marker"
+RFD="$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "$RFM")"
+node "$PR" --label rf --round 0 --out "$RF" --parser lines --call c0ffee000032 --no-reuse --expect-cmd "$RFD" --cmd "$RFM" >/dev/null 2>&1
+RFS1="$(cksum < "$RF/rf-r0.json")"
+RFL="$(node "$PR" --label rf --round 0 --out "$RF" --parser lines --call c0ffee000032 --expect-cmd "$RFD" --cmd "${RFM}x" 2>"$WORK/refuse932-err")"
+RFS2="$(cksum < "$RF/rf-r0.json")"
+ok=0
+case "$RFL" in "PROBE name=lines exit=-1 "*) [ "$RFS1" = "$RFS2" ] && [ "$(wc -l < "$WORK/refuse932-marker" | tr -d ' ')" = 1 ] && command grep -F -q 'no command was run by this attempt' "$WORK/refuse932-err" && ok=1 ;; esac
+check "[932] a replay-only refusal leaves the stored record unchanged and prints that no command was run" "$ok"
 
 VC="$WORK/vcall"; VCA="$WORK/vcall-attest.jsonl"
 node "$PR" --label vc --round 0 --out "$VC" --parser lines --call c0ffee000004 --no-reuse --cmd "printf 'hi\\n'" >/dev/null
