@@ -80,7 +80,7 @@ fi
 
 if want bump-subject; then
   dep() { # <reviewed>: lm_dep_before_push with die stubbed, HEAD = the checkout
-    ( cd "$R" && die() { echo "$*" >&2; exit 1; } && PR=7 && LM_DEP_HEAD="$1" && LM_BASE_SHA="$(git rev-parse main)" && lm_dep_before_push ) >/dev/null 2>&1
+    ( cd "$R" && die() { echo "$*" >&2; exit 1; } && PR=7 && LM_DEP_HEAD="$1" && LM_BASE_SHA="$(git rev-parse main)" && export PR LM_DEP_HEAD LM_BASE_SHA && lm_dep_before_push ) >/dev/null 2>&1
   }
   scratch bump
   echo changed > "$R/p"; bump_files "$R"
