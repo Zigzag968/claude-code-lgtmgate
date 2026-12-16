@@ -73,7 +73,7 @@
 #      refusal. A valid green replay record on the same base, list, keys and tree stands for the run (#821): no command, no comment.
 #      Either way the commit status `lgtmgate/proof-replay` is then set on the pushed SHA (#822); a failed write only warns (`replay-status`).
 #      The commit status `lgtmgate/proof-replay` is not a CI check in any reading of step 6.
-#   6. wait until the PR reports the pushed sha with at least one check (bounded poll, cli/cli#7401), then ask whether
+#   6. no workflow and no required check (mode: no-ci, #771): no wait. Else wait until the PR reports the pushed sha with a check (bounded poll, cli/cli#7401), then ask whether
 #      the base requires status checks (#156: classic protection, then rulesets; HTTP 403/404 = none; any other answer
 #      refuses). Required (mode: required-checks): bounded wait for them to register, then a separately bounded wait
 #      (LEAD_MERGE_REQUIRED_POLL_MAX) until every required name the base lists is reported (a check behind `needs:` registers late), then
@@ -117,6 +117,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/post-merge-install.sh"
 # shellcheck source=lib/dependency-update.sh
 . "$SCRIPT_DIR/lib/dependency-update.sh"
+# shellcheck source=lib/no-ci-gate.sh
+. "$SCRIPT_DIR/lib/no-ci-gate.sh"
 
 MANIFEST=".claude-plugin/plugin.json"
 WORKFLOW="workflows/deliver-pipeline.js"
@@ -375,19 +377,6 @@ poll_max="${LEAD_MERGE_POLL_MAX:-30}"; poll_sleep="${LEAD_MERGE_POLL_SLEEP:-10}"
 req_poll_max="${LEAD_MERGE_REQUIRED_POLL_MAX:-180}"
 # The commit status of a replay record is not a CI check (#821): no reading below counts it.
 REPLAY_STATUS="lgtmgate/proof-replay"
-seen=0; n=0
-while [ "$n" -lt "$poll_max" ]; do
-  n=$((n + 1))
-  if gh pr view "$PR" -R "$REPO" --json headRefOid,statusCheckRollup 2>/dev/null | PUSHED="$pushed_sha" STATUS="$REPLAY_STATUS" python3 -c '
-import json, os, sys
-d = json.load(sys.stdin)
-checks = [c for c in d.get("statusCheckRollup") or [] if c.get("context") != os.environ["STATUS"]]
-sys.exit(0 if d.get("headRefOid") == os.environ["PUSHED"] and checks else 1)' 2>/dev/null; then
-    seen=1; break
-  fi
-  sleep "$poll_sleep"
-done
-[ "$seen" -eq 1 ] || die "PR #$PR never reported checks for $pushed_sha after $poll_max polls; not merging"
 # #156: `--required` only reports checks the base requires, through classic branch protection or a ruleset. A base with
 # neither (e.g. a private repo on GitHub Free: both APIs answer 403) never reports one, so decide the mode first.
 # Steps 3-4 merge the PR's base, so the probes ask about it too.
@@ -427,6 +416,29 @@ required = [c for r in rules if r.get("type") == "required_status_checks" for c 
 print("yes" if any(c.get("context") != os.environ["STATUS"] for c in required) else "no")' 2>/dev/null)" || verdict=""
   case "$verdict" in yes) return 0 ;; no) return 1 ;; *) return 2 ;; esac
 }
+# cli/cli#7401 poll (step 6 header): the PR head is the pushed sha with at least one reported check.
+wait_reported_check() {
+  local seen=0 n=0
+  while [ "$n" -lt "$poll_max" ]; do
+    n=$((n + 1))
+    if gh pr view "$PR" -R "$REPO" --json headRefOid,statusCheckRollup 2>/dev/null | PUSHED="$pushed_sha" STATUS="$REPLAY_STATUS" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+checks = [c for c in d.get("statusCheckRollup") or [] if c.get("context") != os.environ["STATUS"]]
+sys.exit(0 if d.get("headRefOid") == os.environ["PUSHED"] and checks else 1)' 2>/dev/null; then
+      seen=1; break
+    fi
+    sleep "$poll_sleep"
+  done
+  [ "$seen" -eq 1 ] || die "PR #$PR never reported checks for $pushed_sha after $poll_max polls; not merging"
+}
+# #771: no workflow and no required check (scripts/lib/no-ci-gate.sh): nothing will report, so no wait (mode no-ci).
+mode=""
+if lm_no_ci_repo; then
+  mode="no-ci"; echo "lead-merge: $REPO has no workflow and $base_branch requires no status checks (mode: no-ci); not waiting for a reported check"
+else
+  wait_reported_check
+fi
 # watch_head_checks (mode no-required-checks): `gh pr checks` has no name filter and rejects --watch with --json, so poll
 # the JSON. Scope = config.ciChecks when set (a name not reported yet is "missing", bounded by poll_max like the
 # registration race below), else every reported check. fail/cancel dies at once (--fail-fast); pending is waited out.
@@ -495,8 +507,8 @@ missing_required_checks() {
 }
 req=""
 if gh pr checks --help 2>&1 | grep -q -- --required; then req="--required"; fi
-mode="required-checks"
-if [ -n "$req" ]; then
+mode="${mode:-required-checks}"
+if [ -n "$req" ] && [ "$mode" != "no-ci" ]; then
   has_rc=0; base_requires_checks || has_rc=$?
   case "$has_rc" in
     0) ;;
@@ -505,7 +517,8 @@ if [ -n "$req" ]; then
     *) die "cannot tell whether $base_branch requires status checks; not merging" ;;
   esac
 fi
-if [ "$mode" = "no-required-checks" ]; then
+if [ "$mode" = "no-ci" ]; then :
+elif [ "$mode" = "no-required-checks" ]; then
   watch_head_checks
 else
   # Required checks can register after other workflows (CodeQL): `--required` then exits 1 with

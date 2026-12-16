@@ -205,6 +205,39 @@ D="$(setup nrc-never)"; cfg_ci "$D" '["ci","lint"]'
 FAKE_PROTECTION=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && ! grep -q 'pr merge' "$D/log" && grep -qF '(mode: no-required-checks)' "$D/out" && grep -qF 'lint' "$D/out" && grep -q 'never reported its checks' "$D/out" \
   && ok "no required checks, named check never reported: bounded die names the mode and the check" || bad "never reported (rc=$rc): $(tail -3 "$D/out")"
+# 11b2. no workflow and no required check (#771): mode no-ci skips the wait for a reported check; every doubt keeps it
+D="$(setup noci-merge)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF '(mode: no-ci)' "$D/out" && ! grep -q 'pr checks' "$D/log" && ! grep -q 'headRefOid' "$D/log" \
+  && ok "no workflow, no protection: mode no-ci merges with no reported check and no checks read" || bad "noci (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-ruleset)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=rulesetnoci FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF '(mode: no-ci)' "$D/out" \
+  && ok "no workflow, observed ruleset without a status check rule: mode no-ci" || bad "noci-ruleset (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-workflows)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+[ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" \
+  && ok "workflows present, no check ever reported: still refused" || bad "noci-workflows (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-required)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=ruleset FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+[ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out" \
+  && ok "no workflow but a required check: still refused" || bad "noci-required (rc=$rc): $(tail -3 "$D/out")"
+D="$(setup noci-othertype)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=rulesetother FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+[ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" \
+  && ok "no workflow, unrecognised ruleset rule type: fails closed, still refused" || bad "noci-othertype (rc=$rc): $(tail -3 "$D/out")"
+for w in error ratelimit; do
+  D="$(setup noci-$w)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=$w LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+  [ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" \
+    && ok "workflows read answers $w: not provably no CI, still refused" || bad "noci-$w (rc=$rc): $(tail -3 "$D/out")"
+done
+# 11b3. no check run and no commit status on the head and on the base head (#771); the plugin's own status is not a CI
+D="$(setup noci-replaystatus)"; FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=none404 FAKE_HEAD_CI=replay LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+[ "$rc" -eq 0 ] && grep -q 'pr merge 7 -R o/r --merge' "$D/log" && grep -qF '(mode: no-ci)' "$D/out" \
+  && ok "head carries only the plugin's replay status: mode no-ci" || bad "noci-replaystatus (rc=$rc): $(tail -3 "$D/out")"
+for c in "head run" "head status" "head error" "head truncated" "base run" "base status" "base error" "base truncated"; do
+  D="$(setup "noci-${c// /-}")"; v="${c#* }"
+  if [ "${c%% *}" = head ]; then export FAKE_HEAD_CI="$v"; else export FAKE_BASE_CI="$v"; fi
+  FAKE_ROLLUP='[]' FAKE_PROTECTION=none404 FAKE_WORKFLOWS=none404 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
+  unset FAKE_HEAD_CI FAKE_BASE_CI
+  [ "$rc" -ne 0 ] && grep -q 'never reported checks' "$D/out" && ! grep -q 'pr merge' "$D/log" && ! grep -qF '(mode: no-ci)' "$D/out" \
+    && ok "no workflow, $c: not provably no CI, still refused" || bad "noci-$c (rc=$rc): $(tail -3 "$D/out")"
+done
 D="$(setup req-mode-msg)"; FAKE_NOREQ=99 LEAD_MERGE_POLL_MAX=3 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && grep -qF '(mode: required-checks on main)' "$D/out" && ok "required checks never registered: timeout message names the mode" || bad "required-mode message (rc=$rc): $(tail -3 "$D/out")"
 
