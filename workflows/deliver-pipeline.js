@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.48', cutFrom: '4e83257' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.49', cutFrom: '6d4229c' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3347,6 +3347,11 @@ function probeRetryable(reason, gated) {
 }
 // --- probeRetryable:end ---
 
+// --- probeGateRefusal:start --- (#932, pure)
+// A gated write runs only with noReuse:true: a replay-only call (noReuse:false) can never run it, so it is refused by name.
+function probeGateRefusal(gated, noReuse) { return gated && !noReuse ? 'gated-write-needs-no-reuse' : null }
+// --- probeGateRefusal:end ---
+
 // --- base64Utf8:start --- (pure & self-contained: standard padded base64 of the UTF-8 bytes, one line; the runtime has no Buffer)
 // #212, #338: a command travels on a command line as ONE token a copier cannot reflow; probe-run decodes it
 // (--cmd-b64). Same UTF-8 byte loop as sha256Hex; no regex.
@@ -3696,6 +3701,7 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   if (!isSafeProbeToken(name) || !isSafeProbeToken(label)) {
     throw new Error(`probe: unsafe name/label (${JSON.stringify(name)} / ${JSON.stringify(label)})`)
   }
+  if (probeGateRefusal(gateCommand, noReuse)) throw new Error(`probe ${name}/${label}: ${probeGateRefusal(gateCommand, noReuse)}: a gated write runs only with noReuse:true`)
   const fail = (reason, stderr) => {
     if (onFail) return onFail(reason, stderr)
     throw new Error(`probe ${name}/${label}: ${reason}`)
