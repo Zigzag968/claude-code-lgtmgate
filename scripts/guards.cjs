@@ -83,7 +83,7 @@
 //      inherits GIT_DIR and friends from a hook. The rule lives in scripts/lib/git-scrub.cjs.
 //
 // Env (test seams, all optional)
-//   GUARDS_ONLY            comma list among r1,wired,guard-steps,version,parity,budgets,instructions,status,phases,init-stubs,audit,consumer-reference,canary-step,readme-contract,launch-bytes,git-scrub (default: all)
+//   GUARDS_ONLY            comma list among r1,wired,guard-steps,version,parity,budgets,instructions,status,phases,init-stubs,audit,consumer-reference,canary-step,readme-contract,launch-bytes,git-scrub,slice-trial,counter-tests (default: all)
 //   GUARDS_CONSUMER_BASELINE_BASE  base consumer-reference baseline file (default: git show origin/main:scripts/consumer-reference-baseline.json)
 //   GUARDS_BASE_YML        guards.yml used as the base for guard-steps (default: git show origin/main:.github/workflows/guards.yml)
 //   GUARDS_BASE_FILE       workflow file used as the base for R1 (default: git show origin/main:<file>)
@@ -114,7 +114,7 @@ const WORKFLOW = 'workflows/deliver-pipeline.js'
 const MANIFEST = '.claude-plugin/plugin.json'
 const GUARDS_YML = '.github/workflows/guards.yml'
 const DELIVER_MD = 'skills/deliver/SKILL.md'
-const ONLY = process.env.GUARDS_ONLY ? process.env.GUARDS_ONLY.split(',') : ['r1', 'wired', 'guard-steps', 'version', 'parity', 'budgets', 'instructions', 'status', 'phases', 'init-stubs', 'audit', 'consumer-reference', 'canary-step', 'readme-contract', 'launch-bytes', 'git-scrub']
+const ONLY = process.env.GUARDS_ONLY ? process.env.GUARDS_ONLY.split(',') : ['r1', 'wired', 'guard-steps', 'version', 'parity', 'budgets', 'instructions', 'status', 'phases', 'init-stubs', 'audit', 'consumer-reference', 'canary-step', 'readme-contract', 'launch-bytes', 'git-scrub', 'slice-trial', 'counter-tests']
 
 // Suites that are NOT named in guards.yml, each with its reason. Add a suite here only if it is
 // red on main (report it, do not wire it) or is run through another runner.
@@ -595,6 +595,6 @@ function checkReadmeContract() {
   if (found.length) { for (const problem of found) bad(problem); return }
   out('PASS: readme-contract: README.md keeps its sections, dynamic badges, test counts and configuration link; docs/configuration.md keeps the config rows and environment variables')
 }
-const CHECKS = { r1: checkR1, wired: checkWired, 'guard-steps': checkGuardSteps, version: checkVersion, parity: checkSamParity, budgets: checkDocumentBudgets, instructions: checkInstructionsWired, status: checkStatusTable, phases: checkPhaseTitles, 'init-stubs': checkInitStubs, audit: checkAudit, 'consumer-reference': checkConsumerReference, 'canary-step': checkCanaryStep, 'readme-contract': checkReadmeContract, 'launch-bytes': () => { failed += require('./lib/launch-bytes.cjs').run(ROOT, out) }, 'git-scrub': () => { failed += require('./lib/git-scrub.cjs').run(ROOT, out) } }
+const CHECKS = { r1: checkR1, wired: checkWired, 'guard-steps': checkGuardSteps, version: checkVersion, parity: checkSamParity, budgets: checkDocumentBudgets, instructions: checkInstructionsWired, status: checkStatusTable, phases: checkPhaseTitles, 'init-stubs': checkInitStubs, audit: checkAudit, 'consumer-reference': checkConsumerReference, 'canary-step': checkCanaryStep, 'readme-contract': checkReadmeContract, 'launch-bytes': () => { failed += require('./lib/launch-bytes.cjs').run(ROOT, out) }, 'git-scrub': () => { failed += require('./lib/git-scrub.cjs').run(ROOT, out) }, 'slice-trial': () => { failed += require('./lib/slice-trial.cjs').run(ROOT, out) }, 'counter-tests': () => { failed += require('./lib/counter-tests.cjs').check(ROOT, out) } }
 for (const [key, run] of Object.entries(CHECKS)) if (ONLY.includes(key)) run()
 process.exit(failed ? 1 : 0)
