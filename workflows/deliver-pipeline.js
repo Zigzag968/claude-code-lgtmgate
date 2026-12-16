@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.40', cutFrom: 'c0fd68f' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.41', cutFrom: '3453774' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1251,6 +1251,34 @@ function placeholderIn(command) {
   }
   return null
 }
+// #880: the replay runs `bash -o pipefail -c`. True when the unquoted command holds a single `|` (not `||`) and the box
+// expects a non-zero exit: a plain shell gives the last stage's exit, the replay the last failing stage's.
+function pipesWithNonZeroExit(command, expectedExit) {
+  if (!Number.isInteger(expectedExit) || expectedExit === 0) return false
+  const shape = unquotedShape(command)
+  for (let index = 0; index < shape.length; index++) {
+    if (shape[index] !== '|') continue
+    if (shape[index + 1] === '|') { index++; continue }
+    return true
+  }
+  return false
+}
+// #880: true when the word `mktemp` appears and the text up to the next `)`, `|`, `;`, `&`, newline or backtick names no
+// `TMPDIR` (the sandbox refuses a bare `mktemp`, which writes under /tmp).
+function bareMktemp(command) {
+  const shape = unquotedShape(command)
+  const stops = [')', '|', ';', '&', '\n', '`']
+  const isName = (c) => isLetter(c) || (c >= '0' && c <= '9') || c === '_' || c === '-' || c === '.'
+  for (let at = shape.indexOf('mktemp'); at >= 0; at = shape.indexOf('mktemp', at + 1)) {
+    const before = at === 0 ? '' : shape[at - 1]
+    const next = at + 6 >= shape.length ? '' : shape[at + 6]
+    if ((before !== '' && isName(before)) || !(next === '' || next === ' ' || next === '\t' || next === ')' || next === '`')) continue
+    let end = shape.length
+    for (let index = at + 6; index < shape.length; index++) { if (stops.includes(shape[index])) { end = index; break } }
+    if (!command.slice(at, end).includes('TMPDIR')) return true
+  }
+  return false
+}
 // #851: a `change` box that only READS files under `settings.testPaths` can never fail on the old version of the replay,
 // which overlays testPaths on the base (replay-hollow). Narrow on purpose: one simple command, a fixed read-only word list.
 const READ_ONLY_WORDS = ['grep', 'cat', 'head', 'tail', 'wc', 'test', '[', 'jq', 'diff', 'cmp', 'ls']
@@ -1280,6 +1308,8 @@ function planContractIssues(entries, testPaths = []) {
     if (command !== '' && hidesExitCode(command)) add('the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box')
     const placeholder = placeholderIn(command)
     if (placeholder !== null) add(`the command is not literal (\`${placeholder}\`): write the command exactly as it runs`)
+    if (command !== '' && pipesWithNonZeroExit(command, entry.expectedExit)) add('the command pipes into another command and expects a non-zero exit: the replay runs bash -o pipefail -c, where a pipeline exits with its last failing stage, not its last stage, so the box can be green in a plain shell and replay-red at merge; run the failing command alone (output to a file under $TMPDIR, then read it) or expect the exit the pipeline gives under pipefail')
+    if (command !== '' && bareMktemp(command)) add('the command calls mktemp with no path under $TMPDIR, which the sandbox refuses: write mktemp "${TMPDIR:-/tmp}/name.XXXXXX"')
     if (entry.type === 'change' && command !== '' && readsOnlyTestPaths(command, testPaths)) add('the command only reads files under testPaths, which the old version already holds, so it can never fail there (replay-hollow): prove the change with a command that runs or reads code outside testPaths')
   })
   return issues
@@ -4204,7 +4234,7 @@ function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries
 }
 // --- planCheckPrompt:end ---
 // #182: Sam's instruction for the checklist as data; ends the scout prompt (see validateAcceptanceItems for the refusals).
-const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command?, expectedExit?, type? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. Every item that is not a human gate carries `command` (the command that proves it), `expectedExit` (the exit code it must give on the final tree) and `type` (`change`: it must fail on the base; `non-regression`). The script refuses a missing one, a command that hides its exit code (a last `;` or `||` branch that is `true`, `:`, `echo` or `exit 0`) and a command holding a `<placeholder>`. The plan check also refuses a box whose result is read in the output of its command instead of its exit code, a `change` box whose command would succeed without the work, and a `non-regression` box whose command NAMES a path that the pull request adds. REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; test and build commands are replayable. A proof command only reads outside the clone, and a confirmation an authenticated GitHub read can decide is a command box, not a human gate. Anything else (a lasting write outside the clone, an action a person performs after the review, a judgement) is a human gate. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Do not return `acceptanceChecklist`.'
+const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command?, expectedExit?, type? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. Every item that is not a human gate carries `command` (the command that proves it), `expectedExit` (the exit code it must give on the final tree) and `type` (`change`: it must fail on the base; `non-regression`). The script refuses a missing one, a command that hides its exit code (a last `;` or `||` branch that is `true`, `:`, `echo` or `exit 0`) and a command holding a `<placeholder>`. The plan check also refuses a box whose result is read in the output of its command instead of its exit code, a `change` box whose command would succeed without the work, and a `non-regression` box whose command NAMES a path that the pull request adds. REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; test and build commands are replayable. A proof command only reads outside the clone, and a confirmation an authenticated GitHub read can decide is a command box, not a human gate. Anything else (a lasting write outside the clone, an action a person performs after the review, a judgement) is a human gate. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Proof commands are judged under the replay shell `bash -o pipefail -c` (a pipeline exits with its last failing stage): run each command planned that way; create a temporary file with `mktemp "${TMPDIR:-/tmp}/name.XXXXXX"`, never `mktemp` alone. Do not return `acceptanceChecklist`.'
 // #153: checklist lines (`- [ ]`) Sam returned in acceptanceChecklist that are absent from the
 // returned plan text. Pure string ops, no regex. Empty checklist => [] (nothing to compare).
 const planMissingChecklistLines = (plan, checklist) => {
