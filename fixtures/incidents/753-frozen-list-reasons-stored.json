@@ -45,7 +45,7 @@
     },
     "scout-issue-753-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the default locale is unchanged\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the default locale is unchanged\nproof-command ac:1: node check.cjs\nproof-command ac:2: node default.cjs\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -84,12 +84,16 @@
       "issues": []
     },
     "probe-753-lines-frozen-list-r0": {
-      "line": "PROBE name=lines exit=0 sha=06ae76f0f1b66853a9ddcbcee89477fe1738721deb08bb6beff51a4ae851a25f cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
-      "verify": "VERIFY ok linesha=160b0dd18ebd480361daa928794aa3119f1a8a7a957eb6c1e819f00bfd9142b5"
+      "line": "PROBE name=lines exit=0 sha=d5e533ed35f66fa176cf376ac49cbca1d6cbb523e0b652ba5671e95402624411 cmd=660995a7cd8c5b23d7823af4591159bfb6d5e9c66c6224302f4210c3bd01679d json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"the renderer rejects an unknown locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\"},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true}]}\"]}",
+      "verify": "VERIFY ok linesha=36507bddb6f55c4e9c97d2f9ae983a543b4fe40a986a3edf74bda665026e5415"
     },
     "probe-753-pr-write-frozen-list-v2-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=4feab7387a14c265d5d643475a51443f2e08f3a13880301db6ff1c752fd44132 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok linesha=c51863c8e8fa58a06af06973a89baff32c4b920a0542c9c1ad554e730790b264"
+      "line": "PROBE name=pr-write exit=0 sha=c4aaa9b7fa1c5c1e3a0d617dfc2b1deece8f1746574eae61b5dde39dc890b0c3 cmd=ded05eb4f21221be2aa22f1375d66c111d58178770c66ace08c3372f319e22bc json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=a97814d0455ab837910a02c949d49b7f4a501e6bae5d5341ca9656526d780810"
+    },
+    "probe-753-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=cc8b873a6161f002f1dff6a3e9d834ae568efe3bfbb37c24e3957222662da0f3 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"4dae5ac4b116c4dd080f52eb282f08d3b545797174894e989d8f5fed5b2e4175\",\"fc1b3230ef7ab87f586faa6e72bb0384b5fa5e5d4d0b1c25059c71f2f6f1a383\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=cc8b873a6161f002f1dff6a3e9d834ae568efe3bfbb37c24e3957222662da0f3 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"4dae5ac4b116c4dd080f52eb282f08d3b545797174894e989d8f5fed5b2e4175\",\"fc1b3230ef7ab87f586faa6e72bb0384b5fa5e5d4d0b1c25059c71f2f6f1a383\"]}"
     }
   },
   "expect": {
@@ -101,7 +105,7 @@
       "label": "probe-753-pr-write-frozen-list-v2-r0",
       "includes": [
         "pr-write.sh",
-        "58db74624a80acd14d57b7c49e26c96a91297547f1684a4ae4ccf26dd0cdc2ca"
+        "d6aa40a701fa78484de4171f85e9062a7e37df49bf6f721d915d2a9f8a7122fb"
       ]
     },
     "logsInclude": [
@@ -114,9 +118,8 @@
       "probe:provision-freshness:haiku",
       "probe:pr-write:haiku",
       "probe:lines:haiku",
-      "plan-proof-commands-absent:1",
-      "probe:pr-write:haiku",
       "probe:lines:haiku",
+      "probe:pr-write:haiku",
       "probe:pr-write:haiku"
     ]
   }

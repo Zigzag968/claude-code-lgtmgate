@@ -37,7 +37,7 @@
     },
     "scout-issue-779-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the label is formatted per locale\n- [ ] <!-- ac:2 --> the renderer rejects an unknown locale with a named error\n- [ ] <!-- ac:3 --> [human-gate] a person judges the wording\nproof-command ac:1: node check.cjs\nproof-command ac:2: node reject.cjs\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -77,12 +77,16 @@
       "verify": "VERIFY ok linesha=ae565922b12ca7c6645a944080483a44d3f12ef24f7a80796f2c6d17e7d1d53c"
     },
     "probe-779-pr-write-frozen-list-v1-r1": {
-      "line": "PROBE name=pr-write exit=0 sha=635a7aae94cd9b2a56a9f8af5801b6f4770d0270b5e124a3547b71b1b2bd19a0 cmd=dd4fffe66e4d1ce7da497ce1f8ddb6714bcc668c1113e716cfc63f0df7b35dc0 json={\"op\":\"frozen-list\",\"result\":\"failed\",\"reason\":\"readback-mismatch\",\"bytes\":null}",
-      "verify": "VERIFY ok linesha=bf3a07385bdec9a92df1be47c665684eecb6f0029fb2bf0bca955c30008039f2"
+      "line": "PROBE name=pr-write exit=0 sha=635a7aae94cd9b2a56a9f8af5801b6f4770d0270b5e124a3547b71b1b2bd19a0 cmd=6639f2a8b4503f5401473b89bb4d44a7258a2736167842450b71fa76c64ce513 json={\"op\":\"frozen-list\",\"result\":\"failed\",\"reason\":\"readback-mismatch\",\"bytes\":null}",
+      "verify": "VERIFY ok linesha=275d028814e2344c14b84d3f64118efa61bfc83092146b6c237801c0feb3b200"
     },
     "probe-779-pr-write-run-state-plan-died-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=7a16cdf5da00b7e7b5ae674ae61a4c282d90a58e24ee3b5ad9125dab250f7369 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",
       "verify": "VERIFY ok linesha=68483062fbd39d19f2de8d75a100051e46de0baa1d7a80388eacb702495df670"
+    },
+    "probe-779-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=dd793a0f795c9546693e15d30aac81e9ec820ecb0579637bd9de1a5135cc4881 cmd=8184972b7d7865532b4128407e001687a2849a7cafce30b174dec8a5da5987b5 json={\"lines\":[\"c75c7a1bf34adbe45cf4258aa507eb69e2820fbd6cf0a98626a7249dbeb9d43b\",\"f95c9bba9f801447f4c78f29c56db117879534a45a99808efd7ad0d9de957e28\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=dd793a0f795c9546693e15d30aac81e9ec820ecb0579637bd9de1a5135cc4881 cmd=8184972b7d7865532b4128407e001687a2849a7cafce30b174dec8a5da5987b5 json={\"lines\":[\"c75c7a1bf34adbe45cf4258aa507eb69e2820fbd6cf0a98626a7249dbeb9d43b\",\"f95c9bba9f801447f4c78f29c56db117879534a45a99808efd7ad0d9de957e28\"]}"
     }
   },
   "expect": {
