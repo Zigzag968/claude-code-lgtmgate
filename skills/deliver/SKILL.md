@@ -179,7 +179,7 @@ resolved `ready`/`no-go`/`escalate`), do a check-in pass rather than silently ab
 - The engine writes the run's state file itself (`docs/supervision.md`, "Who writes the state file"), in the main checkout: no Lead action, and a run with no such file has not got past provisioning.
 
 ### R2 fixture rule
-- The Lead passes `issueType` in the Workflow args, taken from the issue's `type:*` label (e.g. `bug`, `feature`, `chore`); omit it when unknown (= not a bug).
+- In the engine repo the Lead does not type `issueType`: `scripts/runtime/launch-args.cjs` prints it from the issue's `type:*` label (e.g. `bug`, `feature`, `chore`) when `--issue` is given; `--issue-type <name>` overrides it, and no label prints none (= not a bug). The merge gate and the ready replay read the labels and the real diff regardless (#851).
 - Workflow JS computes `r2Applies` = `issueType` equals `r2Scope.issueType` AND a Sam target file starts with one of `r2Scope.paths` (the `r2Scope` key of `.claude/pipeline.config.json`, also read by `scripts/lead-merge.sh`'s R2 gate, #200) AND `config.engineRepo` is true (this plugin's own repo); a consumer run never carries the item. Nick is never asked to judge it.
 - When it applies, Nick's Dev-stage prompt carries the acceptance item: `fixtures/incidents/<issue>-*.json` present, replayed red on base and green on branch by `scripts/run-offline.cjs`.
 - For a bug in a pure engine function (a `// --- <name>:start ---` block), the `fixtures/incidents/<issue>-*.json` fixture may be function-level (`blocks` + `cases`, see `fixtures/README.md`), replayed by the same `--fp` swap.

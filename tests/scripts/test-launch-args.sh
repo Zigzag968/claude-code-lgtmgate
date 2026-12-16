@@ -98,6 +98,42 @@ mkdir -p "$TMP/plain/.claude"
 cp "$TREE/.claude/pipeline.config.json" "$TMP/plain/.claude/pipeline.config.json"
 refused "a root that is not a git tree is refused" --root "$TMP/plain" --stage plan
 
+# #851: issueType is printed by the launch itself for the engine repo (its r2Scope.issueType), read from the issue's type:* label.
+# A fake gh first on PATH logs its calls and prints the labels it is told to; no network.
+FAKEBIN="$TMP/fakebin"; mkdir -p "$FAKEBIN"
+cat > "$FAKEBIN/gh" <<'GHEOF'
+#!/bin/sh
+echo "$*" >> "$GH_LOG"
+[ "${GH_FAIL:-0}" = "1" ] && exit 1
+printf '%s\n' "${GH_LABELS:-type:bug,priority:high}"
+GHEOF
+chmod +x "$FAKEBIN/gh"
+export GH_LOG="$TMP/gh.log"
+mkdir -p "$TMP/eng/.claude" "$TMP/con/.claude"
+printf '{"engineRepo":true,"r2Scope":{"issueType":"bug","paths":["workflows/"],"fixtureDir":"fixtures/incidents"}}\n' > "$TMP/eng/.claude/pipeline.config.json"
+printf '{}\n' > "$TMP/con/.claude/pipeline.config.json"
+OLDPATH="$PATH"; PATH="$FAKEBIN:$PATH"
+: > "$GH_LOG"
+run --root "$TMP/eng" --issue 5 --issue-type feature
+check "[851] --issue-type is printed and no gh call is made" 'a.issueType === "feature" && Object.keys(a).slice(-1)[0] === "issueType"'
+if [ ! -s "$GH_LOG" ]; then ok "[851] --issue-type: gh not called"; else bad "[851] --issue-type: gh was called"; fi
+run --root "$TMP/eng" --issue 5
+check "[851] an engine repo with --issue reads the type:* label of the issue" 'a.issueType === "bug"'
+if command grep -F 'issues/5' "$GH_LOG" >/dev/null; then ok "[851] the label read targets the issue"; else bad "[851] the label read does not target the issue"; fi
+GH_LABELS="priority:high,type:chore,type:bug" run --root "$TMP/eng" --issue 5
+check "[851] the first type:* label wins" 'a.issueType === "chore"'
+GH_LABELS="priority:high" run --root "$TMP/eng" --issue 5
+check "[851] no type:* label: no issueType key" '!("issueType" in a)'
+run --root "$TMP/eng"
+check "[851] engine repo without --issue: no issueType key" '!("issueType" in a)'
+: > "$GH_LOG"
+run --root "$TMP/con" --issue 5
+check "[851] consumer repo: no issueType key" '!("issueType" in a)'
+if [ ! -s "$GH_LOG" ]; then ok "[851] consumer repo: gh not called"; else bad "[851] consumer repo: gh was called"; fi
+GH_FAIL=1 refused "[851] a failed label read is refused" --root "$TMP/eng" --issue 5
+if command grep -F 'see docs/consumer-reference.md (entry --issue-type)' "$TMP/err" >/dev/null; then ok "[851] a failed label read: the message ends with the pointer"; else bad "[851] a failed label read: no pointer"; fi
+PATH="$OLDPATH"
+
 # The builders must ignore the repo-scoped git variables a git hook exports (the pre-commit hook runs this suite).
 HOST="$TMP/host"
 git init -q "$HOST"
