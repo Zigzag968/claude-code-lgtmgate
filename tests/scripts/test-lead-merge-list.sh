@@ -181,6 +181,8 @@ if sect contract; then
   contract_case no-type '[{"id":1,"text":"the tests pass","humanGate":false,"expectedExit":0,"command":"bash t.sh"},{"id":2,"text":"Alex confirms the wording","humanGate":true}]' "item 1: lacks a type"
   contract_case hidden-exit '[{"id":1,"text":"the tests pass","humanGate":false,"expectedExit":0,"type":"change","command":"bash t.sh; exit 0"},{"id":2,"text":"Alex confirms the wording","humanGate":true}]' "item 1: the command hides its exit code"
   contract_case placeholder '[{"id":1,"text":"the tests pass","humanGate":false,"expectedExit":0,"type":"change","command":"bash <test-file>"},{"id":2,"text":"Alex confirms the wording","humanGate":true}]' "item 1: the command is not literal"
+  contract_case pipe-nonzero '[{"id":1,"text":"the tests pass","humanGate":false,"expectedExit":2,"type":"change","command":"(echo x; exit 2) 2>&1 | command grep -F x"},{"id":2,"text":"Alex confirms the wording","humanGate":true}]' "item 1: the command pipes into another command and expects a non-zero exit"
+  contract_case mktemp-bare '[{"id":1,"text":"the tests pass","humanGate":false,"expectedExit":0,"type":"change","command":"f=$(mktemp) && test -n \"$f\""},{"id":2,"text":"Alex confirms the wording","humanGate":true}]' "item 1: the command calls mktemp with no path under \$TMPDIR"
   # a resumed run: a list published before the contract fields existed (text and gate only) is refused, each box named
   contract_case resumed '[{"id":1,"text":"the tests pass","humanGate":false},{"id":2,"text":"the guards pass","humanGate":false},{"id":3,"text":"Alex confirms the wording","humanGate":true}]' "item 2: lacks a command"
   lrun c-good features/issue-9 "$BASE/linked.md" "$BASE/good1.json"
