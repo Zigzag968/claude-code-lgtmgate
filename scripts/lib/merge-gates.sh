@@ -149,6 +149,9 @@ lm_gate_self_reference() {
 # workflows/ is still a change there; a fixture moved in is still an addition). Only the exact line the bump writes
 # (`const BUILD = { plugin: 'lgtmgate', version: '<semver>', cutFrom: '<literal>' }`) is not a workflows/ change (a re-run after a
 # partial run carries that bump). Issue numbers are normalised (#030 = 30). Local tests first: no gh call unless engine holds.
+# An issue named only by Refs that is already closed is not judged (#961); a closing keyword is always judged, open or closed, an
+# open issue named by Refs is judged, the same issue named both ways is judged, a failed read refuses. Limit written: an issue
+# closed by hand while the fixing PR names it by Refs only is not judged.
 r2_fail() { echo "FAIL: r2-waiver: $*" >&2; die "PR #$PR R2 waiver not declared; nothing bumped, nothing merged"; }
 # r2_fixtures_of <tip> <n>: the files fixtures/incidents/<n>-<name>.json (that exact path, no subfolder) the PR added or modified
 # between the base and <tip>, NUL-separated. `-z` keeps non-ASCII names unquoted; renames are split into their parts.
@@ -228,7 +231,7 @@ lm_r2_waived() {
 
 lm_gate_r2_waivers() {
   local body="$1" pr_head="$2" lm_tmp="$3"
-  local r2_engine r2_wf_tips r2_wf r2_refs r2_seen n info t covered fx r2_scope p
+  local r2_engine r2_wf_tips r2_wf r2_refs r2_closing r2_norm r2_seen n info t covered fx r2_scope p
   r2_type=""; r2_dir=""; r2_paths=()
   r2_engine=0
   if git show "origin/$LM_DEFAULT:.claude/pipeline.config.json" > "$lm_tmp/base-config.json" 2>/dev/null \
@@ -251,12 +254,18 @@ EOP
   [ -n "$r2_wf_tips" ] || return 0
   r2_refs="$({ printf '%s\0' "$body"; git log -z --format=%B $lm_tips "^origin/$LM_BASE"; } \
     | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?' all "$REPO")" || die "cannot parse issue references"
+  r2_closing="$({ printf '%s\0' "$body"; git log -z --format=%B $lm_tips "^origin/$LM_BASE"; } \
+    | issue_refs 'close[sd]?|fix(?:e[sd])?|resolve[sd]?' all "$REPO")" || die "cannot parse issue references"
+  r2_norm=" "
+  for n in $r2_closing; do r2_norm="$r2_norm$(printf '%s' "$n" | sed -E 's/^0+([0-9])/\1/') "; done
+  r2_closing="$r2_norm"
   r2_seen=" "
   for n in $r2_refs; do
     n="$(printf '%s' "$n" | sed -E 's/^0+([0-9])/\1/')"   # #030 is issue 30 for the API and for the fixture name
     case "$r2_seen" in *" $n "*) continue ;; esac
     r2_seen="$r2_seen$n "
     info="$(gh api "repos/$REPO/issues/$n" --jq '.state + " " + ([.labels[].name] | join(","))')" || r2_fail "cannot read issue #$n"
+    case "${info%% *}" in closed) case "$r2_closing" in *" $n "*) ;; *) continue ;; esac ;; esac   # #961: closed and named by Refs only = not judged
     case ",${info#* }," in *",type:$r2_type,"*) ;; *) continue ;; esac
     if lm_r2_waived "$n"; then continue; fi
     for t in $r2_wf_tips; do   # every tip that changes workflows/ carries its own valid fixture
