@@ -83,16 +83,24 @@ case "$1 $2" in
   "api user") # the account of the replay record (#821): `gh api user --jq .login`; FAKE_LOGIN=unreadable errors
     [ "${FAKE_LOGIN:-lead}" != unreadable ] || { echo "gh: HTTP 502" >&2; exit 1; }
     echo "${FAKE_LOGIN:-lead}" ;;
-  "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit | replayonly | rulesetreplay
+  "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit | replayonly | rulesetreplay | rulespaged (#962: classic = none, the rules on two pages)
     case "$2" in */protection*) ;; *) # the branch read of the no-CI gate (#771), `--jq .protected`: FAKE_BRANCH_READ = true | false | 403 | 404 | 500 | empty; default follows FAKE_PROTECTION (a protection or a ruleset = true)
+      case "${2#repos/o/r/branches/}" in */*) # #962: a base name that still holds a slash is another path (only the encoded name is the branch)
+        echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac
       br="${FAKE_BRANCH_READ:-}"
-      if [ -z "$br" ]; then case "${FAKE_PROTECTION:-classic}" in classic|classic2|replayonly|ruleset|rulesetreplay) br=true ;; *) br=false ;; esac; fi
+      if [ -z "$br" ]; then case "${FAKE_PROTECTION:-classic}" in classic|classic2|replayonly|ruleset|rulesetreplay|rulespaged) br=true ;; *) br=false ;; esac; fi
       case "$br" in
         true|false) echo "$br"; exit 0 ;;
         empty) exit 0 ;;
         404) echo '{"message":"Branch not found","status":"404"}'; echo "gh: Branch not found (HTTP 404)" >&2; exit 1 ;;
         *) echo "gh: HTTP $br" >&2; exit 1 ;;
       esac ;; esac
+    case "${FAKE_CLASSIC:-}" in # #962: the classic protection read answers something other than `Branch not protected`: notfound | forbidden | odd | garbage
+      notfound) echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+      forbidden) echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1 ;;
+      odd) echo '{"message":"Something else","status":"404"}'; echo "gh: Something else (HTTP 404)" >&2; exit 1 ;;
+      garbage) echo "<html>not json</html> (HTTP 404)" >&2; exit 1 ;;
+    esac
     case "${FAKE_PROTECTION:-classic}" in
       classic) echo '{"strict":true,"contexts":["ci"],"checks":[{"context":"ci","app_id":null}]}' ;;
       classic2) echo '{"strict":true,"contexts":["ci","guards"],"checks":[{"context":"ci","app_id":null},{"context":"guards","app_id":null}]}' ;;
@@ -125,7 +133,16 @@ case "$1 $2" in
         esac ;;
     esac ;;
   "api repos/o/r/rules/"*) # ruleset probe (#156): payload shape observed on a ruleset-protected branch
+    case "${FAKE_RULES:-}" in # #962: the rules answer under a classic read that is not readable: empty | unreadable | nocheck | check
+      empty) echo '[]'; exit 0 ;;
+      unreadable) echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1 ;;
+      nocheck) FAKE_PROTECTION=rulesetnoci ;;
+      check) FAKE_PROTECTION=ruleset ;;
+    esac
     case "${FAKE_PROTECTION:-classic}" in
+      rulespaged) # #962: page 1 holds a deletion rule, page 2 the required checks; `--paginate` prints the arrays one after the other
+        echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]'
+        case "$*" in *--paginate*) echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"ci"},{"context":"guards"}]},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;; esac ;;
       ruleset) echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"ci"}]},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;;
       rulesetnoci) echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"non_fast_forward","ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1},{"type":"pull_request","parameters":{"required_approving_review_count":0},"ruleset_source_type":"Repository","ruleset_source":"o/r","ruleset_id":1}]' ;;
       none403) echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;

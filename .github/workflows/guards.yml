@@ -257,6 +257,8 @@ jobs:
         run: bash tests/scripts/test-lead-merge-recount.sh
       - name: lead-merge parent close gate test
         run: bash tests/scripts/test-lead-merge-parent.sh
+      - name: lead-merge reads test
+        run: bash tests/scripts/test-lead-merge-reads.sh
       - name: lead-merge dependency update test
         run: bash tests/scripts/test-lead-merge-dependency.sh
       - name: merge own-commits test
