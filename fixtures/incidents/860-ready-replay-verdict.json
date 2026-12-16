@@ -1,0 +1,146 @@
+{
+  "name": "860-ready-replay-verdict",
+  "blocks": [
+    "readyReplay"
+  ],
+  "cases": [
+    {
+      "fn": "readyReplayVerdict",
+      "args": [
+        {
+          "exit": 3,
+          "sandbox": "no",
+          "steps": 0,
+          "names": [
+            "replay-red"
+          ]
+        }
+      ],
+      "expect": {
+        "returns": {
+          "reason": "replay-judge-failed",
+          "refusal": "replay-red",
+          "sandbox": "no"
+        }
+      }
+    },
+    {
+      "fn": "readyReplayVerdict",
+      "args": [
+        {
+          "exit": 1,
+          "sandbox": "no",
+          "steps": 0,
+          "names": [
+            "replay-red"
+          ],
+          "boxCodes": "2:0:1:1:-"
+        }
+      ],
+      "expect": {
+        "returns": {
+          "reason": "replay-red",
+          "refusal": "replay-red",
+          "sandbox": "no",
+          "boxCodes": "2:0:1:1:-"
+        }
+      }
+    },
+    {
+      "fn": "readyReplayVerdict",
+      "args": [
+        {
+          "exit": 3,
+          "sandbox": "yes",
+          "steps": 0,
+          "names": [
+            "replay-network"
+          ]
+        }
+      ],
+      "expect": {
+        "returns": {
+          "reason": "replay-sandbox-refused",
+          "refusal": "replay-network",
+          "sandbox": "yes"
+        }
+      }
+    },
+    {
+      "fn": "readyReplayVerdict",
+      "args": [
+        {
+          "exit": 1,
+          "sandbox": "yes",
+          "steps": 0,
+          "names": []
+        }
+      ],
+      "expect": {
+        "returns": {
+          "reason": "replay-sandbox-refused",
+          "refusal": null,
+          "sandbox": "yes"
+        }
+      }
+    },
+    {
+      "fn": "readyReplayVerdict",
+      "args": [
+        {
+          "exit": 1,
+          "sandbox": "yes",
+          "steps": 0,
+          "names": [
+            "replay-red"
+          ]
+        }
+      ],
+      "expect": {
+        "returns": {
+          "reason": "replay-sandbox-red",
+          "refusal": "replay-red",
+          "sandbox": "yes"
+        }
+      }
+    },
+    {
+      "fn": "readyReplayVerdict",
+      "args": [
+        {
+          "exit": 4,
+          "sandbox": "yes",
+          "steps": 1,
+          "names": []
+        }
+      ],
+      "expect": {
+        "returns": {
+          "reason": "replay-sandbox-red",
+          "refusal": null,
+          "sandbox": "yes"
+        }
+      }
+    },
+    {
+      "fn": "readyReplayVerdict",
+      "args": [
+        {
+          "exit": 3,
+          "sandbox": "no",
+          "steps": 0,
+          "names": [
+            "replay-network"
+          ]
+        }
+      ],
+      "expect": {
+        "returns": {
+          "reason": "replay-network",
+          "refusal": "replay-network",
+          "sandbox": "no"
+        }
+      }
+    }
+  ]
+}
