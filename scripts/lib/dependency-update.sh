@@ -8,7 +8,7 @@
 # and the `die` of lead-merge.sh.
 #   lm_dep_detect              sets LM_DEP=1 for a Dependabot pull request, 0 for any other; a read failure dies
 #   lm_dep_commits <pr_head>   local HEAD is the PR head, the tree is clean, every commit is by the account, verified and committed by web-flow, the last listed is the head; sets LM_DEP_HEAD; else refuses
-#   lm_dep_before_push         only this run's own commits (base merge, recount, bump) sit between LM_DEP_HEAD and HEAD; judged by their files, not their subject (#931)
+#   lm_dep_before_push         only this run's own commits (base merge, recount, bump) sit between LM_DEP_HEAD and HEAD; rebuilt from their parent and compared by tree id, never read from a diff (#931)
 #   lm_dep_rows_green <rows>   rc 0 iff the `gh pr checks` rows (replay status apart) are at least one and all pass or skipping
 #   lm_dep_refuse <reason>     prints `FAIL: dependency-update: <reason>` and dies; nothing bumped, nothing merged
 # Rule and remedy: docs/consumer-reference.md, entry `dependency-update`.

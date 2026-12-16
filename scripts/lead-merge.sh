@@ -340,20 +340,8 @@ else
   if semver gt "$branch_ver" "$main_ver"; then base_ver="$branch_ver"; fi
   new_ver="$(semver next "$base_ver")" || die "cannot compute the next version of '$base_ver'"
   cut_from="$(git rev-parse --short "origin/$LM_BASE")"
-  NEW_VER="$new_ver" CUT_FROM="$cut_from" MANIFEST="$MANIFEST" WORKFLOW="$WORKFLOW" HAVE_BUILD="$have_build" python3 - <<'PY' || die "bump edit failed"
-import os, re, sys
-v, cut = os.environ["NEW_VER"], os.environ["CUT_FROM"]
-def edit(path, pat, repl):
-    s = open(path).read()
-    out, n = re.subn(pat, repl, s, count=1)
-    if n != 1:
-        sys.exit("pattern not found in " + path)
-    open(path, "w").write(out)
-edit(os.environ["MANIFEST"], r'("version"\s*:\s*")[^"]*(")', lambda m: m.group(1) + v + m.group(2))
-if os.environ["HAVE_BUILD"] == "1":
-    edit(os.environ["WORKFLOW"], r"const BUILD = \{[^}]*\}",
-         "const BUILD = { plugin: 'lgtmgate', version: '%s', cutFrom: '%s' }" % (v, cut))
-PY
+  # the one bump writer (scripts/lib/review-check.sh): the replay of review_is_bump_commit runs the same function (#931)
+  review_bump_write "$new_ver" "$cut_from" "$have_build" "$MANIFEST" "$WORKFLOW" || die "bump edit failed"
   git add "$MANIFEST"
   if [ "$have_build" = 1 ]; then git add "$WORKFLOW"; fi
   git commit -m "chore: bump $new_ver (lead-merge)" || die "bump commit failed"

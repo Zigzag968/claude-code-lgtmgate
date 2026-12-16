@@ -73,7 +73,7 @@ if want local-ahead; then
   [ "$rc" -ne 0 ] && grep -qF 'FAIL: review-stale' "$D/out" && [ ! -s "$D/pushes" ] && ! merged \
     && ok "local-ahead: an unreviewed local commit refuses the merge before any push" || bad "local-ahead (rc=$rc): $(tail -6 "$D/out")"
   D="$(setup local-own)"; : > "$D/comments.keep"
-  ( cd "$D/work" && sed -i.bak 's/"version": "0.8.80"/"version": "0.8.81"/' .claude-plugin/plugin.json && rm -f .claude-plugin/*.bak \
+  ( cd "$D/work" && review_bump_write 0.8.81 abc1234 1 .claude-plugin/plugin.json workflows/deliver-pipeline.js \
       && git add -A && git commit -qm 'chore: bump 0.8.81 (lead-merge)' ) >/dev/null 2>&1
   review_at "$D" "$(head_of "$D")"
   run "$D" "$BASE/ord.md"; rc=$?
@@ -181,7 +181,8 @@ if want replay; then
   scratch rp-env; wbump_files "$R" 9.9.9
   printf "const BUILD = { plugin: 'lgtmgate', version: process.env.X, cutFrom: 'abc1234' }\n" > "$R/workflows/deliver-pipeline.js"; bump_commit "$R" 9.9.9
   rtest refused "a process.env version in the BUILD line is refused on both paths"
-  scratch rp-git; wbump_files "$R" 9.9.9; ( cd "$R" && git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),sub" ) >/dev/null 2>&1; bump_commit "$R" 9.9.9
+  scratch rp-git; wbump_files "$R" 9.9.9
+  ( cd "$R" && git add -A && git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),sub" && git commit -qm 'chore: bump 9.9.9 (lead-merge)' ) >/dev/null 2>&1
   rtest refused "a gitlink added in a bump subject is refused on both paths"
   scratch rp-mgit; ( cd "$R" && git merge -q --no-commit --no-ff main && git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),sub" && git commit -qm 'Merge main' ) >/dev/null 2>&1
   own_ok && bad "replay: a base merge that also changes a gitlink was accepted" || ok "replay: a base merge that also changes a gitlink is refused"
