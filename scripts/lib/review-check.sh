@@ -25,15 +25,20 @@
 #     rc 0 always; a non-zero rc means the comments could not be parsed
 #   review_own_commits_only <reviewed> <head> <base-ref>   (git, run inside the PR checkout; objects already fetched)
 #     rc 0 iff <reviewed> is an ancestor of <head> and every commit on the first-parent line <reviewed>..<head> is
-#     lead-merge's own: a `chore: bump X.Y.Z (lead-merge)` commit touching only the version files, or a merge of the base
+#     lead-merge's own: a `chore: bump X.Y.Z (lead-merge)` commit changing only the version line of the two version files, or a merge of the base
 #     (review_is_base_merge below). A re-run after a partial run sees such a head.
 #     The recount commit (#677) is tolerated too: `chore: recount README tests (lead-merge)` touching README.md only.
 #   review_is_base_merge <commit> <base-ref>   rc 0 iff <commit> has exactly two parents, the second is an ancestor of <base-ref>,
-#     and its tree is the one `git merge-tree --write-tree` computes for the two parents, the two version files apart (a
-#     conflict there may be resolved by the script). A merge that carries any other change is not the base brought in (#931).
+#     and its tree is the one `git merge-tree --write-tree` computes for the two parents, the version line of the two
+#     version files apart (a conflict there may be resolved by the script). A merge that carries any other change, a version
+#     file changed outside its version line included, is not the base brought in (#931). Fail closed: a conflict hunk that
+#     holds a non-version line next to the version line is refused, and a new review is needed.
 #     Needs git 2.38 or later; an older git returns 1 (fail closed).
+#   review_version_lines_only <tree-a> <tree-b> <allow-markers 0|1>   rc 0 iff the delta of the two trees is empty or is made of
+#     version lines of .claude-plugin/plugin.json and workflows/deliver-pipeline.js (modified in place, same mode, no rename,
+#     no other file). allow-markers 1: a removed line may also be a conflict marker line (the merge-tree side of a conflict).
 #   review_is_recount_commit <commit>  rc 0 iff <commit> is lead-merge's own README recount commit (that subject, README.md only)
-#   review_is_bump_commit <commit>   rc 0 iff <commit> is lead-merge's own bump commit (that subject, only the version files)
+#   review_is_bump_commit <commit>   rc 0 iff <commit> is lead-merge's own bump commit (that subject, only the version line of the version files)
 #   review_prebump_tree              the tree of HEAD without that bump: HEAD's, or HEAD^'s when HEAD is a bump commit (#821)
 
 # the marker line of a verdict, as a python pattern with %s for the PR number: one definition for both readers below
@@ -109,7 +114,36 @@ review_is_bump_commit() {
     "chore: bump "*" (lead-merge)") ;;
     *) return 1 ;;
   esac
-  [ -z "$(git diff --name-only "$1^" "$1" | grep -vxF -e .claude-plugin/plugin.json -e workflows/deliver-pipeline.js || true)" ]
+  review_version_lines_only "$1^" "$1" 0
+}
+
+# the delta of two trees is version lines only (#931): the script edits one line of each version file, so one line is what
+# is trusted, never the whole file. Patterns are stricter than the writer needs: a line cannot carry code after the object.
+review_version_lines_only() {
+  local a="$1" b="$2" mk="$3" raw row meta f pat patrm d n m1 m2 st
+  raw="$(git diff --no-renames --raw "$a" "$b")" || return 1
+  [ -n "$raw" ] || return 0
+  while IFS= read -r row; do
+    meta="${row%%$'\t'*}"; f="${row#*$'\t'}"
+    set -- $meta
+    m1="${1#:}"; m2="$2"; st="$5"
+    [ "$st" = "M" ] && [ "$m1" = "$m2" ] || return 1
+    case "$f" in
+      .claude-plugin/plugin.json) pat='^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[0-9A-Za-z.+-]+",?$' ;;
+      workflows/deliver-pipeline.js) pat="^const BUILD = \\{[A-Za-z0-9 :',._-]*\\};?\$" ;;
+      *) return 1 ;;
+    esac
+    patrm="$pat"
+    [ "$mk" = 1 ] && patrm="($pat)|(^(<{7}|={7}|>{7}|[|]{7})( .*)?\$)"
+    d="$(git diff --no-renames -U0 --no-color "$a" "$b" -- "$f")" || return 1
+    n="$(printf '%s\n' "$d" | sed -n '/^@@/,$p' | command grep '^+' | cut -c2- | command grep -vcE "$pat" || true)"
+    [ "$n" = 0 ] || return 1
+    n="$(printf '%s\n' "$d" | sed -n '/^@@/,$p' | command grep '^-' | cut -c2- | command grep -vcE "$patrm" || true)"
+    [ "$n" = 0 ] || return 1
+  done <<EOF
+$raw
+EOF
+  return 0
 }
 
 review_is_recount_commit() {
@@ -122,7 +156,7 @@ review_prebump_tree() {
 }
 
 review_is_base_merge() {
-  local c="$1" base="$2" line mt rc=0 extra
+  local c="$1" base="$2" line mt rc=0
   line="$(git rev-list --parents -n 1 "$c")" || return 1
   set -- $line
   [ "$#" -eq 3 ] || return 1
@@ -131,8 +165,7 @@ review_is_base_merge() {
   [ "$rc" -le 1 ] || return 1
   mt="$(printf '%s\n' "$mt" | sed -n 1p)"
   [ -n "$mt" ] || return 1
-  extra="$(git diff --name-only "$mt" "$c^{tree}")" || return 1
-  [ -z "$(printf '%s\n' "$extra" | grep -vxF -e '' -e .claude-plugin/plugin.json -e workflows/deliver-pipeline.js || true)" ]
+  review_version_lines_only "$mt" "$c^{tree}" 1
 }
 
 review_own_commits_only() {

@@ -82,7 +82,7 @@ if want merge-extra; then
   ( cd "$R" && sed -i.bak 's/0.8.80/0.8.81/' .claude-plugin/plugin.json && rm -f .claude-plugin/*.bak && git commit -qam 'bump on branch' \
     && git checkout -q main && sed -i.bak 's/0.8.80/0.8.82/' .claude-plugin/plugin.json && rm -f .claude-plugin/*.bak && git commit -qam 'bump on main' \
     && git checkout -q feat && { git merge --no-edit main || true; } \
-    && sed -i.bak '/^<<<<<<<\|^=======\|^>>>>>>>\|0.8.81/d' .claude-plugin/plugin.json && rm -f .claude-plugin/*.bak && git add -A && git commit -qm 'Merge main' ) >/dev/null 2>&1
+    && printf '{\n  "version": "0.8.82",\n  "x": 1\n}\n' > .claude-plugin/plugin.json && git add -A && git commit -qm 'Merge main' ) >/dev/null 2>&1
   [ "$(git -C "$R" rev-list --parents -n 1 HEAD | wc -w | tr -d ' ')" -eq 3 ] || bad "merge-extra conflict: fixture did not produce a merge commit"
   ( cd "$R" && review_own_commits_only "$(git rev-parse HEAD^1)" HEAD main ) \
     && ok "merge-extra: a merge whose conflicting version file is resolved is accepted" || bad "merge-extra conflict: refused"

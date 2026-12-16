@@ -236,7 +236,7 @@ fi
 git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" || die "git fetch origin $LM_BASE failed"
 LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || die "cannot resolve origin/$LM_BASE"
 lm_merge_base_in "$LM_BASE" \
-  || die "merging origin/$LM_BASE conflicts (${LM_CONFLICTS:-unknown}); resolve in the worktree, push, re-run. Nothing pushed."
+  || die "merging origin/$LM_BASE conflicts (${LM_CONFLICTS:-unknown}); resolve in the worktree, push, have the new head reviewed, re-run. Nothing pushed."
 
 # --- 3b. project specifics visibility (#265; not blocking) ------------------------------------------------------
 # Every later run reads the specifics from the base, so a PR changing them changes every future prompt: print the diff of .claude/lgtmgate/
@@ -276,13 +276,13 @@ fi
 # Two PRs green alone can break a per-file ceiling together (each added a line to a file at the ceiling). Run the audit CI runs, on the tree
 # just built from main and before the bump and the push; engine repo only (a consumer has no scripts/guards.cjs). Never edits the baseline.
 if lm_audit_applies; then
-  audit_out="$(eval "$LM_AUDIT_COMMAND" 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit, re-run. Nothing pushed."; }
+  audit_out="$(eval "$LM_AUDIT_COMMAND" 2>&1)" || { printf '%s\n' "$audit_out" >&2; die "the audit fails on the tree merged from origin/$LM_BASE (lines above: file, rule, count over); fix in the worktree, never raise scripts/audit-baseline.json, commit and push, have the new head reviewed, re-run. Nothing pushed."; }
 fi
 
 # --- 3e. README test recount (#677) ----------------------------------------------------------------------------------
 # Another PR may have added a test case on the base: the README counts must follow, in a commit of this script (not a hand edit, which a review would refuse).
 if lm_recount_applies; then
-  lm_recount_readme || die "the README test recount failed on the tree merged from origin/$LM_BASE (a suite is red or the README has no count sentence); fix in the worktree, commit, re-run. Nothing pushed."
+  lm_recount_readme || die "the README test recount failed on the tree merged from origin/$LM_BASE (a suite is red or the README has no count sentence); fix in the worktree, commit and push, have the new head reviewed, re-run. Nothing pushed."
 fi
 
 ver_of() { python3 -c "import json,sys; print(json.load(sys.stdin).get('version',''))"; }
