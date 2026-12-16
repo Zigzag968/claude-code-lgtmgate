@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.52', cutFrom: 'de604e7' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.53', cutFrom: 'aae9af3' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1248,8 +1248,13 @@ function unquotedShape(command) {
 // True when the last `;`, newline or `||` branch of the command ends in `true`, `:`, an `echo` word or `exit 0`, which
 // replaces its exit code. Whitespace runs (spaces, tabs) are one space; a `&&` chain hides it only when every link does.
 function hidesExitCode(command) {
-  let shape = unquotedShape(command).trimEnd()
+  let shape = maskedShape(command).trimEnd()
   while (shape.endsWith(';')) shape = shape.slice(0, -1).trimEnd()
+  // `{ true; }`: a closing brace preceded by `;` is dropped with that `;`, so the group's last command is the tail.
+  if (shape.endsWith('}')) {
+    const inner = shape.slice(0, -1).trimEnd()
+    if (inner.endsWith(';')) shape = inner.slice(0, -1).trimEnd()
+  }
   let cut = -1
   let width = 1
   for (let index = 0; index < shape.length; index++) {
@@ -1263,23 +1268,39 @@ function hidesExitCode(command) {
   let from = 0
   for (let at = tailShape.indexOf('&&'); at >= 0; at = tailShape.indexOf('&&', from)) { links.push(tail.slice(from, at)); from = at + 2 }
   links.push(tail.slice(from))
+  const unquoteWord = (word) => (word.length >= 2 && (word[0] === '\'' || word[0] === '"') && word[word.length - 1] === word[0] ? word.slice(1, -1) : word)
   // A chain keeps the exit code of a failing link: it is hidden only when every link is a hiding form.
   return links.every((link) => {
-    const words = link.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+    const words = link.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '').map(unquoteWord)
+    if (words[0] === '{') words.shift()
     const joined = words.join(' ')
-    return joined === 'true' || joined === ':' || joined === 'exit 0' || words[0] === 'echo'
+    const zeroExit = words.length === 2 && words[0] === 'exit' && words[1] !== '' && [...words[1]].every((c) => c === '0')
+    return joined === 'true' || joined === ':' || zeroExit || words[0] === 'echo'
   })
 }
 // The first unquoted `<placeholder>` of a command (`<changed files>`), else null. `<in >out` and `<in>out` are two redirections.
 function placeholderIn(command) {
   const shape = unquotedShape(command)
-  const inName = (c) => isLetter(c) || (c >= '0' && c <= '9') || c === ' ' || c === '_' || c === '-'
+  const isDigit = (c) => c >= '0' && c <= '9'
+  const inName = (c) => isLetter(c) || isDigit(c) || c === ' ' || c === '_' || c === '-' || c === '.' || c === '/' || c === '#'
   for (let open = shape.indexOf('<'); open >= 0; open = shape.indexOf('<', open + 1)) {
     const close = shape.indexOf('>', open + 1)
     if (close < 0) return null
     const inner = shape.slice(open + 1, close)
-    const glued = close + 1 < shape.length && (isLetter(shape[close + 1]) || (shape[close + 1] >= '0' && shape[close + 1] <= '9') || '_-./'.includes(shape[close + 1]))
-    if (!glued && inner !== '' && isLetter(inner[0]) && !inner.endsWith(' ') && [...inner].every(inName)) return command.slice(open, close + 1)
+    const next = close + 1 < shape.length ? shape[close + 1] : ''
+    const glued = next !== '' && (isLetter(next) || isDigit(next) || '_-./'.includes(next))
+    if (glued || inner === '' || !isLetter(inner[0]) || inner.endsWith(' ') || ![...inner].every(inName)) continue
+    const lastWord = inner.slice(inner.lastIndexOf(' ') + 1)
+    // `<file 2>&1`: a file descriptor redirection, not a placeholder.
+    if (inner.includes(' ') && lastWord !== '' && [...lastWord].every(isDigit)) continue
+    if (next === '&' && close + 2 < shape.length && (isDigit(shape[close + 2]) || shape[close + 2] === '-')) continue
+    // `cmd <in> out`: two redirections, the second one followed by a word.
+    if (!inner.includes(' ')) {
+      let word = close + 1
+      while (word < shape.length && (shape[word] === ' ' || shape[word] === '\t')) word++
+      if (word > close + 1 && word < shape.length && !';|&<>()\n\r'.includes(shape[word])) continue
+    }
+    return command.slice(open, close + 1)
   }
   return null
 }
@@ -1322,7 +1343,9 @@ function readsOnlyTestPaths(command, testPaths) {
   if (words[0] === 'command') words.shift()
   if (words.length === 0 || !READ_ONLY_WORDS.includes(words[0])) return false
   const unquote = (word) => (word.length >= 2 && (word[0] === '\'' || word[0] === '"') && word[word.length - 1] === word[0] ? word.slice(1, -1) : word)
-  const paths = words.slice(1).map(unquote).filter((word) => word.includes('/') && !word.startsWith('-'))
+  // `diff`, `cmp` and `cat` take only paths: a name with no slash is a path outside testPaths.
+  const onlyPaths = ['diff', 'cmp', 'cat'].includes(words[0])
+  const paths = words.slice(1).map(unquote).filter((word) => (onlyPaths || word.includes('/')) && !word.startsWith('-'))
   if (paths.length === 0) return false
   const entries = testPaths.map((entry) => (entry.endsWith('/') ? entry : `${entry}/`))
   return paths.every((path) => testPaths.includes(path) || entries.some((prefix) => path.startsWith(prefix)))
@@ -4430,7 +4453,7 @@ const ABSENCE_CLAIMS_RULE = 'ABSENCE CLAIMS: any claim that something outside th
 // #169: appended to the plan-check and plan-audit proof checks. The script refuses a human-gate item that carries a
 // `command` field (validateAcceptanceItems, structure only); this sentence leaves the text to the model: a command written
 // in a gate item's text, and a gate that restates another item.
-const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. BOX FORM (P-29), for every item that is not a human gate: it is NOT conforming when its result is read in the output of its command instead of its exit code (the command prints a number or a list for the reader to compare); when its type is `change` and its command would succeed without the work of the pull request (it passes on the base, or checks nothing the work adds); or when its type is `non-regression` and its command NAMES a path that the pull request adds (a suite that merely includes the new path is conforming).'
+const HUMAN_GATE_CHECK_NOTE = 'A `[human-gate]` item (a judgement no command can decide) is exempt from the executed-command requirement. It is NOT conforming when its text contains a command that could decide it (that command belongs in a proven item), or when it restates the expected output of another item of the checklist, which already proves it; a judgement about wording, layout or taste is conforming, even when it quotes UI copy or a heading. It is also NOT conforming when a replayable command could decide it, even when its text writes none (put the command box to write in issues; a state no command box may carry stays a gate). REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; a lasting write outside the clone, an action a person performs after the review and a judgement are not replayable. BOX FORM (P-29), for every item that is not a human gate: it is NOT conforming when its result is read in the output of its command instead of its exit code (the command prints a number or a list for the reader to compare); when its type is `change` and its command would succeed without the work of the pull request (it passes on the base, or checks nothing the work adds); or when its type is `non-regression` and its command NAMES a path that the pull request adds (a suite that merely includes the new path is conforming). A `change` box is judged against the base only: a plan text saying it passes on the current branch, written after the pull request is open, is not a refusal.'
 // --- planCheckPrompt:start --- (pure & self-contained — keep extractable by the flow suite)
 // The plan-check judge's input (#727): the plan text, then the criteria. The verdict is the judge's (haiku); a test pins what reaches it.
 // One line per non-gate box: its id, type, expected exit code and command, which the plan text does not carry (P-29).
