@@ -132,7 +132,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.36', cutFrom: 'b66ee1f' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.37', cutFrom: '12816ea' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1195,7 +1195,7 @@ function validateAcceptanceItems(entries) {
 }
 // --- plan contract (#752, P-01) ---
 // What a structurally valid, non-gate box must also say. A human gate gets none of these checks (its `command` field is
-// refused by validateAcceptanceItems). String operations only: no regex, no program name.
+// refused by validateAcceptanceItems). String operations only: no regex; the one program-name list is READ_ONLY_WORDS (#851).
 const CONTRACT_REF = '; see docs/consumer-reference.md (plan-not-conforming)'
 const isLetter = (c) => c.toLowerCase() !== c.toUpperCase()
 // `command` with every quoted or backslash-escaped character (and the quotes) replaced by `"`, same length.
@@ -1251,8 +1251,24 @@ function placeholderIn(command) {
   }
   return null
 }
+// #851: a `change` box that only READS files under `settings.testPaths` can never fail on the old version of the replay,
+// which overlays testPaths on the base (replay-hollow). Narrow on purpose: one simple command, a fixed read-only word list.
+const READ_ONLY_WORDS = ['grep', 'cat', 'head', 'tail', 'wc', 'test', '[', 'jq', 'diff', 'cmp', 'ls']
+function readsOnlyTestPaths(command, testPaths) {
+  if (!Array.isArray(testPaths) || testPaths.length === 0) return false
+  const shape = unquotedShape(command)
+  if ([';', '|', '&', '<', '>', '$(', '`', '\n'].some((token) => shape.includes(token))) return false
+  const words = command.split('\t').join(' ').split('\r').join(' ').split(' ').filter((word) => word !== '')
+  if (words[0] === 'command') words.shift()
+  if (words.length === 0 || !READ_ONLY_WORDS.includes(words[0])) return false
+  const unquote = (word) => (word.length >= 2 && (word[0] === '\'' || word[0] === '"') && word[word.length - 1] === word[0] ? word.slice(1, -1) : word)
+  const paths = words.slice(1).map(unquote).filter((word) => word.includes('/') && !word.startsWith('-'))
+  if (paths.length === 0) return false
+  const entries = testPaths.map((entry) => (entry.endsWith('/') ? entry : `${entry}/`))
+  return paths.every((path) => testPaths.includes(path) || entries.some((prefix) => path.startsWith(prefix)))
+}
 // One sentence per contract defect of the entries validateAcceptanceItems accepted, each naming its item.
-function planContractIssues(entries) {
+function planContractIssues(entries, testPaths = []) {
   const issues = []
   entries.forEach((entry, index) => {
     if (entry.humanGate === true) return
@@ -1264,13 +1280,14 @@ function planContractIssues(entries) {
     if (command !== '' && hidesExitCode(command)) add('the command hides its exit code: drop the trailing `true`, `:`, `echo` or `exit 0` branch so the exit code decides the box')
     const placeholder = placeholderIn(command)
     if (placeholder !== null) add(`the command is not literal (\`${placeholder}\`): write the command exactly as it runs`)
+    if (entry.type === 'change' && command !== '' && readsOnlyTestPaths(command, testPaths)) add('the command only reads files under testPaths, which the old version already holds, so it can never fail there (replay-hollow): prove the change with a command that runs or reads code outside testPaths')
   })
   return issues
 }
 // The script refusals of one Sam return: the structural ones, else the contract ones.
-function itemEntryIssues(entries) {
+function itemEntryIssues(entries, testPaths = []) {
   const structural = validateAcceptanceItems(entries)
-  return structural.length > 0 ? structural : planContractIssues(entries)
+  return structural.length > 0 ? structural : planContractIssues(entries, testPaths)
 }
 // The non-gate items keep the contract fields of their entry. Key order: id, text, humanGate, expectedExit, type.
 function withContract(items, entries) {
@@ -4321,7 +4338,7 @@ if (after('plan', entryStage)) {
       // refusal (a human-gate item that carries a command, a malformed item) goes through this same NOT_CONFORMING loop.
       // Valid items are numbered and rendered (ids = positions) for Nick and Morgan below.
       const itemEntries = Array.isArray(sam.acceptanceItems) ? sam.acceptanceItems : null
-      const itemIssues = itemEntries ? itemEntryIssues(itemEntries) : []
+      const itemIssues = itemEntries ? itemEntryIssues(itemEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : []) : []
       const targetIssues = planTargetIssues(sam.plan, sam.targetFiles)
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
       samAcceptanceItems = itemEntries && itemIssues.length === 0 ? bindCommands(withContract(numberItems(itemEntries), itemEntries), itemEntries, sam.plan) : null
@@ -6184,7 +6201,7 @@ if (after('review', entryStage)) {
         }
         // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
         amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
-        amendIssues = amendEntries ? itemEntryIssues(amendEntries) : []
+        amendIssues = amendEntries ? itemEntryIssues(amendEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : []) : []
         amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(withContract(numberItems(amendEntries), amendEntries), amendEntries, samAmend.plan) : null
         if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
         if (amendIssues.length === 0 || amendAttempt >= maxPlanAttempts) break
