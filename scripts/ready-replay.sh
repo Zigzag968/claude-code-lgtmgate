@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]] [--record-only]
 #     [--after-no-change] [--engine-version <v>]
-# --engine-version (#889): the plugin version of the engine that calls; a script of another version refuses (exit 3) before any read
+# --engine-version (#889, #964: the Lead's retyped command and the rerun hints carry it too): the plugin version of the engine that calls;a script of another version refuses (exit 3) before any read
 # or write, and the final line prints the version of the script that ran.
 # bin/lgtmgate-ready-replay is the bare command the workflow runs it by (#823).
 # Replays the frozen list of a linked pull request before it is ready for review. Run from a checkout of the repository; that checkout
@@ -126,6 +126,8 @@ rr_arguments() {
   done
   case "$PR" in ''|*[!0-9]*) die "$RR_USAGE" ;; esac
   [ -z "$RR_TOKEN" ] || [ -n "$RR_DIR" ] || die "$RR_USAGE"
+  # #964: the rerun hints carry the guard, so a Lead who retypes them keeps it (the value holds only [A-Za-z0-9.+-])
+  [ -z "$RR_ENGINE_VERSION" ] || LM_RERUN="lgtmgate-ready-replay --engine-version $RR_ENGINE_VERSION"
 }
 
 # --dir first, then the state file of a --token run, outside lm_tmp: the trap reads it after the clone is gone.

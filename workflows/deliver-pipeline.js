@@ -3788,6 +3788,12 @@ function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreeP
   const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
   return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
 }
+// #964: the command the Lead is told to type carries the loaded version too, so an older bin/ first on the PATH refuses naming both.
+function readyReplayLeadCommand({ pr: prNumberValue, engineVersion = '' }) {
+  const q = (x) => `'${String(x).split("'").join("'\\''")}'`
+  const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${versionFlag}`
+}
 // `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or -> [<box codes>]` -> null for anything else, another call's token
 // included.
 function readyReplayResult(lines, token) {
@@ -6411,7 +6417,7 @@ if (after('review', entryStage)) {
     await updateStatus('Blocked')
     return finish(STATUS['escalate'], {
       ...replayed,
-      leadAction: `from ${worktreePath}, run \`lgtmgate-ready-replay ${Number(pr)}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
+      leadAction: `from ${worktreePath}, run \`${readyReplayLeadCommand({ pr, engineVersion: BUILD.version })}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
       pr, issue, round, trace, decisionLog,
     })
   }
