@@ -84,6 +84,15 @@ case "$1 $2" in
     [ "${FAKE_LOGIN:-lead}" != unreadable ] || { echo "gh: HTTP 502" >&2; exit 1; }
     echo "${FAKE_LOGIN:-lead}" ;;
   "api repos/o/r/branches/"*) # protection probe (#156); FAKE_PROTECTION = classic (default) | none404 | ruleset | none403 | error | ratelimit | replayonly | rulesetreplay
+    case "$2" in */protection*) ;; *) # the branch read of the no-CI gate (#771), `--jq .protected`: FAKE_BRANCH_READ = true | false | 403 | 404 | 500 | empty; default follows FAKE_PROTECTION (a protection or a ruleset = true)
+      br="${FAKE_BRANCH_READ:-}"
+      if [ -z "$br" ]; then case "${FAKE_PROTECTION:-classic}" in classic|classic2|replayonly|ruleset|rulesetreplay) br=true ;; *) br=false ;; esac; fi
+      case "$br" in
+        true|false) echo "$br"; exit 0 ;;
+        empty) exit 0 ;;
+        404) echo '{"message":"Branch not found","status":"404"}'; echo "gh: Branch not found (HTTP 404)" >&2; exit 1 ;;
+        *) echo "gh: HTTP $br" >&2; exit 1 ;;
+      esac ;; esac
     case "${FAKE_PROTECTION:-classic}" in
       classic) echo '{"strict":true,"contexts":["ci"],"checks":[{"context":"ci","app_id":null}]}' ;;
       classic2) echo '{"strict":true,"contexts":["ci","guards"],"checks":[{"context":"ci","app_id":null},{"context":"guards","app_id":null}]}' ;;
@@ -96,7 +105,8 @@ case "$1 $2" in
     esac ;;
   "api repos/o/r/commits/"*"/check-runs"*|"api repos/o/r/commits/"*"/status"*) # no-CI proof reads (#771): FAKE_REVIEWED_CI for FAKE_REVIEWED_SHA, FAKE_HEAD_CI for any other sha = none (default) | run | status | replay | error | truncated
     csha="${2#repos/o/r/commits/}"; csha="${csha%%/*}"
-    if [ "$csha" = "${FAKE_REVIEWED_SHA:-x}" ]; then ci="${FAKE_REVIEWED_CI:-none}" # the reviewed head, when the pushed sha differs (#771)
+    if [ "$csha" = "${FAKE_PRHEAD_SHA:-x}" ]; then ci="${FAKE_PRHEAD_CI:-none}" # the head of the PR before the script push (#771)
+    elif [ "$csha" = "${FAKE_REVIEWED_SHA:-x}" ]; then ci="${FAKE_REVIEWED_CI:-none}" # the reviewed head, when the pushed sha differs (#771)
     else ci="${FAKE_HEAD_CI:-none}"; fi
     case "$ci:$2" in # error: both reads fail; runs-error / status-error: one read alone fails
       error:*|runs-error:*/check-runs*|status-error:*/status*) echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1 ;;

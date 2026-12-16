@@ -432,10 +432,10 @@ sys.exit(0 if d.get("headRefOid") == os.environ["PUSHED"] and checks else 1)' 2>
   done
   [ "$seen" -eq 1 ] || die "PR #$PR never reported checks for $pushed_sha after $poll_max polls$(lm_no_ci_hint); not merging"
 }
-# #771: no workflow, no required check, no check run or commit status (scripts/lib/no-ci-gate.sh): no wait (mode no-ci).
+# #771: noCi declared on the base, no workflow, base branch not protected, no check run or commit status (scripts/lib/no-ci-gate.sh): no wait (mode no-ci).
 mode=""
 if lm_no_ci_repo; then
-  mode="no-ci"; echo "lead-merge: $REPO declares noCi, no workflow, $base_branch requires no status checks (mode: no-ci); not waiting for a reported check"
+  mode="no-ci"; echo "lead-merge: $REPO declares noCi, no workflow, $base_branch is not protected (mode: no-ci); not waiting for a reported check"
 else
   wait_reported_check
 fi
