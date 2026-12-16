@@ -1,0 +1,14 @@
+{
+  "name": "963-ci-blocker-conflict",
+  "blocks": ["ciGate"],
+  "cases": [
+    { "fn": "ciBlocker", "args": ["absent", true, ["guards", "smoke-install"], "CONFLICTING"], "expect": { "returns": "The pull request conflicts with its base branch, so GitHub did not start its checks (config.ciChecks names check(s) not reported on the PR head): merge the base branch into the PR branch and push; never a rebase or a history rewrite" } },
+    { "fn": "ciBlocker", "args": ["absent", true, ["guards", "smoke-install"], "MERGEABLE"], "expect": { "returns": "config.ciChecks names check(s) not reported on the PR head: guards, smoke-install" } },
+    { "fn": "ciBlocker", "args": ["absent", true, ["guards", "smoke-install"], "UNKNOWN"], "expect": { "returns": "config.ciChecks names check(s) not reported on the PR head: guards, smoke-install" } },
+    { "fn": "ciBlocker", "args": ["absent", true, ["guards", "smoke-install"], null], "expect": { "returns": "config.ciChecks names check(s) not reported on the PR head: guards, smoke-install" } },
+    { "fn": "ciBlocker", "args": ["absent", true, ["guards", "smoke-install"]], "expect": { "returns": "config.ciChecks names check(s) not reported on the PR head: guards, smoke-install" } },
+    { "fn": "ciBlocker", "args": ["failing", true, [], "CONFLICTING"], "expect": { "returns": "CI is not green on the PR head (live pr-state read: failing)" } },
+    { "fn": "ciBlocker", "args": ["green", true, [], "CONFLICTING"], "expect": { "returns": null } },
+    { "fn": "ciBlocker", "args": ["none", true, [], "CONFLICTING"], "expect": { "returns": null } }
+  ]
+}

@@ -47,6 +47,20 @@ case "$*" in
       fi
       exit 0
     fi
+    if [ -n "${GH_MARKER:-}" ]; then
+      # [965] comments shaped like the observed payload (id, node_id, created_at, body): a bare push-note, an old marker, then the marker under test
+      SHA1=1111111111111111111111111111111111111111
+      SHA2=2222222222222222222222222222222222222222
+      case "$GH_MARKER" in
+        bare) CM='[]' ;;
+        two) CM="[{\"id\":\"IC_a\",\"node_id\":\"n1\",\"created_at\":\"2026-01-01T00:10:00Z\",\"body\":\"<!-- pipeline-review-round pr=7 sha=$SHA1 -->\\nREQUIRED_CHANGES\"},{\"id\":\"IC_b\",\"node_id\":\"n2\",\"created_at\":\"2026-01-01T00:20:00Z\",\"body\":\"<!-- pipeline-review-round 1 -->\\nnote\"},{\"id\":\"IC_c\",\"node_id\":\"n3\",\"created_at\":\"2026-01-01T00:30:00Z\",\"body\":\"<!-- pipeline-review-round pr=7 sha=$SHA2 -->\\nLGTM\"}]" ;;
+        other-pr) CM="[{\"id\":\"IC_d\",\"node_id\":\"n4\",\"created_at\":\"2026-01-01T00:30:00Z\",\"body\":\"<!-- pipeline-review-round pr=8 sha=$SHA2 -->\\nLGTM\"}]" ;;
+        badsha) CM='[{"id":"IC_e","node_id":"n5","created_at":"2026-01-01T00:30:00Z","body":"<!-- pipeline-review-round pr=7 sha=ZZZZ -->\nLGTM"}]' ;;
+        nocomments) jq -nc '{headRefName:"feat/issue-84",headRefOid:"abc123",body:"hello body",commits:[]}'; exit 0 ;;
+      esac
+      jq -nc --argjson c "$CM" '{headRefName:"feat/issue-84",headRefOid:"abc123",body:"hello body",commits:[],comments:$c}'
+      exit 0
+    fi
     if [ -n "${GH_FILES:-}" ]; then
       # [229] 100 changed files, the length at which gh's cap makes a list indistinguishable from a truncated one
       jq -nc '{headRefName:"feat/issue-84",headRefOid:"abc123",body:"hello body",commits:[],comments:[],files:[range(0;100) | {path:("f\(.).md"),additions:1,deletions:0,changeType:"ADDED"}]}'
@@ -110,6 +124,28 @@ GHEOF
     && [ "$(printf '%s' "$OUT4" | jq -c '[.headRefOid, .bodyDigest, .commitCount, .reviewCommentIds, .openIssues]')" = '[null,null,null,null,null]' ] \
     && printf '%s' "$OUT4" | jq -e '.now | length > 0' >/dev/null 2>&1 && ok=1
   check "pr-state.sh: failing gh -> nulls but now still set, exit 0, one line" "$ok"
+
+  # [965] reviewMarker: the sha of the latest sha-bearing marker of the PR, "none", or null when unreadable
+  rm_of() { GH_MARKER="$1" PATH="$PSD/bin:$PATH" bash "$PS" --pr 7 --worktree "$PSD/wt" --repo o/r | jq -c '.reviewMarker'; }
+  ok=0
+  [ "$(rm_of two)" = '"2222222222222222222222222222222222222222"' ] && [ "$(rm_of bare)" = '"none"' ] \
+    && [ "$(rm_of other-pr)" = '"none"' ] && [ "$(printf '%s' "$OUT" | jq -c '.reviewMarker')" = '"none"' ] && ok=1
+  check "[965] pr-state.sh: reviewMarker is the latest sha-bearing marker of this PR, none for a bare push-note or another PR's marker" "$ok"
+  ok=0
+  [ "$(rm_of badsha)" = '"none"' ] && [ "$(rm_of nocomments)" = 'null' ] && [ "$(printf '%s' "$OUT4" | jq -c '.reviewMarker')" = 'null' ] && ok=1
+  check "[965] pr-state.sh: reviewMarker is none for a marker with a malformed sha, null with no comments field or a failing gh" "$ok"
+  ok=0
+  out_marker="$(node -e '
+    const { PARSERS } = require(process.argv[1])
+    const p = (o) => PARSERS["pr-state"](JSON.stringify(o), "", 0)
+    const h = "0123456789abcdef0123456789abcdef01234567"
+    const has = (v) => Object.prototype.hasOwnProperty.call(v, "reviewMarker")
+    const good = p({ reviewMarker: h }).reviewMarker === h && p({ reviewMarker: "none" }).reviewMarker === "none"
+    const nulled = [p({ reviewMarker: null }), p({ reviewMarker: "ABC" }), p({ reviewMarker: h.toUpperCase() }), p({ reviewMarker: h + "0" }), p({ reviewMarker: 5 })].every((v) => has(v) && v.reviewMarker === null)
+    process.stdout.write(good && nulled && !has(p({})) ? "OK" : "BAD")
+  ' "$PR")"
+  [ "$out_marker" = "OK" ] && ok=1
+  check "[965] pr-state parser keeps reviewMarker (none or 40 lowercase hex), null for any other value, absent when absent" "$ok"
 
   # [229] files: the PR's changed paths from the same gh call; 100 or more (gh's cap) -> null; failing gh -> null
   ok=0

@@ -8335,6 +8335,23 @@ await testCase('T720 no check on the head with ciChecks empty: the ready gate do
   return error1 || error2 || error3 || error4 || error5 || error6 || { ok: true }
 })
 
+await testCase('T963 an absent check on a conflicting pull request names the conflict, never a red check; any other mergeable value keeps the not-reported line', async () => {
+  const fns = t182Block()
+  if (!fns) return t182Skip('T963')
+  const absent = ['guards', 'smoke-install']
+  const plain = 'config.ciChecks names check(s) not reported on the PR head: guards, smoke-install'
+  const line = fns.ciBlocker('absent', true, absent, 'CONFLICTING')
+  const error1 = typeof line === 'string' && line.includes('conflicts with its base branch') && line !== plain ? null : { ok: false, msg: `CONFLICTING must give the conflict line, got ${JSON.stringify(line)}` }
+  const error2 = eq('the conflict line is canonical across calls', fns.ciBlocker('absent', false, absent, 'CONFLICTING'), line)
+  const error3 = eq('MERGEABLE -> not-reported line', fns.ciBlocker('absent', true, absent, 'MERGEABLE'), plain)
+  const error4 = eq('UNKNOWN -> not-reported line', fns.ciBlocker('absent', true, absent, 'UNKNOWN'), plain)
+  const error5 = eq('null -> not-reported line', fns.ciBlocker('absent', true, absent, null), plain)
+  const error6 = eq('omitted -> not-reported line', fns.ciBlocker('absent', true, absent), plain)
+  const error7 = eq('the conflict line is no red check', fns.redChecks([line], absent), [])
+  const error8 = eq('a failing check stays the failing line under a conflict', fns.ciBlocker('failing', true, [], 'CONFLICTING'), 'CI is not green on the PR head (live pr-state read: failing)')
+  return error1 || error2 || error3 || error4 || error5 || error6 || error7 || error8 || { ok: true }
+})
+
 await testCase('T184hciScope: the CI state is judged over config.ciChecks only, else the overall state', async () => {
   const fns = t182Block()
   if (!fns) return t182Skip('T184h')

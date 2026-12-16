@@ -57,6 +57,7 @@ tests/scripts/test-marker-parity.sh	tests/scripts/lib/harness.sh
 tests/scripts/test-merge-base-in.sh	scripts/lead-merge.sh
 tests/scripts/test-merge-own-commits.sh	scripts/lib/review-check.sh
 tests/scripts/test-merged-dependencies.sh	scripts/runtime/merged-dependencies.cjs
+tests/scripts/test-design-decision.sh	templates/design-decision.cjs
 tests/scripts/test-needs-gate.sh	scripts/needs-gate.cjs
 tests/scripts/test-pii-write.sh	scripts/runtime/pr-write.sh
 tests/scripts/test-plugin-versions-check.sh	scripts/plugin-versions.sh

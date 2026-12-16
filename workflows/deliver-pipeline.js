@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.66', cutFrom: 'e273e60' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.71', cutFrom: '7488dc71' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1119,16 +1119,25 @@ function ciAbsent(checks, names) {
   if (!Array.isArray(names) || checks === null || typeof checks !== 'object' || Array.isArray(checks)) return []
   return names.filter((name) => !Object.prototype.hasOwnProperty.call(checks, name))
 }
-// ciBlocker(ciState, morganCiGreen, absentNames): the CI half of the ready gate. null when CI is green, else ONE canonical blocker
+// ciConflictLine(): the ONE canonical line for a configured check GitHub did not report because the pull request conflicts with its
+// base (#963): the checks never started, the remedy is a merge of the base into the PR branch. It names no configured check, so
+// redChecks never reads it as a red check.
+function ciConflictLine() {
+  return 'The pull request conflicts with its base branch, so GitHub did not start its checks (config.ciChecks names check(s) not reported on the PR head): merge the base branch into the PR branch and push; never a rebase or a history rewrite'
+}
+// ciBlocker(ciState, morganCiGreen, absentNames, mergeable): the CI half of the ready gate. null when CI is green, else ONE canonical blocker
 // line (a fixed sentence per source, so a persistent red CI reads identically across rounds). `ciState` is the live pr-state
 // read of the round ('green'|'failing'|'pending'|'absent'|'none'|null, ciScope's result) and wins over Morgan's report.
-// 'absent' (ciAbsent's names are `absentNames`) is its own line naming the configured checks GitHub does not report. 'none' means
+// 'absent' (ciAbsent's names are `absentNames`) is its own line naming the configured checks GitHub does not report, or, when the
+// same pr-state read says `mergeable` is exactly 'CONFLICTING' (#963), ciConflictLine(); UNKNOWN, null, undefined and MERGEABLE
+// never count as a conflict. 'none' means
 // the probe answered: the head has no check, nothing can be red, the gate does not block and ciGreen is ignored. null or
 // absent means the probe gave no evidence (it failed, or is an older script): CI is unproven, a blocker unless Morgan reported
 // ciGreen true. The unproven line also names action_required (bot-pushed head, workflow run never approved) and its approve gesture.
-function ciBlocker(ciState, morganCiGreen, absentNames) {
+function ciBlocker(ciState, morganCiGreen, absentNames, mergeable) {
   if (ciState === 'green') return null
   if (ciState === 'failing' || ciState === 'pending') return `CI is not green on the PR head (live pr-state read: ${ciState})`
+  if (ciState === 'absent' && mergeable === 'CONFLICTING') return ciConflictLine()
   if (ciState === 'absent') return `config.ciChecks names check(s) not reported on the PR head: ${(Array.isArray(absentNames) ? absentNames : []).join(', ')}`
   if (ciState === 'none') return null
   const unproven = morganCiGreen !== true
@@ -1683,6 +1692,31 @@ function reviewAttestNote(nonce, items, worktree) {
 }
 // --- acceptanceItems:end ---
 
+// --- designDecision:start --- (pure & self-contained — keep extractable by the consuming project's tests)
+// #627: the design-step stop (Theo trigger) names the parent's candidate decision comment and prints the relaunch ready to run.
+// The lookup is the shipped script run by path (a read probe); only its link reaches the result, never a comment text. The gate is
+// not lifted by it: an agent can write on the same account, so the comment is only a candidate a person reads first.
+function designDecisionCommand(issueNumber) {
+  return `node "$LGTMGATE_TEMPLATES/design-decision.cjs" ${Number(issueNumber)}`
+}
+const DESIGN_DECISION_LINK = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/issues\/[0-9]+#issuecomment-[0-9]+$/
+function designDecisionLink(lines) {
+  if (!Array.isArray(lines) || lines.length !== 1 || typeof lines[0] !== 'string') return null
+  // guards:parser-begin
+  const valid = DESIGN_DECISION_LINK.test(lines[0])
+  // guards:parser-end
+  return valid ? lines[0] : null
+}
+function designStepParentNote(link, issueNumber) {
+  const relaunch = JSON.stringify({
+    issue: Number(issueNumber), entryStage: 'plan', proceedThrough: 'plan', architectureDecisionApproved: true,
+    brief: `Architecture decision of the parent issue, comment ${link}: plan within it.`,
+  })
+  return `Candidate decision comment on the parent issue: ${link}. It is only a candidate: a person or the Lead reads it before the relaunch, since an agent can write on the same account. ` +
+    `Relaunch ready to run once read (keep the other arguments of this launch): ${relaunch}`
+}
+// --- designDecision:end ---
+
 // --- frozenList:start --- (pure & self-contained — keep extractable by the consuming project's tests)
 // #753: the acceptance list as a frozen, versioned, published artifact. The plan stage publishes one issue comment per version
 // (marker line, one sentence, a fenced json block); only a new plan changes the list, and a new plan that removes or modifies a
@@ -1696,8 +1730,14 @@ function frozenListMarker(issueNumber, version) {
   return `<!-- pipeline-frozen-list:issue-${Number(issueNumber)} v=${Number(version)} -->`
 }
 // The read of the latest published version: the shipped script, run by path (a read probe, like planDigestCommand).
-function frozenListReadCommand(issueNumber) {
-  return `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)}`
+// #976: round 1 (the retry) appends ` - 1` (the header, `-`) so the pages are shorter; round 0 or absent keeps the exact command.
+function frozenListReadCommand(issueNumber, round) {
+  const base = `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)}`
+  return round >= 1 ? `${base} - 1` : base
+}
+function frozenListPageCommand(issueNumber, k, round) {
+  const base = `node "$LGTMGATE_TEMPLATES/frozen-list.cjs" read ${Number(issueNumber)} ${k}`
+  return round >= 1 ? `${base} 1` : base
 }
 // One item as the published data: the six fields, an absent one left out. Key order: id, text, humanGate, expectedExit, type, command.
 function frozenListItem(item) {
@@ -1816,7 +1856,8 @@ function frozenListPromptBlock(previous) {
 // #804: a list above one page (3000 code points of its one compact line) is read in short pages: `read <issue>` prints a header
 // `{"pages":P,"digest":"<sha256 of the line>"}`, `read <issue> <k>` prints page k encoded so it holds no quote, backslash or space
 // (`~` -> `~t`, `"` -> `~q`, `\` -> `~s`, space -> `~w`). Each page is attested by the probe's own line digest, the whole by `digest`.
-function frozenListPageChars() { return 3000 }
+// #976: the retry (round 1) reads shorter pages (1000), the first attempt keeps 3000.
+function frozenListPageChars(round) { return round >= 1 ? 1000 : 3000 }
 function frozenListPageEncode(text) {
   return String(text).split('~').join('~t').split('"').join('~q').split('\\').join('~s').split(' ').join('~w')
 }
@@ -3747,6 +3788,12 @@ function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreeP
   const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
   return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
 }
+// #964: the command the Lead is told to type carries the loaded version too, so an older bin/ first on the PATH refuses naming both.
+function readyReplayLeadCommand({ pr: prNumberValue, engineVersion = '' }) {
+  const q = (x) => `'${String(x).split("'").join("'\\''")}'`
+  const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${versionFlag}`
+}
 // `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or -> [<box codes>]` -> null for anything else, another call's token
 // included.
 function readyReplayResult(lines, token) {
@@ -3932,7 +3979,8 @@ async function readPlanArtifact() {
 async function readFrozenList(label) {
   if (simulate || dryRun || probeOnly) return { list: null, unread: false }
   const readOnce = async (round) => {
-    const r = await probe('lines', frozenListReadCommand(issue), { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+    let where = 'header'
+    const r = await probe('lines', frozenListReadCommand(issue, round), { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
     let lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
     // #804: a list above one page comes as a pages header; each page is its own probe (attested by the probe's line digest), the whole by the header digest
     const header = lines === null ? null : frozenListPagesHeader(lines)
@@ -3941,23 +3989,28 @@ async function readFrozenList(label) {
       // one probe per page, in order; the first page that fails stops the chain (no loop: the probe body keeps its single retry, T486)
       await Array.from({ length: header.pages }, (_, index) => index + 1).reduce((chain, k) => chain.then(async () => {
         if (chunks.length !== k - 1) return
-        const page = await probe('lines', frozenListReadCommand(issue) + ' ' + k, { label: `${label}-p${k}`, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+        const page = await probe('lines', frozenListPageCommand(issue, k, round), { label: `${label}-p${k}`, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
         const rows = page && !page.probeFailed && page.json && Array.isArray(page.json.lines) ? page.json.lines : null
         if (rows !== null && rows.length === 1) chunks.push(String(rows[0] ?? '').trim())
       }), Promise.resolve())
       const line = chunks.length === header.pages ? frozenListAssemble(chunks, header.digest, sha256Hex) : null
       lines = line === null ? null : [line]
+      where = chunks.length === header.pages ? 'digest' : { page: chunks.length + 1, pages: header.pages }
     }
-    const read = lines === null ? { list: null, unread: true } : latestFrozenList(lines)
+    const read = lines === null ? { list: null, unread: true, where, size: frozenListPageChars(round) } : latestFrozenList(lines)
     if (read.unread) trace.push('frozen-list-unread')
     return read
   }
   const first = await readOnce(0)
   return first.unread ? readOnce(1) : first
 }
-function frozenListUnread() {
+function frozenListUnread(read) {
+  const where = read && read.where
+  let detail = ''
+  if (where === 'digest') detail = ' (every page was read but the whole did not match its digest)'
+  else if (where && typeof where === 'object') detail = ` (page ${where.page} of ${where.pages}, pages of ${read.size} characters, copied wrong at every attempt)`
   return {
-    reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
+    reason: `frozen-list-unread: the published acceptance list of issue #${issue} could not be read after 2 attempts${detail}; nothing ran; start a fresh plan, never a resume; see docs/consumer-reference.md (frozen-list-unread)`,
   }
 }
 function planIdsUnrebuildable(problem) {
@@ -4486,18 +4539,28 @@ if (after('plan', entryStage)) {
   if (designStepTriggered && !architectureDecisionApproved && proceedThrough !== 'plan') {
     log(`Design-step trigger fired (signals: ${designStepSignalCount}/3 + immatureVendorApi=${!!diag.immatureVendorApiSignal}) — architecture decision not yet approved`)
     await updateStatus('Blocked')
-    return finish(STATUS['design-step-required'], {
-      issue, trace,
-      designStepSignalCount,
-      immatureVendorApiSignal: !!diag.immatureVendorApiSignal,
-      designStepSignalEvidence: diag.designStepSignalEvidence || '',
-      reason:
+    // #627: the parent's candidate decision comment, read by script after the stop is decided; fail-open, only a validated link travels.
+    let designDecisionLines = null
+    try {
+      const r = await probe('lines', designDecisionCommand(issue), { label: 'design-decision', noReuse: true, b64: true, onFail: () => null })
+      designDecisionLines = r && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+    } catch (error) {
+      designDecisionLines = null
+    }
+    const designDecisionFound = designDecisionLink(designDecisionLines)
+    const designStepReason =
         'This issue meets the design-step trigger (>=2 of persistent-state/auth-security/deploy-config, or an ' +
         'immature vendor API) but no architecture decision has been approved yet. Relaunch either with ' +
         `proceedThrough:'plan' and a brief scoped to the design-options one-pager only (stops at plan-ready ` +
         'for human sign-off before the full plan is written). Once the decision is recorded, relaunch at ' +
         "entryStage:'plan' with proceedThrough:'plan' and architectureDecisionApproved:true (the plan publishes the acceptance list), " +
-        "then relaunch at entryStage:'dev' with architectureDecisionApproved:true and the plan-ready planText.",
+        "then relaunch at entryStage:'dev' with architectureDecisionApproved:true and the plan-ready planText."
+    return finish(STATUS['design-step-required'], {
+      issue, trace,
+      designStepSignalCount,
+      immatureVendorApiSignal: !!diag.immatureVendorApiSignal,
+      designStepSignalEvidence: diag.designStepSignalEvidence || '',
+      reason: designDecisionFound ? designStepReason + ' ' + designStepParentNote(designDecisionFound, issue) : designStepReason,
     })
   }
 }
@@ -4687,7 +4750,7 @@ if (after('plan', entryStage)) {
   // unchanged off-path.
   // #753: the list a previous plan published (null: none). An unreadable one stops the run before Sam (#798).
   const frozenRead = await readFrozenList('frozen-list')
-  if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(), issue, planPath, trace })
+  if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(frozenRead), issue, planPath, trace })
   const frozenPrevious = frozenRead.list
   if (frozenPrevious) publishedListInherited = true
   // #809: Sam is shown, and owes reasons for, her own boxes only; the engine's fixture box is not hers. The version number,
@@ -5036,7 +5099,7 @@ if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'revi
   // Nothing published on a linked branch is refused (#811, after the already-done guard, so a done issue still answers
   // already-done); on an unlinked branch planText decides. Unreadable: nothing runs (#798).
   const publishedRead = await readFrozenList('frozen-list-resume')
-  if (publishedRead.unread) throw new Error(frozenListUnread().reason)
+  if (publishedRead.unread) throw new Error(frozenListUnread(publishedRead).reason)
   const publishedList = publishedRead.list
   linkedListAbsent = !simulate && !publishedList && expectedBranchName === `${branchPrefix}issue-${issue}`
   if (publishedList) {
@@ -5765,6 +5828,33 @@ if (after('review', entryStage)) {
     return { verdict: 'DEV-END-FINDING', devEndFinding: windowFinding }
   }
 
+  // #965: null when the window-end pr-state confirms a marker for the reviewed head, else {state, headSha, markerSha}.
+  // `unreadable`: no answer, no head, or a null marker; `absent`: no sha-bearing marker; `other-head`: the latest marker names another head.
+  // A live answer without the key is a record from before the key (offline fixtures only): not judged.
+  const reviewMarkerFinding = (state) => {
+    if (state === null || state === undefined) return { state: 'unreadable', headSha: null, markerSha: null }
+    if (!('reviewMarker' in state)) return null
+    const headSha = typeof state.headRefOid === 'string' ? state.headRefOid.toLowerCase() : null
+    const markerSha = state.reviewMarker
+    if (markerSha === null || headSha === null) return { state: 'unreadable', headSha, markerSha: null }
+    if (markerSha === 'none') return { state: 'absent', headSha, markerSha: null }
+    return markerSha === headSha ? null : { state: 'other-head', headSha, markerSha }
+  }
+
+  // #965: an LGTM counts only when its marker was read back on the pull request for the reviewed head (the window-end pr-state
+  // carries `reviewMarker`, read with the CI state); callMorganGuarded calls this for a live LGTM only (not under simulate).
+  // Null to proceed, else the verdict marked `markerUnconfirmed` for the Review call sites to escalate.
+  const markerUnconfirmedResult = (v, endState, round) => {
+    const finding = reviewMarkerFinding(endState)
+    if (finding === null) return null
+    boxesMapped = null
+    boxesGates = []
+    trace.push(`review-marker-unconfirmed:${finding.state}:${round}`)
+    log(`callMorganGuarded round ${round}: LGTM but no review marker for head ${finding.headSha || 'unknown'} on the pull request ` +
+      `(state ${finding.state}) — escalating review-marker-unconfirmed, no Nick round`)
+    return { ...v, markerUnconfirmed: finding }
+  }
+
   // Artifact-proof gate — the workflow re-derives the verdict from Morgan's OWN declared
   // proofs, never trusting her LGTM alone. No-op when artifactProofs is absent/empty — every
   // pre-existing flow is unchanged.
@@ -5804,12 +5894,13 @@ if (after('review', entryStage)) {
       log(`callMorganGuarded round ${round}: the verdict fails the structure check (${problem}) — escalating`)
       return { verdict: 'MALFORMED', malformed: problem }
     }
+    if (!simulate && v.verdict === 'LGTM') { const unconfirmed = markerUnconfirmedResult(v, endState, round); if (unconfirmed) return unconfirmed }
     // #184: the ready gate's CI half. An LGTM (after the box check) whose CI is not green, read from this round's live
     // pr-state probe (Morgan's ciGreen only when the probe has no answer), is REQUIRED_CHANGES carrying one canonical line.
     const settle = async (x) => {
       const settled = judgeAcceptanceBoxes(x, round)
       if (settled.verdict !== 'LGTM') return settled
-      const line = ciBlocker(endState ? ciScope(endState.ciState, endState.ciChecks, config.ciChecks) : null, settled.ciGreen, endState ? ciAbsent(endState.ciChecks, config.ciChecks) : [])
+      const line = ciBlocker(endState ? ciScope(endState.ciState, endState.ciChecks, config.ciChecks) : null, settled.ciGreen, endState ? ciAbsent(endState.ciChecks, config.ciChecks) : [], endState ? endState.mergeable : null)
       if (line === null) return settled
       trace.push(`ci-not-green:${round}`)
       log(`callMorganGuarded round ${round}: LGTM with CI not green — REQUIRED_CHANGES (${line})`)
@@ -6354,7 +6445,7 @@ if (after('review', entryStage)) {
     await updateStatus('Blocked')
     return finish(STATUS['escalate'], {
       ...replayed,
-      leadAction: `from ${worktreePath}, run \`lgtmgate-ready-replay ${Number(pr)}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
+      leadAction: `from ${worktreePath}, run \`${readyReplayLeadCommand({ pr, engineVersion: BUILD.version })}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
       pr, issue, round, trace, decisionLog,
     })
   }
@@ -6428,6 +6519,15 @@ if (after('review', entryStage)) {
     return finish(STATUS['escalate'], { reason: 'artifact-proof-rejected', pr, issue, round: roundNumber, trace, blockers: bad.artifactProofRejected })
   }
 
+  // #965: Morgan returned LGTM but her marker is not on the pull request for the reviewed head (callMorganGuarded marks it): Nick cannot post it.
+  const escalateMarkerUnconfirmed = async (bad, roundNumber) => {
+    await updateStatus('Blocked')
+    const m = bad.markerUnconfirmed
+    const leadAction = `Lead: relaunch with entryStage:"review", prNumber ${pr} and planText; the review posts a fresh marker for the head.` +
+      (m.state === 'unreadable' ? ' The marker could not be read: check gh auth and quota first.' : '')
+    return finish(STATUS['escalate'], { reason: 'review-marker-unconfirmed', markerState: m.state, headSha: m.headSha, markerSha: m.markerSha, pr, issue, round: roundNumber, trace, leadAction })
+  }
+
   let v = resumedRed ?? await callMorganGuarded(
     `Work in the shared worktree "${worktreePath}". Review PR #${pr}.\n\n` +
       `${planBlock}\n\n` +
@@ -6458,6 +6558,7 @@ if (after('review', entryStage)) {
   if (v.verdict === 'DEV-END-FINDING') return await escalateDevelopmentEnd(v, round)
   if (v.verdict === 'MALFORMED') return await escalateMalformed(v, round)
   if (v.artifactProofRejected) return await escalateArtifactRejected(v, round)
+  if (v.markerUnconfirmed) return await escalateMarkerUnconfirmed(v, round)
 
   if (!v.replayOf) await recordDecision(round, v.verdict, v.items)
 
@@ -6701,7 +6802,7 @@ if (after('review', entryStage)) {
         : `Read Morgan's review on PR #${pr} (gh pr view ${pr}${prFlag} --comments), address every REQUIRED_CHANGES item${planRouted ? ' listed below (the other blockers on this PR are handled by a plan amendment — do NOT touch them)' : ''} while staying faithful to the plan below,`
       const nickFixRound = await callAgentSafe(
         'nick',
-        `Work in the shared worktree "${worktreePath}". ${fixTask} re-run the green bar (${greenBarLines()}), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted || replayOf ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,
+        `Work in the shared worktree "${worktreePath}". ${fixTask} re-run the green bar (${greenBarLines()}), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted || replayOf || nickItems.includes(ciConflictLine()) ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,
         { agentType: 'Nick', phase: roundPhase, label: `nick-pr-${issue}-${pr}`, model: 'sonnet' },
         round,
       )
@@ -6761,6 +6862,7 @@ if (after('review', entryStage)) {
     if (v.verdict === 'DEV-END-FINDING') return await escalateDevelopmentEnd(v, round)
     if (v.verdict === 'MALFORMED') return await escalateMalformed(v, round)
     if (v.artifactProofRejected) return await escalateArtifactRejected(v, round)
+    if (v.markerUnconfirmed) return await escalateMarkerUnconfirmed(v, round)
 
     await recordDecision(round, v.verdict, v.items)
 
