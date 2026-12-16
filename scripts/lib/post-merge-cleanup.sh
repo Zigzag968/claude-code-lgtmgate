@@ -9,7 +9,7 @@
 # file holding the key wins) decides: no key = on, `false` = off, an unreadable file = off (fail closed: the worktree stays).
 # lm_post_merge_cleanup <0|1>: called once, after the merge was read back as merged. The merged worktree is removed by default,
 # through the sanctioned scripts/cleanup-worktree.sh run from the main checkout; worktreeCleanup: false keeps it and prints one
-# offer line naming the command. A refusal, a launch from inside the worktree or a failure only prints its reason: the exit code
+# offer line naming the command. The call sets LM_POST_MERGE_CALL=1: an ancestor process with its cwd inside counts as live. A refusal, a launch from inside the worktree or a failure only prints its reason: the exit code
 # of a merged PR never changes.
 # Needs $SCRIPT_DIR (the directory of lead-merge.sh, which holds cleanup-worktree.sh).
 
@@ -80,7 +80,7 @@ lm_post_merge_cleanup() {
   esac
   # leave the worktree in the shell itself, so no process of this script keeps its cwd inside (the lsof guard would see it)
   cd "$main" || return 0
-  if out="$(bash "$SCRIPT_DIR/cleanup-worktree.sh" "$here" 2>&1)"; then
+  if out="$(LM_POST_MERGE_CALL=1 bash "$SCRIPT_DIR/cleanup-worktree.sh" "$here" 2>&1)"; then
     printf '%s\n' "$out" | sed 's/^/lead-merge: /'
   else
     printf '%s\n' "$out" | sed 's/^/lead-merge: worktree cleanup: /'

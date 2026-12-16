@@ -42,6 +42,7 @@ cat >"$BIN/lsof" <<'STUB'
 #!/usr/bin/env bash
 printf '%s' "${LSOF_OUT:-}"
 [ -z "${LSOF_SELF_DIR:-}" ] || printf 'p%s\nclsof\nn%s\n' "$$" "$LSOF_SELF_DIR"
+[ -z "${LSOF_ANC_DIR:-}" ] || printf 'p%s\nczsh\nn%s\n' "$LSOF_ANC_PID" "$LSOF_ANC_DIR" # an ancestor of the script with its cwd inside
 STUB
 chmod +x "$BIN/lsof"
 
@@ -290,6 +291,40 @@ mkwt wt-lsof-self
 FAKE_PULLS="$(pulls_json merged)" LSOF_SELF_DIR="$ROOT/wt-lsof-self" run_script "$MAIN" "$ROOT/wt-lsof-self"
 check "lsof: the caller's own process chain is no live process" \
   "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-lsof-self" ] && echo 1 || echo 0)"
+
+# D1: the post-merge call counts an ancestor with its cwd inside as live; the hook and a manual call skip their own chain
+mkwt wt-anc-merge
+FAKE_PULLS="$(pulls_json merged)" LSOF_ANC_PID=$$ LSOF_ANC_DIR="$ROOT/wt-anc-merge" LM_POST_MERGE_CALL=1 run_script "$MAIN" "$ROOT/wt-anc-merge"
+check "lsof: post-merge call, an ancestor with its cwd inside is a live process, REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-anc-merge" ] && printf '%s' "$OUT" | grep -q 'live process' && echo 1 || echo 0)"
+mkwt wt-anc-hook
+OUT="$(cd "$ROOT/wt-anc-hook" && printf '{"worktree_path":"%s"}' "$ROOT/wt-anc-hook" | FAKE_PULLS="$(pulls_json merged)" LSOF_ANC_PID=$$ LSOF_ANC_DIR="$ROOT/wt-anc-hook" bash "$SCRIPT_DIR/../hooks/worktree-remove.sh" 2>&1)"; RC=$?
+# a sandbox that denies ps leaves the ancestor chain unknown (nothing skipped, so the hook is refused): the case then proves nothing
+_ps_ok=0; ps -o ppid= -p $$ >/dev/null 2>&1 && _ps_ok=1
+check "lsof: WorktreeRemove hook call keeps skipping its own ancestors, REMOVED" \
+  "$([ "$_ps_ok" -eq 0 ] || { [ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-anc-hook" ]; } && echo 1 || echo 0)"
+
+# D1: a repository with many worktrees (porcelain list over the 64 KB pipe buffer) is read whole: no SIGPIPE on an early awk exit
+MAINX="$WORK/mainx"
+git -C "$MAINX" init -q -b main 2>/dev/null || { mkdir -p "$MAINX"; git -C "$MAINX" init -q -b main; }
+git -C "$MAINX" commit -q --allow-empty -m init
+_long="$(printf 'x%.0s' $(seq 1 90))"
+for _i in $(seq 1 700); do
+  _d="$MAINX/.git/worktrees/ghost-$_i"; mkdir -p "$_d"
+  printf '%s/gone/%s-%s/.git\n' "$WORK" "$_long" "$_i" >"$_d/gitdir"
+  printf 'ref: refs/heads/main\n' >"$_d/HEAD"; printf '../..\n' >"$_d/commondir"
+done
+git -C "$MAINX" worktree add -q -b feat/many "$ROOT/wt-many" main
+_plen="$(git -C "$MAINX" worktree list --porcelain | wc -c)"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAINX" "$ROOT/wt-many"
+check "many worktrees: the porcelain list over 64 KB is read whole, merged worktree REMOVED" \
+  "$([ "$_plen" -gt 70000 ] && [ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-many" ] && printf '%s' "$OUT" | grep -q '^REMOVED ' && echo 1 || echo 0)"
+
+# the reads of the worktree list keep a zero status under pipefail on a list over the pipe buffer: no awk that exits early
+_rd_rc="$(set -o pipefail; . "$SCRIPT_DIR/lib/worktree-state.sh"; wt_main_tree "$MAINX" >/dev/null; echo $?)"
+_early_exit="$(grep -hvE '^[[:space:]]*#' "$SCRIPT" "$SCRIPT_DIR/lib/worktree-state.sh" "$SCRIPT_DIR/lib/post-merge-cleanup.sh" "$SCRIPT_DIR/lib/post-merge-install.sh" | grep -cE "awk .*[;{ ]exit[ }']")"
+check "many worktrees: wt_main_tree exits 0 under pipefail and no read of the list uses an awk that exits early" \
+  "$([ "$_plen" -gt 70000 ] && [ "$_rd_rc" = 0 ] && [ "$_early_exit" = 0 ] && echo 1 || echo 0)"
 
 # --- #633 review round 2: untracked files hidden by config, unreadable state files, friction log checks that cannot run ------
 

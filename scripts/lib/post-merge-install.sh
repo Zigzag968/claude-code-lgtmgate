@@ -22,7 +22,7 @@ lm_post_merge_install() {
   local plugin="${1:-}" ver="${2:-}" main rc=0 out reason line scope proj chan cmd updated="" stale="" real_main real_proj worktree_record=""
   main="${LM_MAIN_CHECKOUT:-}"
   if [ -z "$main" ] || [ ! -d "$main" ]; then
-    main="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{sub(/^worktree /,""); print; exit}')" || main=""
+    main="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /&&!d{sub(/^worktree /,""); print; d=1}')" || main=""
   fi
   if [ -z "$main" ] || [ ! -d "$main" ]; then
     lm_install_hint "$plugin" "$ver" "cannot find the main checkout"

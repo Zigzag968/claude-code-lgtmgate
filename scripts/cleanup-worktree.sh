@@ -197,10 +197,12 @@ fi
 # Live process (#633): a positive lsof answer refuses. An empty answer, an error or no lsof is no refusal: under a sandbox
 # lsof cannot see the processes of others, so an empty answer proves nothing. The caller's own chain is no live process:
 # this script, its descendants (lsof itself) and its ancestors (the hook, the shell that launched it) are skipped, since
-# the WorktreeRemove hook and a launch from inside the worktree both run with cwd = the worktree.
+# the WorktreeRemove hook and a manual call from inside the worktree run with cwd = the worktree. The exception does not
+# hold for the call of scripts/lib/post-merge-cleanup.sh (LM_POST_MERGE_CALL=1): there an ancestor with its working directory
+# inside is a live process (the Lead's session), and the removal is refused with the command to run again (D1).
 _own_chain=" $$ "
 _p=$$
-while [ -n "$_p" ] && [ "$_p" -gt 1 ] 2>/dev/null; do
+while [ "${LM_POST_MERGE_CALL:-}" != 1 ] && [ -n "$_p" ] && [ "$_p" -gt 1 ] 2>/dev/null; do
   _p="$(ps -o ppid= -p "$_p" 2>/dev/null | tr -d ' ')"
   [ -n "$_p" ] && [ "$_p" -gt 1 ] 2>/dev/null && _own_chain="$_own_chain$_p "
 done
@@ -227,8 +229,8 @@ if [ -n "$lsof_bin" ]; then
             [ "$lcmd" = lsof ] || _is_own "$lpid" || { hit="$p"; break; }
           fi ;;
     esac
-  done < <("$lsof_bin" -b -w -a -d cwd -Fpcn 2>/dev/null || true)
-  [ -z "$hit" ] || refuse "a live process has its working directory inside the worktree (an empty lsof answer proves nothing under a sandbox)"
+  done < <(LC_ALL=en_US.UTF-8 "$lsof_bin" -b -w -a -d cwd -Fpcn 2>/dev/null || true) # UTF-8: lsof escapes non-ASCII paths in the C locale
+  [ -z "$hit" ] || refuse "a live process (pid $lpid, $lcmd) has its working directory inside the worktree (an empty lsof answer proves nothing under a sandbox)"
 fi
 
 git -C "$main_phys" worktree remove "$target" || refuse "git worktree remove failed for $target"
