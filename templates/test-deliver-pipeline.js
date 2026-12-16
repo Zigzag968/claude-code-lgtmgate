@@ -6844,6 +6844,47 @@ await testCase('T752b an amendment refused by the plan contract on every attempt
   return error1 || error2 || error3 || { ok: true }
 })
 
+// T763a/b (#763) — a Sam return with no `acceptanceItems` is refused: in the plan loop (the NOT_CONFORMING loop, then the
+// escalate plan-not-conforming) and in the plan amendment round (back to Sam, then acceptance-sync-failed). No legacy string is read.
+await testCase('T763a a Sam return without acceptanceItems is refused in the plan loop on every attempt: escalate plan-not-conforming, no plan-check call', async () => {
+  const r = await run({
+    mode: 'auto',
+    maxPlanAttempts: 2,
+    simulate: {
+      sam: { 1: { acceptanceItems: null }, 2: { acceptanceItems: null } },
+      planCheck: T182_CONFORMING,
+    },
+  })
+  const absent = (r.trace || []).filter((t) => String(t).startsWith('plan-items-absent:'))
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'plan-not-conforming')
+  const error3 = eq('one refusal per attempt', absent, ['plan-items-absent:1', 'plan-items-absent:2'])
+  const error4 = eq('the refusal names the missing field and its remedy', (r.planCheckIssues || []).length === 1 && r.planCheckIssues[0].includes('has no `acceptanceItems`') && r.planCheckIssues[0].includes('docs/consumer-reference.md (plan-not-conforming)'), true)
+  return error1 || error2 || error3 || error4 || { ok: true }
+})
+
+await testCase('T763b a plan amendment returned without acceptanceItems is sent back to Sam, then escalates acceptance-sync-failed after maxPlanAttempts', async () => {
+  const items = T182_ITEMS.map((item) => ({ ...item, humanGate: false }))
+  const wording = t182Lines(items)[0]
+  const r = await run({
+    mode: 'auto',
+    maxPlanAmendRounds: 1,
+    maxPlanAttempts: 3,
+    simulate: {
+      sam: { 1: t182Sam(items), 2: { acceptanceItems: null }, '2.2': { acceptanceItems: null }, '2.3': { acceptanceItems: null } },
+      morgan: [
+        { verdict: 'REQUIRED_CHANGES', items: ['fix the null guard'] },
+        { verdict: 'REQUIRED_CHANGES', items: [wording], itemOwners: [{ item: wording, itemOwner: 'plan-defect', proof: 'the plan step never names the command' }] },
+      ],
+    },
+  })
+  const absent = (r.trace || []).filter((t) => String(t).startsWith('plan-amend-items-absent:'))
+  const error1 = eq('status', r.status, 'escalate')
+  const error2 = eq('reason', r.reason, 'acceptance-sync-failed')
+  const error3 = eq('one refusal per attempt', absent, ['plan-amend-items-absent:2:1', 'plan-amend-items-absent:2:2', 'plan-amend-items-absent:2:3'])
+  return error1 || error2 || error3 || { ok: true }
+})
+
 // T182l-n (#182, PR #190 review) — the `semi` flow stops at plan-ready and the Lead relaunches at entryStage dev
 // (then review) with `planText`: no Plan phase runs in that process, so the items are rebuilt from the plan's
 // `<!-- ac:N -->` lines. The plan also holds a task list without ids, which must not become an item.
@@ -8925,7 +8966,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const check8d = eq('the engine holds no inline plan program', source.includes('PLAN_ARTIFACT_JS'), false)
     const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
     const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
-    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues, fileIssues)'), true)
+    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemsAbsentIssues.concat(itemIssues, targetIssues, proofIssues, listIssues, absentIssues, fileIssues)'), true)
     const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
     return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check8b || check8c || check8d || check9 || check10 || { ok: true }
   } finally {

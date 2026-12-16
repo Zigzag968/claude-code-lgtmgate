@@ -1762,11 +1762,6 @@ const SAM = {
         },
       },
     },
-    acceptanceChecklist: {
-      type: 'string',
-      description: 'Legacy form (issue #97 amendment rounds, personas older than #182): verbatim ' +
-        '`- [ ] ...` lines. Ignored when acceptanceItems is returned.',
-    },
     acceptanceItems: {
       type: 'array',
       description: 'Issue #182: the acceptance checklist as data, one entry per item in checklist order ' +
@@ -4356,13 +4351,9 @@ function planCheckPrompt(issueNumber, plan, readOnlyRule, humanGateNote, entries
 // --- planCheckPrompt:end ---
 // #182: Sam's instruction for the checklist as data; ends the scout prompt (see validateAcceptanceItems for the refusals).
 const ACCEPTANCE_ITEMS_RULE = 'ACCEPTANCE ITEMS RULE: return the acceptance checklist as data in `acceptanceItems`, one entry per item in checklist order: `{ text, humanGate, command?, expectedExit?, type? }`. `text` is ONE line: no `- [ ]` prefix, no `<!-- ac:N -->` id, no `[human-gate]` tag (the workflow adds them). `humanGate` is true only for a decision, an authorization or an action to perform, or a judgement no read-only command can confirm; that is the one kind of item that needs no Proof log entry. A human-gate item carries no `command` (the plan is refused and sent back to you); a command written in its text is judged by the plan check. Every item that is not a human gate carries `command` (the command that proves it), `expectedExit` (the exit code it must give on the final tree) and `type` (`change`: it must fail on the base; `non-regression`). The script refuses a missing one, a command that hides its exit code (a last `;` or `||` branch that is `true`, `:`, `echo` or `exit 0`) and a command holding a `<placeholder>`. The plan check also refuses a box whose result is read in the output of its command instead of its exit code, a `change` box whose command would succeed without the work, and a `non-regression` box whose command NAMES a path that the pull request adds. REPLAYABLE: a command with no lasting effect outside the disposable clone and its temporary files, whose exit code decides the box, that the reviewer can run at review time and a script can run again at merge, network and authenticated GitHub reads included; test and build commands are replayable. A proof command only reads outside the clone, and a confirmation an authenticated GitHub read can decide is a command box, not a human gate. Anything else (a lasting write outside the clone, an action a person performs after the review, a judgement) is a human gate. Write the same items in the artifact and in the index comment as `- [ ] <!-- ac:N --> <text>` lines (N = the 1-based position; a `humanGate` item as `- [ ] <!-- ac:N --> [human-gate] <text>`); the plan gate refuses a plan whose text lacks an item\'s line. When any item has a `command`, also write at column 0 of the artifact and of the returned plan the line `proof-command ac:N: <the command exactly as in the item>`, one per item with a command in item order and no other line starting with `proof-command ` (the workflow binds the commands only when the plan carries these lines); Morgan runs it as `cd \'<worktree>\' && <command>`, one Bash call. Proof commands are judged under the replay shell `bash -o pipefail -c` (a pipeline exits with its last failing stage): run each command planned that way; create a temporary file with `mktemp "${TMPDIR:-/tmp}/name.XXXXXX"`, never `mktemp` alone. Do not return `acceptanceChecklist`.'
-// #153: checklist lines (`- [ ]`) Sam returned in acceptanceChecklist that are absent from the
-// returned plan text. Pure string ops, no regex. Empty checklist => [] (nothing to compare).
-const planMissingChecklistLines = (plan, checklist) => {
-  const text = String(plan || '')
-  return String(checklist || '').split('\n').map((l) => l.trim())
-    .filter((l) => l.startsWith('- [ ]') && !text.includes(l))
-}
+// #763: the refusal of a Sam return that has no `acceptanceItems` (the plan loop and the amendment round share it): the checklist
+// is data, never a string. The one sentence names the remedy and ends with the pointer to its consumer-reference entry.
+const ITEMS_ABSENT_ISSUE = 'The returned plan has no `acceptanceItems`: return the acceptance checklist as data in `acceptanceItems` (one entry per item, see the ACCEPTANCE ITEMS RULE), and write the same items in the plan text as `- [ ] <!-- ac:N --> <text>` lines with one `proof-command ac:N: <command>` line per item that has a command; see docs/consumer-reference.md (plan-not-conforming).'
 const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = '', frozenBlock = '' } = {}) => {
   // B4: whenever the design-step trigger fired for this issue, the plan MUST
   // explicitly answer the split question. Recomputed here (not a captured outer const) so this
@@ -4492,6 +4483,12 @@ if (after('plan', entryStage)) {
       // refusal (a human-gate item that carries a command, a malformed item) goes through this same NOT_CONFORMING loop.
       // Valid items are numbered and rendered (ids = positions) for Nick and Morgan below.
       const itemEntries = Array.isArray(sam.acceptanceItems) ? sam.acceptanceItems : null
+      // #763: a return with no `acceptanceItems` is refused here, in the same loop (no plan-check call, no new status).
+      const itemsAbsentIssues = itemEntries === null ? [ITEMS_ABSENT_ISSUE] : []
+      if (itemsAbsentIssues.length > 0) {
+        trace.push(`plan-items-absent:${planPass}`)
+        log('Plan-verification gate: the returned plan has no acceptanceItems — refusing without a plan-check call')
+      }
       const itemIssues = itemEntries ? itemEntryIssues(itemEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : []) : []
       const targetIssues = planTargetIssues(sam.plan, sam.targetFiles)
       // #631 decision 5: the item commands bind only when the plan carries `proof-command` lines (else the items are today's).
@@ -4513,7 +4510,7 @@ if (after('plan', entryStage)) {
       const fileIssues = itemEntries && artifactSeen && artifactSeen.itemsFile
         ? frozenItemsFileIssues({ issue, entries: itemEntries, reasons: sam.listChangeReasons, line: artifactSeen.itemsFile, hash: sha256Hex })
         : []
-      const scriptIssues = itemIssues.concat(targetIssues, proofIssues, listIssues, absentIssues, fileIssues)
+      const scriptIssues = itemsAbsentIssues.concat(itemIssues, targetIssues, proofIssues, listIssues, absentIssues, fileIssues)
       if (fileIssues.length > 0) {
         trace.push(`plan-items-file-refused:${planPass}`)
         log(`Plan-verification gate: ${fileIssues.length} items data file problem(s) found by the script — refusing without a plan-check call`)
@@ -4538,9 +4535,7 @@ if (after('plan', entryStage)) {
       // #153: the gate judges only the returned text. A summary/pointer plan that lacks the checklist
       // lines Sam also returned is refused here (no plan-check call) and looped back to Sam. With items (#182) the
       // lines are the rendered ones, accepted with or without their id comment.
-      const missingChecklist = samAcceptanceItems
-        ? planLacksItems(sam.plan, samAcceptanceItems)
-        : planMissingChecklistLines(sam.plan, sam.acceptanceChecklist)
+      const missingChecklist = samAcceptanceItems ? planLacksItems(sam.plan, samAcceptanceItems) : []
       if (itemIssues.length === 0 && missingChecklist.length > 0) {
         log(`Plan-verification gate: returned plan lacks ${missingChecklist.length} acceptance checklist line(s) Sam also returned (summary/pointer plan) — refusing without a plan-check call`)
       }
@@ -4767,7 +4762,8 @@ if (samPlan === null && (after('dev', entryStage) || after('review', entryStage)
 
 // #182 — a resume at entryStage dev/review ran no Plan stage in this process: Sam's items are rebuilt from the
 // `<!-- ac:N -->` lines of `planText` (simulate included: the arg alone decides), so Nick still gets the rendered block
-// and Morgan is still asked for `boxes` by id. A plan without ids keeps today's legacy path (items null, block '').
+// and Morgan is still asked for `boxes` by id. A plan without ids keeps today's legacy path (items null, block ''): since #763 the Sam
+// stage refuses a return with no items, so this is the one documented path for an older PR (see docs/consumer-reference.md, plan-not-conforming).
 let linkedListAbsent = false
 if (samAcceptanceItems === null && (entryStage === 'dev' || entryStage === 'review')) {
   samAcceptanceItems = itemsFromPlan(planText)
@@ -6378,9 +6374,11 @@ if (after('review', entryStage)) {
           await updateStatus('Blocked')
           return finish(STATUS['no-go'], { reason: samAmend.rationale, plan: samAmend.plan, trace })
         }
-        // #182: the amended checklist as items, checked and rendered like the first one; the legacy string is the fallback.
+        // #182: the amended checklist as items, checked and rendered like the first one. #763: a return with no items is refused
+        // like a refused one (back to Sam, then acceptance-sync-failed once the attempts are spent).
         amendEntries = Array.isArray(samAmend.acceptanceItems) ? samAmend.acceptanceItems : null
-        amendIssues = amendEntries ? itemEntryIssues(amendEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : []) : []
+        amendIssues = amendEntries === null ? [ITEMS_ABSENT_ISSUE] : itemEntryIssues(amendEntries, Array.isArray(config.testPaths) ? config.testPaths.filter((p) => typeof p === 'string' && p !== '') : [])
+        if (amendEntries === null) trace.push(`plan-amend-items-absent:${round}:${amendAttempt}`)
         amendBound = amendEntries && amendIssues.length === 0 ? bindCommands(withContract(numberItems(amendEntries), amendEntries), amendEntries, samAmend.plan) : null
         if (amendBound) amendIssues.push(...await checkProofLines(amendBound, samAmend.plan))
         if (amendIssues.length === 0 || amendAttempt >= maxPlanAttempts) break
@@ -6405,7 +6403,7 @@ if (after('review', entryStage)) {
         acceptanceBlock = renderChecklist(samAcceptanceItems)
       }
       if (amendIssues.length > 0) log(`Round ${round}: the amended acceptance items are refused by the script (${amendIssues.join(' | ')}) — not synced`)
-      const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(amendEntries || listKept ? acceptanceBlock : samAmend.acceptanceChecklist, round)
+      const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(acceptanceBlock, round)
       if (!acceptanceSynced) {
         await updateStatus('Blocked')
         return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round, trace })
