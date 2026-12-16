@@ -45,7 +45,7 @@
     },
     "scout-issue-752-1": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines: `wc -l < README.md` prints 25\nproof-command ac:1: wc -l < README.md\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines: `wc -l < README.md` prints 25\nproof-command ac:1: wc -l < README.md\n- [ ] <!-- ac:2 --> README.md still exists\nproof-command ac:2: test -f README.md\n- [ ] <!-- ac:3 --> the package manifest still exists\nproof-command ac:3: test -f package.json\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -58,12 +58,26 @@
           "command": "wc -l < README.md",
           "expectedExit": 0,
           "type": "change"
+        },
+        {
+          "text": "README.md still exists",
+          "humanGate": false,
+          "command": "test -f README.md",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "the package manifest still exists",
+          "humanGate": false,
+          "command": "test -f package.json",
+          "expectedExit": 0,
+          "type": "non-regression"
         }
       ]
     },
     "scout-issue-752-2": {
       "decision": "GO",
-      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines\nproof-command ac:1: test \"$(wc -l < README.md)\" -eq 25\n",
+      "plan": "## Plan\n1. src/render.js: format the label per locale\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> the file has 25 lines\nproof-command ac:1: test \"$(wc -l < README.md)\" -eq 25\n- [ ] <!-- ac:2 --> README.md still exists\nproof-command ac:2: test -f README.md\n- [ ] <!-- ac:3 --> the package manifest still exists\nproof-command ac:3: test -f package.json\n",
       "rationale": "",
       "targetFiles": [
         "src/render.js"
@@ -76,6 +90,20 @@
           "command": "test \"$(wc -l < README.md)\" -eq 25",
           "expectedExit": 0,
           "type": "change"
+        },
+        {
+          "text": "README.md still exists",
+          "humanGate": false,
+          "command": "test -f README.md",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "the package manifest still exists",
+          "humanGate": false,
+          "command": "test -f package.json",
+          "expectedExit": 0,
+          "type": "non-regression"
         }
       ]
     },
@@ -94,17 +122,17 @@
       "verify": "VERIFY ok linesha=3e1f126c1c835a1906473b2fb7eff483d4eb8ee3ea065f30bf79523a07775429"
     },
     "probe-752-pr-write-frozen-list-v1-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=5ec5fce0923c5d25d294665c266784f3c84c03307503701b5701d853fc344a88 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
-      "verify": "VERIFY ok linesha=20c22c1729b3a196e8f8752bb35b5792a3c01f97d7f3f7e42d17e11c3b9a526b"
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=b74c3af5be53c6067dd8f720b5bb8a18c2527f79f941c2460da4515d1ca01a93 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=5c5b06eb8bb0cd0ab7db65269b1945a4507aaae2d9e5b8625a2c69f9b21aa9ce"
     },
     "probe-752-lines-plan-artifact-r0": [
       {
-        "line": "PROBE name=lines exit=0 sha=040292b533c1685464cfd76d51dda907129c9b01cf2c6a14b616d9a0ebd50a03 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"c0226cc67e18be6618667072f03d6f2ca64a27bb80bc9b7225fc3ef97ab7d703\",\"ecdd2109d3bdd273c1d2ed6ae54a7daf51701130bee4bf71fda143bea4744830\"]}",
-        "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=040292b533c1685464cfd76d51dda907129c9b01cf2c6a14b616d9a0ebd50a03 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"c0226cc67e18be6618667072f03d6f2ca64a27bb80bc9b7225fc3ef97ab7d703\",\"ecdd2109d3bdd273c1d2ed6ae54a7daf51701130bee4bf71fda143bea4744830\"]}"
+        "line": "PROBE name=lines exit=0 sha=1d1e624f443e04c65200610ae68323d8f9d1074d525d7636c875e592da4f4c60 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"c0226cc67e18be6618667072f03d6f2ca64a27bb80bc9b7225fc3ef97ab7d703\",\"f4ff86600ac29da73befaae2067648a84a64888ba4399b76b974119e7c4dec6b\"]}",
+        "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=1d1e624f443e04c65200610ae68323d8f9d1074d525d7636c875e592da4f4c60 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"c0226cc67e18be6618667072f03d6f2ca64a27bb80bc9b7225fc3ef97ab7d703\",\"f4ff86600ac29da73befaae2067648a84a64888ba4399b76b974119e7c4dec6b\"]}"
       },
       {
-        "line": "PROBE name=lines exit=0 sha=540c189865b41e4aa1716fc2eb5af3f5923dea2eed5b4ec2f85db7ae0da27283 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"5dff9e84988d5e826a224d12dbf78e4ce316f4ecb4295d809ea0d6db2a34405a\",\"5ca1d0c3a220bafa789a2c059bc9c02be7f91e4a98357b6b12ca70171e4a24e2\"]}",
-        "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=540c189865b41e4aa1716fc2eb5af3f5923dea2eed5b4ec2f85db7ae0da27283 cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"5dff9e84988d5e826a224d12dbf78e4ce316f4ecb4295d809ea0d6db2a34405a\",\"5ca1d0c3a220bafa789a2c059bc9c02be7f91e4a98357b6b12ca70171e4a24e2\"]}"
+        "line": "PROBE name=lines exit=0 sha=d4e0e8cf21b4c2b8592a405c04c3b4cc45a447ef3e9603574aa42e23505e031c cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"5dff9e84988d5e826a224d12dbf78e4ce316f4ecb4295d809ea0d6db2a34405a\",\"c56afe001ae3b986040f0fe37ed90e87f390e1788572e867b6567bfbde9e9ce8\"]}",
+        "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=d4e0e8cf21b4c2b8592a405c04c3b4cc45a447ef3e9603574aa42e23505e031c cmd=ad8e95c1f2cc174e77c8f8a20c0ea8d39f2c11babbdaafe985e8a5e1af7ec51a json={\"lines\":[\"5dff9e84988d5e826a224d12dbf78e4ce316f4ecb4295d809ea0d6db2a34405a\",\"c56afe001ae3b986040f0fe37ed90e87f390e1788572e867b6567bfbde9e9ce8\"]}"
       }
     ]
   },
@@ -132,7 +160,10 @@
           "NAMES a path that the pull request adds",
           "the file has 25 lines: `wc -l < README.md` prints 25",
           "BOXES (the type, the expected exit code and the command of each non-gate box",
-          "- box ac:1: type=change expectedExit=0 command=\"wc -l < README.md\""
+          "- box ac:1: type=change expectedExit=0 command=\"wc -l < README.md\"",
+          "judged against the base only",
+          "- box ac:2: type=non-regression expectedExit=0 command=\"test -f README.md\"",
+          "- box ac:3: type=non-regression expectedExit=0 command=\"test -f package.json\""
         ]
       },
       {
