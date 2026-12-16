@@ -5841,6 +5841,20 @@ if (after('review', entryStage)) {
     return markerSha === headSha ? null : { state: 'other-head', headSha, markerSha }
   }
 
+  // #965: an LGTM counts only when its marker was read back on the pull request for the reviewed head (the window-end pr-state
+  // carries `reviewMarker`, read with the CI state); callMorganGuarded calls this for a live LGTM only (not under simulate).
+  // Null to proceed, else the verdict marked `markerUnconfirmed` for the Review call sites to escalate.
+  const markerUnconfirmedResult = (v, endState, round) => {
+    const finding = reviewMarkerFinding(endState)
+    if (finding === null) return null
+    boxesMapped = null
+    boxesGates = []
+    trace.push(`review-marker-unconfirmed:${finding.state}:${round}`)
+    log(`callMorganGuarded round ${round}: LGTM but no review marker for head ${finding.headSha || 'unknown'} on the pull request ` +
+      `(state ${finding.state}) — escalating review-marker-unconfirmed, no Nick round`)
+    return { ...v, markerUnconfirmed: finding }
+  }
+
   // Artifact-proof gate — the workflow re-derives the verdict from Morgan's OWN declared
   // proofs, never trusting her LGTM alone. No-op when artifactProofs is absent/empty — every
   // pre-existing flow is unchanged.
@@ -5880,19 +5894,7 @@ if (after('review', entryStage)) {
       log(`callMorganGuarded round ${round}: the verdict fails the structure check (${problem}) — escalating`)
       return { verdict: 'MALFORMED', malformed: problem }
     }
-    // #965: an LGTM counts only when its marker was read back on the pull request for the reviewed head (the window-end
-    // pr-state carries `reviewMarker`, read at the same time as the CI state). Not under simulate (no live read).
-    if (!simulate && v.verdict === 'LGTM') {
-      const finding = reviewMarkerFinding(endState)
-      if (finding !== null) {
-        boxesMapped = null
-        boxesGates = []
-        trace.push(`review-marker-unconfirmed:${finding.state}:${round}`)
-        log(`callMorganGuarded round ${round}: LGTM but no review marker for head ${finding.headSha || 'unknown'} on the pull request ` +
-          `(state ${finding.state}) — escalating review-marker-unconfirmed, no Nick round`)
-        return { ...v, markerUnconfirmed: finding }
-      }
-    }
+    if (!simulate && v.verdict === 'LGTM') { const unconfirmed = markerUnconfirmedResult(v, endState, round); if (unconfirmed) return unconfirmed }
     // #184: the ready gate's CI half. An LGTM (after the box check) whose CI is not green, read from this round's live
     // pr-state probe (Morgan's ciGreen only when the probe has no answer), is REQUIRED_CHANGES carrying one canonical line.
     const settle = async (x) => {
