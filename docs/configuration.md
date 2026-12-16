@@ -91,6 +91,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 | `conventionsRule` | retired: ignored, with the trace `conventionsRule-ignored:<path>`; list the file under `agentContext["*"]` instead |
 | `probeRunPath` | optional path of `scripts/runtime/probe-run.cjs`; it wins over the `pluginRoot` arg, and with neither set the probes fail with `probe-run-not-found` |
 | `testPaths` | optional list of test paths of a pull request, overlaid on the base before a `change` box runs on the old version (default empty); the plan gate refuses a `change` box that only reads files under them, which can never fail there (`replay-hollow`) |
+| `docsPaths` | optional list of the repository's own documents that matter (default empty: nothing is asked); with a list, Sam's plan needs a `docs-touched:` line (`<path> <section>; ...` or `none — <reason>`), refused by the script as `plan-docs-touched-refused`, and Morgan checks it against the diff; an unusable value throws |
 | `models` | per-role model override `{ scout?, planAudit?, morgan? }`, default `sonnet` for all three; resolution is `arg > config.models > 'sonnet'` (same precedence as `planAudit`); Theo/Nick are not overridable |
 | `stack` | target stack string handed to the plan auditor; empty → inferred from the worktree |
 | `preflight.envNote` | free-form operator note injected verbatim ahead of every preflight check, notably the HARD test-command check (see the trust warning below) |

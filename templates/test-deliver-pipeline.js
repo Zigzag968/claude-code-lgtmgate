@@ -6762,6 +6762,37 @@ await testCase('T307c controls: an explicit `targetFiles: none` line with an emp
   return verdict1 || verdict2 || { ok: true }
 })
 
+// T815a-c (#815) — with `config.docsPaths` set, a plan without a usable `docs-touched:` line is refused before any model call;
+// the two accepted forms pass; without `docsPaths` nothing is asked.
+const t815Run = (documentLine, config, mode) => {
+  const base = t182Sam(T307_ITEMS)
+  const sam = { ...base, plan: base.plan + (documentLine ? documentLine + '\n' : '') }
+  return run({ mode, ...(config ? { config } : {}), simulate: { sam: { 1: sam, 2: sam }, planCheck: T182_CONFORMING } })
+}
+await testCase('T815a docsPaths set and no docs-touched line: refused NOT_CONFORMING with the plan-docs-touched-refused trace', async () => {
+  const r = await t815Run('', { docsPaths: ['docs/'] }, 'auto')
+  const verdict1 = eq('status', r.status, 'escalate')
+  const verdict2 = eq('reason', r.reason, 'plan-not-conforming')
+  const verdict3 = includes('issue names the line', String((r.planCheckIssues || [])[0] || ''), 'docs-touched')
+  const verdict4 = (r.trace || []).some((t) => String(t).startsWith('plan-docs-touched-refused:')) ? null : { ok: false, msg: 'no plan-docs-touched-refused trace' }
+  return verdict1 || verdict2 || verdict3 || verdict4 || { ok: true }
+})
+await testCase('T815b docsPaths set: a named passage and `none — <reason>` both pass; a bare `none` is refused', async () => {
+  const named = await t815Run('docs-touched: docs/a.md intro', { docsPaths: ['docs/'] }, 'semi')
+  const verdict1 = eq('named: status', named.status, 'plan-ready')
+  const none = await t815Run('docs-touched: none — internal refactor', { docsPaths: ['docs/'] }, 'semi')
+  const verdict2 = eq('none with reason: status', none.status, 'plan-ready')
+  const bare = await t815Run('docs-touched: none', { docsPaths: ['docs/'] }, 'auto')
+  const verdict3 = eq('bare none: reason', bare.reason, 'plan-not-conforming')
+  return verdict1 || verdict2 || verdict3 || { ok: true }
+})
+await testCase('T815c state preservation: without docsPaths a plan with no docs-touched line passes and no docs trace is written', async () => {
+  const r = await t815Run('', null, 'semi')
+  const verdict1 = eq('status', r.status, 'plan-ready')
+  const verdict2 = (r.trace || []).some((t) => String(t).startsWith('plan-docs-touched-refused:')) ? { ok: false, msg: 'unexpected docs trace' } : null
+  return verdict1 || verdict2 || { ok: true }
+})
+
 // T182j (#182, #763) — state preservation: a resume whose plan text has no ids (an older PR, the documented path) and a Morgan
 // verdict that carries `boxes` anyway keep the pre-#182 path. No rendered block for Nick, no `boxes` on the payload, no new trace.
 // (The Sam stage no longer has a legacy shape: it is refused, T763a.)
@@ -9047,7 +9078,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const check8d = eq('the engine holds no inline plan program', source.includes('PLAN_ARTIFACT_JS'), false)
     const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
     const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
-    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemsAbsentIssues.concat(itemIssues, targetIssues, proofIssues, listIssues, absentIssues, fileIssues)'), true)
+    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemsAbsentIssues.concat(itemIssues, targetIssues, documentIssues, proofIssues, listIssues, absentIssues, fileIssues)'), true)
     const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
     return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check8b || check8c || check8d || check9 || check10 || { ok: true }
   } finally {

@@ -1,0 +1,17 @@
+{
+  "name": "815-docs-touched-plan-line",
+  "blocks": ["planDocs"],
+  "cases": [
+    { "fn": "planDocumentIssues", "args": ["no line here", []], "expect": { "returns": [] } },
+    { "fn": "planDocumentIssues", "args": ["docs-touched: none", []], "expect": { "returns": [] } },
+    { "fn": "planDocumentIssues", "args": ["no line here", ["docs/"]], "expect": { "returns": ["The repository lists these documents as the ones that matter: docs/. The plan must carry, at column 0, either `docs-touched: <path> <section>; <path> <section>` naming the passages the change touches, or `docs-touched: none — <reason>`; the line is absent, empty or a bare `none`; see docs/consumer-reference.md (plan-docs-touched-refused)."] } },
+    { "fn": "planDocumentIssues", "args": ["intro\ndocs-touched: docs/a.md intro", ["docs/"]], "expect": { "returns": [] } },
+    { "fn": "planDocumentIssues", "args": ["docs-touched: none — internal refactor", ["docs/"]], "expect": { "returns": [] } },
+    { "fn": "planDocumentIssues", "args": ["Docs-Touched: none: internal refactor", ["docs/"]], "expect": { "returns": [] } },
+    { "fn": "planDocumentIssues", "args": ["docs-touched: none", ["docs/"]], "expect": { "returns": ["The repository lists these documents as the ones that matter: docs/. The plan must carry, at column 0, either `docs-touched: <path> <section>; <path> <section>` naming the passages the change touches, or `docs-touched: none — <reason>`; the line is absent, empty or a bare `none`; see docs/consumer-reference.md (plan-docs-touched-refused)."] } },
+    { "fn": "planDocumentIssues", "args": ["docs-touched:   ", ["docs/"]], "expect": { "returns": ["The repository lists these documents as the ones that matter: docs/. The plan must carry, at column 0, either `docs-touched: <path> <section>; <path> <section>` naming the passages the change touches, or `docs-touched: none — <reason>`; the line is absent, empty or a bare `none`; see docs/consumer-reference.md (plan-docs-touched-refused)."] } },
+    { "fn": "documentPathsOf", "args": [[]], "expect": { "returns": [] } },
+    { "fn": "documentPathsOf", "args": [[" a "]], "expect": { "returns": ["a"] } },
+    { "fn": "documentPathsOf", "args": ["docs/"], "expect": { "throws": "docsPaths" } }
+  ]
+}
