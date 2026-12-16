@@ -59,8 +59,22 @@ write_config '{"regressionGuard":{"baselineCmd":"echo \"$BASE_BRANCH\""}}'
 run baseline --worktree "$WT" --base 'release/1.x+hotfix@2'
 [ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = 'release/1.x+hotfix@2' ] && ok "3c a base branch with + and @ is accepted" || bad "3c rc=$RC out='$(cat "$SCRATCH/out")'"
 
+# 3d. build runs commands.build of the worktree configuration (#869)
+write_config '{"commands":{"build":"echo built-$(git rev-parse --abbrev-ref HEAD | head -c 3)"}}'
+run build --worktree "$WT"
+[ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = "built-$(git -C "$WT" rev-parse --abbrev-ref HEAD | head -c 3)" ] && ok "3d build runs commands.build" || bad "3d build rc=$RC out='$(cat "$SCRATCH/out")'"
+
+# 3e. format receives each --file as a positional parameter: a name with a space and a ; stays one argument, nothing else runs
+write_config '{"commands":{"format":"printf \"%s|\""}}'
+touch "$WT/a.txt" "$WT/we ird;touch marker.txt"
+run format --worktree "$WT" --file a.txt --file 'we ird;touch marker.txt'
+[ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = 'a.txt|we ird;touch marker.txt|' ] && [ ! -e "$WT/marker.txt" ] && ok "3e format files are positional arguments, one each" || bad "3e format rc=$RC out='$(cat "$SCRATCH/out")'"
+write_config '{"commands":{"format":"echo formatted-all"}}'
+run format --worktree "$WT"
+[ "$RC" -eq 0 ] && [ "$(cat "$SCRATCH/out")" = "formatted-all" ] && ok "3e format with no --file runs as written" || bad "3e format no file rc=$RC out='$(cat "$SCRATCH/out")'"
+
 # 4. refusals: exit 125, first stderr line `run-configured: refused`, and the marker file is never created
-write_config '{"commands":{"test":"touch marker"},"regressionGuard":{"baselineCmd":"touch marker"}}'
+write_config '{"commands":{"test":"touch marker","build":"touch marker","format":"touch marker"},"regressionGuard":{"baselineCmd":"touch marker"}}'
 refused() { # <label> <args...>
   local label="$1"; shift
   run "$@"
@@ -73,7 +87,15 @@ refused() { # <label> <args...>
 refused "--cmd" test --worktree "$WT" --cmd 'touch marker'
 refused "-c" test --worktree "$WT" -c 'touch marker'
 refused "--expect" test --worktree "$WT" --expect aaaa
-refused "unknown key build" build --worktree "$WT"
+refused "unknown key deploy" deploy --worktree "$WT"
+refused "--file on test" test --worktree "$WT" --file a.txt
+refused "--file on build" build --worktree "$WT" --file a.txt
+refused "--file without a value" format --worktree "$WT" --file
+refused "--file absolute" format --worktree "$WT" --file "$WT/a.txt"
+refused "--file with .. segment" format --worktree "$WT" --file ../wt/a.txt
+refused "--file leading dash" format --worktree "$WT" --file -a.txt
+refused "--file empty" format --worktree "$WT" --file ''
+refused "--file missing" format --worktree "$WT" --file nope.txt
 refused "no key" --worktree "$WT"
 refused "extra positional" test extra --worktree "$WT"
 refused "relative worktree" test --worktree wt
