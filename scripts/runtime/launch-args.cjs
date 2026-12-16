@@ -9,7 +9,7 @@
 //
 // Usage: node scripts/runtime/launch-args.cjs --root <worktree> --ref origin/<base> --stage plan|dev|review
 //          [--mode full|ref] [--issue N] [--brief text] [--pr N] [--plan-file f | --plan-ref '<json>'] [--worktree <path>]
-//          [--session-root <abs>] (required in mode ref)
+//          [--session-root <abs>] (required in mode ref) [--issue-type <name>]
 // Stdout: JSON.stringify(args) + newline. Key order (full): issue, brief, worktreePath, mode, pmReview, config, configLocal,
 //        projectSpecifics (only when the config sets projectSpecifics or agentContext), pluginRoot, sessionRoot;
 //        (ref): issue, brief, worktreePath, mode, pmReview, configRef {path, digest64}, configLocal, projectSpecificsRef
@@ -19,11 +19,14 @@
 //        was pinned by the engine, never computed here). Both together, or --plan-ref in mode full, is a usage error.
 //        --worktree sets worktreePath (default: --root).
 //        sessionRoot is the --session-root value (the directory the Lead's session was opened in); it defaults to --root in mode full only.
+//        issueType (#851) follows sessionRoot, only when found: the --issue-type value, else (engine repo with an r2Scope issueType,
+//        and --issue given) the name of the first `type:<name>` label of the issue, read with one `gh api` call; absent otherwise.
 // Exit:  0 ok · 2 any argument or read error (one line on stderr, stdout empty).
 
 const fs = require('fs')
 const nodePath = require('path')
 const crypto = require('crypto')
+const { spawnSync } = require('child_process')
 const { assemble, localConfigFile } = require('./agent-context.cjs')
 const { fingerprint12 } = require('../lib/agent-context-text.cjs')
 
@@ -60,6 +63,14 @@ function readJson(file, optional) {
   }
 }
 
+// #851: the issue's type, from its first `type:<name>` label. A failed read is a usage error, never a silent omission.
+function readIssueType(root, issue) {
+  const result = spawnSync('gh', ['api', `repos/{owner}/{repo}/issues/${issue}`, '--jq', '[.labels[].name]|join(",")'], { cwd: root, encoding: 'utf8' })
+  if (result.error || result.status !== 0) throw new UsageError(`cannot read the labels of issue ${issue} (pass --issue-type <name> to set it by hand); see docs/consumer-reference.md (entry --issue-type)`)
+  const label = String(result.stdout).trim().split(',').find((name) => name.startsWith('type:') && name.length > 5)
+  return label === undefined ? undefined : label.slice(5)
+}
+
 function build(options) {
   const root = options.root
   const stage = options.stage || 'plan'
@@ -92,6 +103,13 @@ function build(options) {
     if (!nodePath.isAbsolute(options.sessionRoot)) throw new UsageError('--session-root must be an absolute path (see docs/consumer-reference.md, entry --session-root)')
   }
   arguments_.sessionRoot = options.sessionRoot === undefined ? root : options.sessionRoot
+  const scope = config.r2Scope
+  const issueType = options.issueType !== undefined
+    ? options.issueType
+    : (options.issue !== undefined && config.engineRepo === true && scope !== null && typeof scope === 'object' && typeof scope.issueType === 'string' && scope.issueType !== ''
+      ? readIssueType(root, options.issue)
+      : undefined)
+  if (issueType !== undefined && issueType !== '') arguments_.issueType = issueType
   if (stage !== 'plan') arguments_.entryStage = stage
   // #824: a plan or dev relaunch on an open pull request keeps its number; only review has a default
   if (stage === 'review' || options.pr !== undefined) arguments_.prNumber = options.pr === undefined ? 1 : options.pr
@@ -131,6 +149,7 @@ function parseArguments(argv) {
     }
     else if (a === '--worktree') o.worktreePath = value()
     else if (a === '--session-root') o.sessionRoot = value()
+    else if (a === '--issue-type') o.issueType = value()
     else throw new UsageError(`unknown argument: ${a}`)
   }
   return o
