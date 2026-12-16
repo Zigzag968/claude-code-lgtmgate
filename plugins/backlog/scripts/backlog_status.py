@@ -13,22 +13,28 @@ from backlog_common import printable
 from backlog_gh import PartialApplyError
 
 
-def _failure(tag, journal, edit, exc, apply_gh) -> int:
-    """The status write (or its check) failed. Undo the label change of this call when there was one."""
+def _failure(tag, journal, edit, exc, apply_gh, uncertain=False) -> int:
+    """The status write (or its check) failed. Undo the label change of this call when there was one.
+
+    `uncertain` is set when the write itself succeeded and only the follow-up read failed or disagreed: the status
+    may have been written, only the labels are put back, so the outcome is `partial`, never `failed` or `rolled-back`.
+    """
     issue = edit.issue
+    state = "partial" if uncertain else None
+    note = " (uncertain state: the status may have been written)" if uncertain else ""
     if apply_gh is None:
-        journal.append({"issue": issue, "status": "failed", "kind": "status"})
-        print("[%s] error: #%d: %s" % (tag, issue, printable(exc)))
+        journal.append({"issue": issue, "status": state or "failed", "kind": "status"})
+        print("[%s] error: #%d: %s%s" % (tag, issue, printable(exc), note))
         return 1
     try:
         apply_gh.edit_labels(issue, edit.remove, edit.add)
     except RuntimeError as undo_exc:
         journal.append({"issue": issue, "status": "partial", "kind": "status"})
-        print("[%s] error: #%d: %s (the label change could not be undone: %s)" % (
-            tag, issue, printable(exc), printable(undo_exc)))
+        print("[%s] error: #%d: %s%s (the label change could not be undone: %s)" % (
+            tag, issue, printable(exc), note, printable(undo_exc)))
         return 1
-    journal.append({"issue": issue, "status": "rolled-back", "kind": "status"})
-    print("[%s] error: #%d: %s (the label change was undone)" % (tag, issue, printable(exc)))
+    journal.append({"issue": issue, "status": state or "rolled-back", "kind": "status"})
+    print("[%s] error: #%d: %s%s (the label change was undone)" % (tag, issue, printable(exc), note))
     return 1
 
 
@@ -48,11 +54,14 @@ def write_status(tag, journal, edit, status, status_before, apply_gh, status_gh,
                 return 1
         try:
             status_gh.set_status(edit.issue, status)
+        except RuntimeError as exc:
+            return _failure(tag, journal, edit, exc, apply_gh)
+        try:
             seen = reader.fetch_native_status(edit.issue)
             if seen != status:
                 raise RuntimeError("the status of #%d reads %r after the write, not %r" % (edit.issue, seen, status))
         except RuntimeError as exc:
-            return _failure(tag, journal, edit, exc, apply_gh)
+            return _failure(tag, journal, edit, exc, apply_gh, uncertain=True)
         journal.append({"issue": edit.issue, "status": "applied", "kind": "status"})
     except OSError as exc:
         print("[%s] error: #%d: the journal could not record the outcome (%s)" % (tag, edit.issue, printable(exc)))

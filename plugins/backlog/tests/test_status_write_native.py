@@ -159,13 +159,20 @@ class TestExecuteStatus(SetBase):
         self.assertEqual([line["status"] for line in self.journal_lines()], ["intent", "applied"])
         self.assertEqual({line["kind"] for line in self.journal_lines()}, {"status"})
 
-    def test_a_status_that_reads_back_unchanged_undoes_the_labels(self):
+    def test_a_status_that_reads_back_unchanged_is_an_uncertain_state_not_a_rollback(self):
         rc, out, runner = self.run_status(ignore_status=True)
         self.assertEqual(rc, 1)
-        self.assertIn("undone", out)
+        self.assertIn("uncertain state", out)
+        self.assertIn("may have been written", out)
         self.assertEqual(
             [c[4] for c in runner.writes()], ["--remove-label=status:needs-info", "--add-label=status:needs-info"])
-        self.assertEqual([line["status"] for line in self.journal_lines()], ["intent", "rolled-back"])
+        self.assertEqual([line["status"] for line in self.journal_lines()], ["intent", "partial"])
+
+    def test_a_status_that_reads_back_unchanged_with_no_label_change_is_partial_too(self):
+        rc, out, runner = self.run_status(edit=self.edit(remove=()), ignore_status=True)
+        self.assertEqual(rc, 1)
+        self.assertIn("uncertain state", out)
+        self.assertEqual([line["status"] for line in self.journal_lines()], ["intent", "partial"])
 
     def test_a_patch_failure_after_a_label_change_restores_the_labels(self):
         rc, out, runner = self.run_status(fail_status_at=1)
