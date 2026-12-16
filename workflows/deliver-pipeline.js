@@ -1693,7 +1693,10 @@ function designDecisionCommand(issueNumber) {
 const DESIGN_DECISION_LINK = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/issues\/[0-9]+#issuecomment-[0-9]+$/
 function designDecisionLink(lines) {
   if (!Array.isArray(lines) || lines.length !== 1 || typeof lines[0] !== 'string') return null
-  return DESIGN_DECISION_LINK.test(lines[0]) ? lines[0] : null
+  // guards:parser-begin
+  const valid = DESIGN_DECISION_LINK.test(lines[0])
+  // guards:parser-end
+  return valid ? lines[0] : null
 }
 function designStepParentNote(link, issueNumber) {
   const relaunch = JSON.stringify({

@@ -17,8 +17,8 @@ const { execFileSync } = require('child_process')
 const TIMEOUT_MS = 8000
 const LINK = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/issues\/[0-9]+#issuecomment-[0-9]+$/
 
-function gh(args) {
-  return execFileSync('gh', args, { encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+function gh(arguments_) {
+  return execFileSync('gh', arguments_, { encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
 }
 
 function digitsToNumber(text) {
