@@ -2,11 +2,16 @@
 # worktree-state.sh — sourced helper (never executed directly, never exits the caller). Bash 3.2 compatible.
 #
 # One classification of a pipeline worktree, shared by scripts/worktree-inventory.sh and scripts/cleanup-worktree.sh (#168).
-# wt_classify sets WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS. First match wins:
-#   detached (no branch) | in-flight | dirty | open-pr | unknown (PR lookup failed)   -> never removed
+# wt_classify sets WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS WT_WHY WT_REGEN. First match wins:
+#   detached (no branch, and dirty or HEAD in no remote branch) | in-flight | dirty | open-pr | unknown (PR lookup failed) -> never removed
 #   merged | closed-unmerged | no-pr-empty (no PR, 0 commits ahead of base)            -> removable
+#   detached-pushed (no branch, clean, HEAD contained in a remote-tracking branch)    -> removable (#973)
 #   ahead (no PR, >= 1 commit ahead of base)                                          -> never removed
+# TREE reads clean | dirty | regen. regen = every change is a tracked, modified file whose basename is in the regenerated list
+# (key worktreeRegenerated, default Package.resolved and codebase-index.md); it counts as clean only for a MERGED PR (class merged,
+# WT_REGEN holds the paths), otherwise the class is dirty. WT_WHY says why a detached worktree is kept.
 # PR state: one REST call per worktree (no GraphQL). In flight: same convention as hooks/Stop-supervise-runs.sh.
+# A detached worktree runs `git fetch --prune origin` once per process (it writes remote-tracking refs only, also from the read-only inventory).
 
 _WT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=hooks/lib-worktree-root.sh
@@ -88,14 +93,71 @@ wt_inflight() {
   return 1
 }
 
-# wt_classify <main> <worktree> <branch>: sets WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS
+# wt_under_root <path> <root>: rc 0 when a strict ancestor of <path> is the same directory as <root> (device and inode, so
+# a symlink alias or a case variant of the root on a case-insensitive filesystem matches; at any depth). <path> itself is not under it.
+wt_under_root() {
+  local d
+  d="$(dirname "$1")"
+  while :; do
+    if [ "$d" -ef "$2" ]; then return 0; fi
+    case "$d" in /|.) return 1 ;; esac
+    d="$(dirname "$d")"
+  done
+}
+
+# wt_regen_list <main>: the regenerated basenames, one per line. Key worktreeRegenerated (a JSON array) of
+# <main>/.claude/pipeline.config.local.json then pipeline.config.json, the first file that has the key wins (an empty array = none);
+# no jq or no readable key: Package.resolved and codebase-index.md.
+wt_regen_list() {
+  local f
+  if command -v jq >/dev/null 2>&1; then
+    for f in "$1/.claude/pipeline.config.local.json" "$1/.claude/pipeline.config.json"; do
+      [ -f "$f" ] || continue
+      jq -e 'has("worktreeRegenerated")' "$f" >/dev/null 2>&1 || continue
+      jq -r '.worktreeRegenerated // empty | .[]?' "$f" 2>/dev/null
+      return 0
+    done
+  fi
+  printf 'Package.resolved\ncodebase-index.md\n'
+}
+
+# wt_classify <main> <worktree> <branch>: sets WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS WT_WHY WT_REGEN
 wt_classify() {
-  local main="$1" wt="$2" branch="$3" base st
-  WT_ISSUE=""; WT_PR="-"; WT_TREE=clean; WT_AHEAD=0; WT_RUN=no; WT_CLASS=""
-  export WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS # the results, read by the sourcing script
+  local main="$1" wt="$2" branch="$3" base st lines list all line code p b head remote
+  WT_ISSUE=""; WT_PR="-"; WT_TREE=clean; WT_AHEAD=0; WT_RUN=no; WT_CLASS=""; WT_WHY=""; WT_REGEN=""
+  export WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS WT_WHY WT_REGEN # the results, read by the sourcing script
   if [ -n "$branch" ]; then WT_ISSUE="$(wt_issue_of "$branch")"; fi
-  if [ -n "$(git -C "$wt" status --porcelain --untracked-files=normal 2>/dev/null)" ]; then WT_TREE=dirty; fi
-  if [ -z "$branch" ]; then WT_AHEAD="-"; WT_CLASS=detached; return 0; fi
+  lines="$(git -C "$wt" status --porcelain=v1 --untracked-files=normal 2>/dev/null)"
+  if [ -n "$lines" ]; then
+    WT_TREE=dirty
+    list="$(wt_regen_list "$main")"; all=1; p=""
+    while IFS= read -r line; do
+      code="${line%"${line#??}"}"
+      case "$code" in " M"|"M "|"MM") ;; *) all=0; break ;; esac
+      b="${line#???}"; b="${b##*/}"
+      if ! printf '%s\n' "$list" | grep -qxF -- "$b"; then all=0; break; fi
+      p="$p${line#???}"$'\n'
+    done <<EOF_WT_LINES
+$lines
+EOF_WT_LINES
+    if [ "$all" -eq 1 ]; then WT_TREE=regen; WT_REGEN="${p%$'\n'}"; fi
+  fi
+  if [ -z "$branch" ]; then
+    WT_AHEAD="-"; WT_CLASS=detached
+    if [ "$WT_TREE" != clean ]; then WT_WHY="uncommitted or untracked changes"; return 0; fi
+    if [ -z "${_WT_FETCHED:-}" ]; then
+      if git -C "$main" fetch --prune --quiet origin >/dev/null 2>&1; then _WT_FETCHED=1; else _WT_FETCHED=0; fi
+      export _WT_FETCHED
+    fi
+    if [ "$_WT_FETCHED" != 1 ]; then WT_WHY="git fetch --prune failed, so the remote branches cannot be checked"; return 0; fi
+    head="$(git -C "$wt" rev-parse HEAD 2>/dev/null)" || head=""
+    remote=""
+    if [ -n "$head" ]; then
+      remote="$(git -C "$main" for-each-ref --contains "$head" --format='%(refname)' refs/remotes/ 2>/dev/null | grep -v '/HEAD$')" || remote=""
+    fi
+    if [ -n "$remote" ]; then WT_CLASS=detached-pushed; else WT_WHY="HEAD $(printf '%.7s' "$head") is in no remote branch (a commit of its own)"; fi
+    return 0
+  fi
   if wt_inflight "$main" "$wt" "$WT_ISSUE"; then WT_RUN=yes; fi
   base="$(wt_base_ref "$main")"
   WT_AHEAD="$(git -C "$main" rev-list --count "$base..$branch" 2>/dev/null)" || WT_AHEAD="?"
@@ -106,6 +168,7 @@ wt_classify() {
   esac
   if [ "$WT_RUN" = yes ]; then WT_CLASS=in-flight
   elif [ "$WT_TREE" = dirty ]; then WT_CLASS=dirty
+  elif [ "$WT_TREE" = regen ] && [ "$st" != MERGED ]; then WT_CLASS=dirty
   else
     case "$st" in
       OPEN) WT_CLASS=open-pr ;;
@@ -129,6 +192,6 @@ wt_each() {
       n++; if (n > 1) printf "%s\t%s\n", p, b }' | while IFS="$(printf '\t')" read -r p b; do
     [ -d "$p" ] || continue
     pp="$(_wt_phys "$p")"
-    case "$pp" in "$root"/*) printf '%s\t%s\n' "$pp" "$b" ;; esac
+    if wt_under_root "$pp" "$root"; then printf '%s\t%s\n' "$pp" "$b"; fi
   done
 }
