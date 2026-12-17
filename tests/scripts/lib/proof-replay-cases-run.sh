@@ -134,6 +134,12 @@ case_path_slices() {
   check_that "path-slices: the first slice stops at its deadline" test "$rc" -eq 4
   DIRECT_SLICE="$D/slice" DIRECT_DEADLINE=$(( $(date +%s) + 600 )) DIRECT_MORE=$'test -z "${SLICE_CUT:-}" || sleep 30\nfaketool' DIRECT_PATH="$reduced" direct "$settings" "$prep"
   check_that "path-slices: the sliced verdict is the one of a single go" test "$rc" -eq 1 -a "$(cut -f1 "$D/direct.out")" = replay-red
+  local link=$'mkdir -p tools && ln -s / tools/bin\ntest -z "${SLICE_CUT:-}" || sleep 30'
+  rm -rf "$D/slice"
+  SLICE_CUT=1 DIRECT_SLICE="$D/slice" DIRECT_DEADLINE=$(( $(date +%s) + 6 )) DIRECT_MORE="$link" DIRECT_PATH="$reduced" direct "$settings" true
+  check_that "path-slices: a folder that becomes a link out of the clone, first slice stops at its deadline" test "$rc" -eq 4
+  DIRECT_SLICE="$D/slice" DIRECT_DEADLINE=$(( $(date +%s) + 600 )) DIRECT_MORE="$link" DIRECT_PATH="$reduced" direct "$settings" true
+  check_that "path-slices: a redone preparation refuses a folder that became a link out of the clone" test "$rc" -eq 3 -a "$(cut -f1 "$D/direct.out")" = replay-config
 }
 
 case_path_old_version() {
@@ -142,7 +148,7 @@ case_path_old_version() {
   rsetup path-old-version
   DIRECT_TYPE=change DIRECT_PATH="$reduced" direct "{\"replayPrepare\": \"$prep\", \"replayPath\": [\"tools/bin\"]}" faketool
   check_that "path-old-version: a declared folder removed on the old version refuses a change box, exit 3" test "$rc" -eq 3 -a "$(cut -f1 "$D/direct.out")" = replay-config
-  check_that "path-old-version: the message is neutral and names the remedy" grep -qF 'is missing on the old version; ignore it on the base branch through an unrelated pull request' "$D/direct.out" "$D/out"
+  check_that "path-old-version: the message is neutral and names the remedy" grep -qF 'is missing on the old version; ignore it on the base branch through a pull request with no change box' "$D/direct.out" "$D/out"
   rsetup path-old-tracked; rcfg '{"replayPath": ["tools/bin"]}'
   rbranch tools/bin/faketool "$(printf '#!/bin/sh\necho ok')"
   ( cd "$D/work" && chmod +x tools/bin/faketool && git add -A -f && git commit -qm "branch: adds the declared folder" && git push -q origin "$LM_BRANCH" ) >/dev/null 2>&1
@@ -160,6 +166,9 @@ case_path_shell() {
   check_that "path-shell: a fake bash in a declared folder does not run the boxes" test "$rc" -eq 1 -a "$(cut -f1 "$D/direct.out")" = replay-red
   DIRECT_PATH="tools/bin:$reduced" direct '{}' 'exit 3'
   check_that "path-shell: a relative folder in the launcher's PATH is not taken for the shell" test "$rc" -eq 1 -a "$(cut -f1 "$D/direct.out")" = replay-red
+  ( cd "$D/work" && ln -s / link && git add link && git commit -qm "branch: tracked link out of the clone" && git push -q origin "$LM_BRANCH" ) >/dev/null 2>&1
+  DIRECT_PATH="$reduced" direct '{"replayPath": ["link/bin"]}' true
+  check_that "path-shell: an entry whose parent folder is a tracked link out of the clone is refused" test "$rc" -eq 3 -a "$(cut -f1 "$D/direct.out")" = replay-config
 }
 
 case_sandbox() {

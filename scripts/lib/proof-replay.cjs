@@ -322,7 +322,7 @@ function checkOutOldVersion(run) {
   if (present.length > 0) gitOrRefuse(run.shell.cwd, ['checkout', '--quiet', run.sha, '--', ...present], 'replay-clone', 'the test files cannot be overlaid')
   const root = fs.realpathSync(run.shell.cwd)
   const gone = run.toolFolders.map((folder) => path.relative(root, folder)).find((entry) => !fs.existsSync(path.join(root, entry)) && git(root, ['cat-file', '-e', `${run.sha}:${entry}`]).status !== 0)
-  if (gone) throw environmentRefusal('replay-config', `replayPath folder ${gone} is missing on the old version; ignore it on the base branch through an unrelated pull request, or drop the key for the time of this merge`)
+  if (gone) throw environmentRefusal('replay-config', `replayPath folder ${gone} is missing on the old version; ignore it on the base branch through a pull request with no change box, or drop the key for the time of this merge if no box uses the tool`)
 }
 
 async function proveOld(run, item) {
@@ -354,6 +354,7 @@ async function replay(list, run) {
   run.shell = { bash: shellOf(), cwd: folders.tree, log: folders.log, timeout: run.settings.replayTimeout, environment: commandEnvironment(run.settings, folders.temporary) }
   await prepare(run)
   run.toolFolders = run.slice?.progress.tools ?? pathFolders(run)
+  if (run.slice?.redo === 'prepare') pathFolders(run) // a redone preparation is checked again for its refusal only; the recorded list stays (#974)
   if (run.slice) run.slice.progress.tools = run.toolFolders
   if (run.toolFolders.length > 0) run.shell.environment.PATH = [...run.toolFolders, run.shell.environment.PATH].filter(Boolean).join(path.delimiter)
   await runBefore(run)
