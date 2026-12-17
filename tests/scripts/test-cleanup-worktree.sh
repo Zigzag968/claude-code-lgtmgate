@@ -511,6 +511,26 @@ check "relative worktreeRoot: a worktree outside it is REFUSED naming the root, 
   "$([ "$RC" -eq 1 ] && [ -d "$WORK/elsewhere4" ] && printf '%s' "$OUT" | grep -q 'not under the worktree root' && ! printf '%s' "$OUT" | grep -q 'no worktreeRoot configured' && echo 1 || echo 0)"
 export LGTMGATE_WORKTREE_ROOT="$saved_root"
 
+# --- reflog of a branch worktree: a commit replaced on the branch is not lost (#973 round 3) ----------
+
+mkwt rl-amend; commit_in "$ROOT/rl-amend"; git -C "$ROOT/rl-amend" commit -q --amend --allow-empty -m "work amended"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-amend"
+check "reflog: a merged branch whose commit was amended is REMOVED" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/rl-amend" ] && echo 1 || echo 0)"
+
+mkwt rl-reset; commit_in "$ROOT/rl-reset"; git -C "$ROOT/rl-reset" reset -q --hard HEAD~1
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-reset"
+check "reflog: a merged branch whose commit was reset away is REMOVED" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/rl-reset" ] && echo 1 || echo 0)"
+
+mkwt rl-detached
+git -C "$ROOT/rl-detached" checkout -q --detach
+commit_in "$ROOT/rl-detached"
+git -C "$ROOT/rl-detached" checkout -q feat/rl-detached
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-detached"
+check "reflog: a commit made while detached, then back on the branch, is REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-detached" ] && printf '%s' "$OUT" | grep -q 'HEAD reflog' && echo 1 || echo 0)"
+
 # --- static guards: never --force, never branch -D, no GraphQL ------------------------
 
 check "script never passes --force to worktree remove" \

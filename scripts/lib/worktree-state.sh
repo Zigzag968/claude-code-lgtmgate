@@ -147,11 +147,18 @@ wt_git_op() {
   return 1
 }
 
-# wt_reflog_ok <worktree>: rc 0 when every commit of the worktree's HEAD reflog is in a branch, a tag or a remote ref (a commit seen only
-# there is lost with the directory); rc 1 with WT_WHY otherwise. Limit written: an absent reflog (core.logAllRefUpdates=false) proves nothing.
+# wt_reflog_ok <worktree> [<branch>]: rc 0 when every commit of the worktree's HEAD reflog is in a branch, a tag or a remote ref (a commit seen only
+# there is lost with the directory); rc 1 with WT_WHY otherwise. With a <branch>, the commits that ALSO appear in the reflog of that branch
+# (an amend, a reset) were deliberately replaced on it and are ignored; a commit made while detached is not in that reflog and still refuses;
+# an unreadable or absent branch reflog changes nothing (refuse). Limit written: an absent reflog (core.logAllRefUpdates=false) proves nothing.
 wt_reflog_ok() {
-  local shas sha out reflog
+  local shas sha out reflog bshas
   shas="$(git -C "$1" log -g --format=%H HEAD 2>/dev/null)" || { WT_WHY="the HEAD reflog cannot be read"; return 1; }
+  if [ -n "${2:-}" ] && [ -n "$shas" ]; then
+    if bshas="$(git -C "$1" log -g --format=%H "refs/heads/$2" 2>/dev/null)" && [ -n "$bshas" ]; then
+      shas="$(printf '%s\n' "$shas" | grep -vxF -f <(printf '%s\n' "$bshas"))" || shas=""
+    fi
+  fi
   if [ -n "$shas" ]; then
     reflog=()
     while IFS= read -r sha; do reflog+=("$sha"); done <<EOF_WT_REFLOG
@@ -271,7 +278,7 @@ EOF_WT_LINES
   case "$WT_CLASS" in
     merged|closed-unmerged|no-pr-empty)
       # every removable class: a git operation in progress or a commit only in the reflog loses work with the directory
-      if wt_git_op "$wt" || ! wt_reflog_ok "$wt"; then WT_CLASS=dirty; WT_TREE=dirty; WT_REGEN=""; fi ;;
+      if wt_git_op "$wt" || ! wt_reflog_ok "$wt" "$branch"; then WT_CLASS=dirty; WT_TREE=dirty; WT_REGEN=""; fi ;;
   esac
   return 0
 }
