@@ -101,15 +101,15 @@ check "inventory detached: no branch" \
   "$(line_of detached | awk -F'\t' '$1=="detached" && $3=="-" && $4=="-" {ok=1} END{exit ok?0:1}' && echo 1 || echo 0)"
 check "inventory outside-root: a worktree outside the root is not listed" \
   "$(printf '%s\n' "$OUT" | grep -q '/outside' && echo 0 || echo 1)"
-check "inventory summary: 8 worktrees, 3 removable (merged 1, closed-unmerged 1, no-pr-empty 1), 5 kept, no pipe character" \
-  "$(printf '%s\n' "$OUT" | grep -qxF '8 worktrees: 3 removable (merged 1, closed-unmerged 1, no-pr-empty 1), 5 kept' && echo 1 || echo 0)"
+check "inventory summary: 8 worktrees, 3 removable (merged 1, closed-unmerged 1, no-pr-empty 1, detached-pushed 0), 5 kept, no pipe character" \
+  "$(printf '%s\n' "$OUT" | grep -qxF '8 worktrees: 3 removable (merged 1, closed-unmerged 1, no-pr-empty 1, detached-pushed 0), 5 kept' && echo 1 || echo 0)"
 check "inventory is read-only: every worktree and branch is still there" \
   "$([ "$(git -C "$MAIN" worktree list | wc -l | tr -d ' ')" -eq 10 ] && [ -d "$ROOT/merged" ] && [ -d "$ROOT/dirty" ] && echo 1 || echo 0)"
 
 # -C points at a checkout of another repository: only that repository's worktrees
 OUT="$(cd "$WORK" && bash "$SCRIPT" -C "$OTHER" 2>&1)"; RC=$?
 check "inventory -C: lists the worktree of the other repository and none of the first" \
-  "$([ "$RC" -eq 0 ] && row_is o1 merged - merged clean 0 no && ! printf '%s\n' "$OUT" | grep -q "$ROOT/merged" && printf '%s\n' "$OUT" | grep -qxF '1 worktrees: 1 removable (merged 1, closed-unmerged 0, no-pr-empty 0), 0 kept' && echo 1 || echo 0)"
+  "$([ "$RC" -eq 0 ] && row_is o1 merged - merged clean 0 no && ! printf '%s\n' "$OUT" | grep -q "$ROOT/merged" && printf '%s\n' "$OUT" | grep -qxF '1 worktrees: 1 removable (merged 1, closed-unmerged 0, no-pr-empty 0, detached-pushed 0), 0 kept' && echo 1 || echo 0)"
 
 OUT="$(cd "$MAIN" && bash "$SCRIPT" --bogus 2>&1)"; RC=$?
 check "inventory usage: an unknown option exits 2" "$([ "$RC" -eq 2 ] && echo 1 || echo 0)"

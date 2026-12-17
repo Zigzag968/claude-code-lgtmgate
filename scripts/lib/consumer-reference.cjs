@@ -73,7 +73,12 @@ function extractConfig(root) {
   for (const match of readText(root, 'scripts/lib/no-ci-gate.sh').matchAll(/\bcfg\.get\("([A-Za-z]+)"\)/g)) names.add(match[1])
   // the worktree cleanup keys (#633): `"worktreeCleanup" in d` (python, post-merge-cleanup.sh), `jq -r '.frictionLog // empty'` (cleanup-worktree.sh)
   for (const match of readText(root, 'scripts/lib/post-merge-cleanup.sh').matchAll(/"([A-Za-z]+)" in d\b/g)) names.add(match[1])
-  for (const match of readText(root, 'scripts/cleanup-worktree.sh').matchAll(/jq -r '\.([A-Za-z]+) \/\/ empty'/g)) names.add(match[1])
+  for (const file of ['scripts/cleanup-worktree.sh', 'scripts/lib/worktree-state.sh']) {
+    // every key a `jq -r '<program>'` reads (`.key // empty`, `has("key")` programs, `.key | type`)
+    for (const program of readText(root, file).matchAll(/jq -r '([^']*)'/g)) {
+      for (const match of program[1].matchAll(/(?<![\w"\]])\.([A-Za-z][A-Za-z]*)\b/g)) names.add(match[1])
+    }
+  }
   return sorted(names)
 }
 

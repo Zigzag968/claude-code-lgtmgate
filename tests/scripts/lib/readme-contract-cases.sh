@@ -7,6 +7,7 @@ mkrc() {
   mkdir -p "$1/workflows" "$1/templates" "$1/scripts/runtime" "$1/scripts/lib" "$1/docs"
   cp "$REPO_ROOT/scripts/lib/no-ci-gate.sh" "$1/scripts/lib/no-ci-gate.sh"
   cp "$REPO_ROOT/scripts/lib/post-merge-cleanup.sh" "$1/scripts/lib/post-merge-cleanup.sh"
+  cp "$REPO_ROOT/scripts/lib/worktree-state.sh" "$1/scripts/lib/worktree-state.sh"
   cp "$REPO_ROOT/scripts/cleanup-worktree.sh" "$1/scripts/cleanup-worktree.sh"
   cp "$REPO_ROOT/README.md" "$1/README.md"
   cp "$REPO_ROOT/docs/configuration.md" "$1/docs/configuration.md"

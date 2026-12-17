@@ -2,15 +2,26 @@
 # worktree-state.sh — sourced helper (never executed directly, never exits the caller). Bash 3.2 compatible.
 #
 # One classification of a pipeline worktree, shared by scripts/worktree-inventory.sh and scripts/cleanup-worktree.sh (#168).
-# wt_classify sets WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS. First match wins:
-#   detached (no branch) | in-flight | dirty | open-pr | unknown (PR lookup failed)   -> never removed
+# wt_classify sets WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS WT_WHY WT_REGEN. First match wins:
+#   detached (no branch, and dirty or HEAD in no remote branch) | in-flight | dirty | open-pr | unknown (PR lookup failed) -> never removed
 #   merged | closed-unmerged | no-pr-empty (no PR, 0 commits ahead of base)            -> removable
+#   detached-pushed (no branch, clean, HEAD contained in a remote-tracking branch)    -> removable (#973)
 #   ahead (no PR, >= 1 commit ahead of base)                                          -> never removed
+# TREE reads clean | dirty | regen. regen = every change is a tracked, modified file whose basename is in the regenerated list
+# (key worktreeRegenerated, default Package.resolved and codebase-index.md); it counts as clean only for a MERGED PR (class merged,
+# WT_REGEN holds the paths), otherwise the class is dirty. WT_WHY says why a detached worktree is kept.
 # PR state: one REST call per worktree (no GraphQL). In flight: same convention as hooks/Stop-supervise-runs.sh.
+# A detached worktree runs `git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'` once per process (explicit refspec, no tags: it writes
+# remote-tracking refs only, whatever the configured refspec, also from the read-only inventory). It is kept at the slightest doubt: a git command in error, a run in flight, a git operation in progress
+# (merge, cherry-pick, revert, bisect, rebase, sequencer), a commit of its HEAD reflog in no branch, tag or remote ref, a pushed branch
+# that origin no longer has. The network calls (fetch, ls-remote) never prompt and are cut after a few seconds (the WorktreeRemove hook has 30 s).
 
 _WT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=hooks/lib-worktree-root.sh
 . "$_WT_LIB_DIR/../../hooks/lib-worktree-root.sh"
+
+_WT_FETCHED="" # never inherited: a stale value from the environment would skip the fetch
+_WT_NET_SECS=10
 
 _wt_phys() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s' "$1"; }
 
@@ -88,14 +99,162 @@ wt_inflight() {
   return 1
 }
 
-# wt_classify <main> <worktree> <branch>: sets WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS
+# wt_under_root <path> <root>: rc 0 when a strict ancestor of <path> is the same directory as <root> (device and inode, so
+# a symlink alias or a case variant of the root on a case-insensitive filesystem matches; at any depth). <path> itself is not under it.
+wt_under_root() {
+  local d
+  if [ "$2" -ef / ]; then return 1; fi # the filesystem root owns nothing (refused as before)
+  d="$(dirname "$1")"
+  while :; do
+    if [ "$d" -ef "$2" ]; then return 0; fi
+    case "$d" in /|.) return 1 ;; esac
+    d="$(dirname "$d")"
+  done
+}
+
+# _wt_bounded <seconds> <command> [args]: run the command with no prompt and no stdin, kill it after <seconds>; its stdout is kept
+_wt_bounded() {
+  local secs="$1" pid wd rc
+  shift
+  ( GIT_TERMINAL_PROMPT=0 exec "$@" ) </dev/null 2>/dev/null &
+  pid=$!
+  ( sleep "$secs"; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+  wd=$!
+  wait "$pid" 2>/dev/null; rc=$?
+  kill "$wd" 2>/dev/null
+  { wait "$wd"; } 2>/dev/null
+  return "$rc"
+}
+
+# wt_run_state <worktree>: rc 0 and WT_WHY set when a state file <worktree>/.pipeline/issue-*.json holds a non-terminal status
+wt_run_state() {
+  local f st
+  for f in "$1"/.pipeline/issue-*.json; do
+    [ -f "$f" ] || continue
+    st="$(tr '\n' ' ' < "$f" 2>/dev/null | grep -o '"status"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/')" || st=""
+    case "$st" in in-progress|plan|dev|review) WT_WHY="a pipeline run is in flight (${f##*/}: status $st)"; return 0 ;; esac
+  done
+  return 1
+}
+
+# wt_git_op <worktree>: rc 0 and WT_WHY set when a git operation is in progress in that worktree (its own git dir)
+wt_git_op() {
+  local gd n
+  gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || { WT_WHY="the git directory cannot be read"; return 0; }
+  for n in MERGE_HEAD MERGE_AUTOSTASH CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG sequencer rebase-merge rebase-apply; do
+    if [ -e "$gd/$n" ]; then WT_WHY="a git operation is in progress ($n)"; return 0; fi
+  done
+  return 1
+}
+
+# wt_reflog_ok <worktree> [<branch>]: rc 0 when every commit of the worktree's HEAD reflog is in a branch, a tag or a remote ref (a commit seen only
+# there is lost with the directory); rc 1 with WT_WHY otherwise. With a <branch>, the commits that ALSO appear in the reflog of that branch
+# (an amend, a reset) were deliberately replaced on it and are ignored; a commit made while detached is not in that reflog and still refuses;
+# an unreadable or absent branch reflog changes nothing (refuse). Limit written: an absent reflog (core.logAllRefUpdates=false) proves nothing.
+wt_reflog_ok() {
+  local shas sha out reflog bshas
+  shas="$(git -C "$1" log -g --format=%H HEAD 2>/dev/null)" || { WT_WHY="the HEAD reflog cannot be read"; return 1; }
+  if [ -n "${2:-}" ] && [ -n "$shas" ]; then
+    if bshas="$(git -C "$1" log -g --format=%H "refs/heads/$2" 2>/dev/null)" && [ -n "$bshas" ]; then
+      shas="$(printf '%s\n' "$shas" | grep -vxF -f <(printf '%s\n' "$bshas"))" || shas=""
+    fi
+  fi
+  if [ -n "$shas" ]; then
+    reflog=()
+    while IFS= read -r sha; do reflog+=("$sha"); done <<EOF_WT_REFLOG
+$shas
+EOF_WT_REFLOG
+    out="$(git -C "$1" rev-list -n 1 "${reflog[@]}" --not --branches --tags --remotes 2>/dev/null)" || { WT_WHY="the HEAD reflog cannot be checked"; return 1; }
+    if [ -n "$out" ]; then WT_WHY="commit $(printf '%.7s' "$out") of the HEAD reflog is in no branch, tag or remote ref"; return 1; fi
+  fi
+  return 0
+}
+
+# wt_pushed <main> <worktree> <head>: rc 0 when <head> is in a branch that origin still has (after the fetch), rc 1 with WT_WHY otherwise.
+# The branch is read in refs/remotes/origin/ only, confirmed by ls-remote, and every commit of the worktree's HEAD reflog must be in a
+# branch, a tag or a remote ref (a commit seen only there is lost with the directory).
+wt_pushed() {
+  local main="$1" wt="$2" head="$3" cands ref name out sha found=0
+  cands="$(git -C "$main" for-each-ref --contains "$head" --format='%(refname)' refs/remotes/origin/ 2>/dev/null)" || cands=""
+  while IFS= read -r ref; do
+    case "$ref" in ''|*/HEAD) continue ;; esac
+    name="${ref#refs/remotes/origin/}"
+    out="$(_wt_bounded "$_WT_NET_SECS" git -C "$main" ls-remote --heads origin "refs/heads/$name")" || continue
+    sha="${out%%[[:space:]]*}"
+    [ -n "$sha" ] || continue
+    if git -C "$main" merge-base --is-ancestor "$head" "$sha" 2>/dev/null; then found=1; break; fi
+  done <<EOF_WT_CANDS
+$cands
+EOF_WT_CANDS
+  if [ "$found" -eq 0 ]; then WT_WHY="HEAD $(printf '%.7s' "$head") is in no remote branch (a commit of its own, or a branch origin no longer has)"; return 1; fi
+  wt_reflog_ok "$wt" || return 1
+  return 0
+}
+
+# wt_regen_list <main>: the regenerated basenames, one per line. Key worktreeRegenerated (a JSON array of strings) of
+# <main>/.claude/pipeline.config.local.json then pipeline.config.json, the first file that holds a valid array wins (an empty array = none);
+# an unreadable or unparsable file (or no jq with the key set): nothing is restored; a value that is not an array of strings: next file, then
+# Package.resolved and codebase-index.md.
+wt_regen_list() {
+  local f out
+  if command -v jq >/dev/null 2>&1; then
+    for f in "$1/.claude/pipeline.config.local.json" "$1/.claude/pipeline.config.json"; do
+      [ -e "$f" ] || continue
+      [ -f "$f" ] && [ -r "$f" ] || return 0 # an unreadable config restores nothing
+      out="$(jq -r 'if ((.worktreeRegenerated | type) == "array") and (.worktreeRegenerated | all(type == "string")) then "OK", .worktreeRegenerated[] else empty end' "$f" 2>/dev/null)" || return 0 # unparsable: nothing
+      case "$out" in OK|OK$'\n'*) printf '%s\n' "$out" | sed 1d; return 0 ;; esac
+    done
+  else
+    for f in "$1/.claude/pipeline.config.local.json" "$1/.claude/pipeline.config.json"; do
+      if [ -e "$f" ] && { [ ! -r "$f" ] || grep -q -F '"worktreeRegenerated"' "$f"; }; then return 0; fi # key set but unreadable without jq: nothing
+    done
+  fi
+  printf 'Package.resolved\ncodebase-index.md\n'
+}
+
+# wt_classify <main> <worktree> <branch>: sets WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS WT_WHY WT_REGEN WT_HEAD
 wt_classify() {
-  local main="$1" wt="$2" branch="$3" base st
-  WT_ISSUE=""; WT_PR="-"; WT_TREE=clean; WT_AHEAD=0; WT_RUN=no; WT_CLASS=""
-  export WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS # the results, read by the sourcing script
+  local main="$1" wt="$2" branch="$3" base st lines list all line code p b rc n
+  WT_ISSUE=""; WT_PR="-"; WT_TREE=clean; WT_AHEAD=0; WT_RUN=no; WT_CLASS=""; WT_WHY=""; WT_REGEN=""
+  WT_HEAD="$(git -C "$wt" rev-parse HEAD 2>/dev/null)" || WT_HEAD=""
+  export WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS WT_WHY WT_REGEN WT_HEAD # the results, read by the sourcing script
   if [ -n "$branch" ]; then WT_ISSUE="$(wt_issue_of "$branch")"; fi
-  if [ -n "$(git -C "$wt" status --porcelain --untracked-files=normal 2>/dev/null)" ]; then WT_TREE=dirty; fi
-  if [ -z "$branch" ]; then WT_AHEAD="-"; WT_CLASS=detached; return 0; fi
+  # -z: paths are read as written (a space in a name); a git status in error is a dirty tree, never a clean one
+  lines="$(git -C "$wt" status --porcelain=v1 -z --untracked-files=normal 2>/dev/null | tr '\0' '\n'; printf 'rc=%s' "${PIPESTATUS[0]}")"
+  rc="${lines##*rc=}"; lines="${lines%rc=*}"; lines="${lines%$'\n'}"
+  if [ "$rc" != 0 ]; then
+    WT_TREE=dirty; WT_WHY="git status failed, so the tree cannot be checked"
+  elif [ -n "$lines" ]; then
+    WT_TREE=dirty
+    list="$(wt_regen_list "$main")"; all=1; p=""
+    while IFS= read -r line; do
+      code="${line%"${line#??}"}"
+      case "$code" in " M"|"M "|"MM") ;; *) all=0; break ;; esac
+      b="${line#???}"; b="${b##*/}"
+      if ! printf '%s\n' "$list" | grep -qxF -- "$b"; then all=0; break; fi
+      p="$p${line#???}"$'\n'
+    done <<EOF_WT_LINES
+$lines
+EOF_WT_LINES
+    if [ "$all" -eq 1 ]; then WT_TREE=regen; WT_REGEN="${p%$'\n'}"; fi
+  fi
+  if [ -z "$branch" ]; then
+    WT_AHEAD="-"; WT_CLASS=detached
+    if [ "$WT_TREE" != clean ]; then [ -n "$WT_WHY" ] || WT_WHY="uncommitted or untracked changes"; return 0; fi
+    if [ -z "$WT_HEAD" ]; then WT_WHY="HEAD cannot be read"; return 0; fi
+    n="$(wt_issue_of "$(basename "$wt")")"
+    # the engine writes the run state in the MAIN checkout: the number comes from the folder name; with none, any run in flight there keeps it
+    if wt_run_state "$wt" || { [ -z "$n" ] && wt_run_state "$main"; } || wt_inflight "$main" "$wt" "$n"; then
+      WT_RUN=yes; [ -n "$WT_WHY" ] || WT_WHY="a pipeline run is in flight (a file of .pipeline was touched lately)"; return 0
+    fi
+    if wt_git_op "$wt"; then return 0; fi
+    if [ -z "$_WT_FETCHED" ]; then
+      if _wt_bounded "$_WT_NET_SECS" git -C "$main" -c fetch.pruneTags=false -c remote.origin.pruneTags=false fetch --prune --quiet --no-tags --refmap= origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null; then _WT_FETCHED=1; else _WT_FETCHED=0; fi
+    fi
+    if [ "$_WT_FETCHED" != 1 ]; then WT_WHY="git fetch --prune failed, so the remote branches cannot be checked"; return 0; fi
+    if wt_pushed "$main" "$wt" "$WT_HEAD"; then WT_CLASS=detached-pushed; WT_WHY=""; fi
+    return 0
+  fi
   if wt_inflight "$main" "$wt" "$WT_ISSUE"; then WT_RUN=yes; fi
   base="$(wt_base_ref "$main")"
   WT_AHEAD="$(git -C "$main" rev-list --count "$base..$branch" 2>/dev/null)" || WT_AHEAD="?"
@@ -106,6 +265,7 @@ wt_classify() {
   esac
   if [ "$WT_RUN" = yes ]; then WT_CLASS=in-flight
   elif [ "$WT_TREE" = dirty ]; then WT_CLASS=dirty
+  elif [ "$WT_TREE" = regen ] && [ "$st" != MERGED ]; then WT_CLASS=dirty
   else
     case "$st" in
       OPEN) WT_CLASS=open-pr ;;
@@ -115,6 +275,11 @@ wt_classify() {
       *) WT_CLASS=unknown ;;
     esac
   fi
+  case "$WT_CLASS" in
+    merged|closed-unmerged|no-pr-empty)
+      # every removable class: a git operation in progress or a commit only in the reflog loses work with the directory
+      if wt_git_op "$wt" || ! wt_reflog_ok "$wt" "$branch"; then WT_CLASS=dirty; WT_TREE=dirty; WT_REGEN=""; fi ;;
+  esac
   return 0
 }
 
@@ -129,6 +294,6 @@ wt_each() {
       n++; if (n > 1) printf "%s\t%s\n", p, b }' | while IFS="$(printf '\t')" read -r p b; do
     [ -d "$p" ] || continue
     pp="$(_wt_phys "$p")"
-    case "$pp" in "$root"/*) printf '%s\t%s\n' "$pp" "$b" ;; esac
+    if wt_under_root "$pp" "$root"; then printf '%s\t%s\n' "$pp" "$b"; fi
   done
 }
