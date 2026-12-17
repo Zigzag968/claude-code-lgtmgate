@@ -87,6 +87,75 @@ if (variant === 'launchfacts' || variant === 'launchfacts-mismatch') {
   if (variant === 'launchfacts') delete f.calls['probe-123-lines-plugin-version-r0']
   else f.args.launchFacts.pluginVersion.for = sha('plugin-version\nnot the binding')
 }
+// #840: a capture of a bound run (its scout answer carries acceptanceItems with commands) holds, in its pr-state answers, the
+// reviewKeys of the boxes Morgan ran: sha256-16 of `cd '<worktreePath>' && <command>`. reviewkeys: the worktree path is a fictitious
+// private path, the coupled probe hashes and every key follow it, so every key matches a command. reviewkeys-unmatched: one more key,
+// typed in the window-end answer, matches no command (a real box-unattested leaves such a key).
+if (variant === 'reviewkeys' || variant === 'reviewkeys-unmatched') {
+  const root = process.env.ROOT
+  const o = require(path.join(root, 'scripts/run-offline.cjs'))
+  const { syncLineDigest } = require(path.join(root, 'scripts/lib/line-digest.cjs'))
+  const sha = (s) => require('crypto').createHash('sha256').update(s, 'utf8').digest('hex')
+  const g = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/incidents/699-window-start-digest-verify-ready.json'), 'utf8'))
+  g.name = '123-reviewkeys'
+  g.expect = { status: g.expect.status }
+  const run = o.buildPipelineRunner(o.stripExports(fs.readFileSync(path.join(root, 'workflows/deliver-pipeline.js'), 'utf8')))
+  const keyOf = (wt, command) => sha(`cd '${wt.split("'").join("'\\''")}' && ${command}`).slice(0, 16)
+  const slotsOf = (c) => Object.entries(c.calls).flatMap(([label, v]) => (Array.isArray(v) ? v : [v]).map((entry, at) => ({ label, at, entry })))
+  const stateOf = (entry) => { const m = entry && typeof entry.line === 'string' && /^PROBE name=pr-state\b.* json=/.exec(entry.line); return m ? JSON.parse(entry.line.slice(m[0].length)) : null }
+  const writeState = (entry, state) => { entry.line = entry.line.slice(0, entry.line.indexOf(' json=') + 6) + JSON.stringify(state); entry.verify = require(path.join(root, 'scripts/lib/line-digest.cjs')).digestAnswer(entry.line) } // the digest form of VERIFY, as a real capture records it
+  const oldPath = g.args.worktreePath
+  const newPath = '/Volumes/SSD/Dev/Worktrees/zqconsumer9/issue-624'
+  const commands = g.calls['scout-issue-624-1'].acceptanceItems.map((i) => i.command)
+  const coupledOf = async (c) => {
+    const r = await o.replayFixture(c, run, { prompts: true })
+    const counts = new Map(); const set = new Set()
+    for (const call of r.calls) {
+      if (!call.label.startsWith('probe-')) continue
+      const n = counts.get(call.label) || 0; counts.set(call.label, n + 1)
+      const entry = Array.isArray(c.calls[call.label]) ? c.calls[call.label][n] : c.calls[call.label]
+      const command = o.commandOfPrompt(call.prompt)
+      if (entry && typeof entry.line === 'string' && command !== null && o.firstCommandHash(entry.line) === sha(command)) set.add(`${call.label}#${n}`)
+    }
+    return { set, r }
+  }
+  ;(async () => {
+    const { set: coupled } = await coupledOf(g)
+    g.args.worktreePath = newPath
+    for (const { entry } of slotsOf(g)) {
+      const state = stateOf(entry)
+      if (state && Array.isArray(state.reviewKeys)) {
+        state.reviewKeys = state.reviewKeys.map((key) => { const at = commands.findIndex((cm) => keyOf(oldPath, cm) === key); return at < 0 ? key : keyOf(newPath, commands[at]) })
+        writeState(entry, state)
+      }
+    }
+    for (const { entry } of slotsOf(g)) { const state = stateOf(entry); if (state) writeState(entry, state) }
+    for (let pass = 0; pass < 12; pass++) {
+      const r = await o.replayFixture(g, run, { prompts: true })
+      let changed = false; const counts = new Map()
+      for (const call of r.calls) {
+        const n = counts.get(call.label) || 0; counts.set(call.label, n + 1)
+        if (!coupled.has(`${call.label}#${n}`)) continue
+        const entry = Array.isArray(g.calls[call.label]) ? g.calls[call.label][n] : g.calls[call.label]
+        const want = sha(o.commandOfPrompt(call.prompt)); const current = o.firstCommandHash(entry.line)
+        if (current === want) continue
+        entry.line = o.setCommandHash(entry.line, want)
+        if (typeof entry.verify === 'string' && o.firstCommandHash(entry.verify) === current) entry.verify = o.setCommandHash(entry.verify, want)
+        syncLineDigest(entry); changed = true
+      }
+      if (!changed) break
+    }
+    if (variant === 'reviewkeys-unmatched') {
+      const end = g.calls['probe-624-pr-state-window-end-r0']
+      const state = stateOf(end)
+      state.reviewKeys[0] = '0123456789abcdef' // the key of no command
+      writeState(end, state)
+    }
+    g.expect.status = (await o.replayFixture(g, run, {})).result.status // the status the run reaches (a demoted box changes it)
+    fs.writeFileSync(out, JSON.stringify(g, null, 2) + '\n')
+  })().catch((error) => { console.error(error); process.exit(1) })
+  return
+}
 // assertions a capture names (#507): the nick branch value and a log line carrying the planted evidence marker
 if (variant.startsWith('assert')) {
   f.calls['diagnose-issue-123'].evidence = 'zzlogx9 marker'
