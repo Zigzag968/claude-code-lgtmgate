@@ -1,0 +1,334 @@
+{
+  "name": "840-phase-batch-not-on-project",
+  "args": {
+    "issue": 115,
+    "brief": "_",
+    "worktreePath": "_",
+    "mode": "auto",
+    "pmReview": false,
+    "config": {
+      "ghProject": {
+        "owner": "_",
+        "projectNumber": 9999,
+        "projectId": "_",
+        "fieldId": "_",
+        "statusOptions": {
+          "Plan": "_",
+          "Dev": "_",
+          "Review": "_",
+          "Blocked": "_",
+          "Pending Human": "_"
+        }
+      },
+      "baseBranch": "_",
+      "branchPrefix": "feat/",
+      "worktreeRoot": "_",
+      "commands": {
+        "build": "_",
+        "test": "_",
+        "format": "_"
+      },
+      "ciChecks": [
+        "test"
+      ],
+      "regressionGuard": {
+        "testGlob": "_",
+        "testFnPattern": "_",
+        "baselineCmd": ""
+      },
+      "provision": {
+        "extraLinks": []
+      },
+      "preflight": {
+        "canonicalStringBan": [],
+        "envSymlink": "ignore"
+      },
+      "planAudit": false,
+      "planFreshness": "advisory",
+      "stack": "_",
+      "projectSpecifics": "_",
+      "agentContext": {
+        "*": []
+      },
+      "specifics": {
+        "acceptOversize": {}
+      },
+      "minPluginVersion": "1.6.0-beta.19",
+      "issueStatus": true
+    },
+    "configLocal": {},
+    "projectSpecifics": {
+      "ref": "_",
+      "refSha": "351f09250dc39e9712e133b078ad55c3eb3c2c93",
+      "shared": {
+        "text": "<!-- Owner notes read by every role. Complete this file in your own words; it is never rewritten.\n[ask] docs/issues language: the language of the docs and of the issues\n[ask] test policy: what must be tested, what may be skipped\n[ask] forbidden actions: what no role may ever do in this repo\nKeep it short: rules written here, no copy of a plugin file.\n-->\n\n## Language\n- Issues, PRs, commit messages, comments and docs are written in English.\n\n## Test policy\n- Every behaviour that is added or modified has a `node:test` test.\n\n## Forbidden actions\n- No push to `main`.\n- No disabling of a hook or of CI.\n- No npm dependency: the project is Node stdlib only.\n- No rebase: bring a branch up to date with a merge.",
+        "digest": "320ad7b583344c0c6894033efd234b1192ff9fbc6854e46bf4e7ee6213bf2138",
+        "bytes": 712,
+        "lanes": []
+      },
+      "roles": {
+        "Nick": {
+          "text": "<!-- Owner notes read by the developer. Complete this file in your own words; it is never rewritten.\nbuild/test tools\n[detect] the build, test and format commands of the stack\n[ask] tools/CLI allowed: which tools and command line programs the developer may use\n[ask] rules to target: which rule files the developer must follow\n-->\n\n## Tools\n- Allowed: `node`, `npm` (`npm run build`, `npm test`, `npm run format`), `git`, `gh`.\n- Prefer `gh api` (REST) over `gh issue|pr|project` (shared GraphQL quota).",
+          "digest": "fa6e171f6f691c1384d86f6e0797d9d7d6cf59607aacf0cd6786da31dfde7ba0",
+          "bytes": 503,
+          "lanes": []
+        },
+        "Morgan": {
+          "text": "<!-- Owner notes read by the reviewer. Complete this file in your own words; it is never rewritten.\n[detect] the CI checks required before a merge\n[ask] branch protection: whether the base branch is protected and which checks it requires\n[ask] rules to target: which rule files the reviewer must apply\n-->\n\n## Tools\n- Read-only: never modifies code, never commits. Allowed: `node`, `npm`, `git`, `gh` (REST preferred).\n\n## Branch protection\n- `main` of `owner/consumer-repo` is NOT protected (checked with `gh api repos/owner/consumer-repo/branches/main/protection`: 404, 2026-11-19).\n- Recommended: require a pull request and the status check `test` before merge. Not enabled by init; the owner decides.",
+          "digest": "ba15b5dbdf4c97e639c6036675b58e95a64727cbc75f8d1acf20bbac58bd0d3a",
+          "bytes": 704,
+          "lanes": []
+        }
+      },
+      "warnings": []
+    },
+    "pluginRoot": "_",
+    "sessionRoot": "_",
+    "proceedThrough": "dev"
+  },
+  "calls": {
+    "probe-115-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=eb659ac4ddb568c5d387eed3162b976ad8b467ef5dc28a1088401915bf7025c0 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=eb659ac4ddb568c5d387eed3162b976ad8b467ef5dc28a1088401915bf7025c0 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-115-lines-session-root-r0": {
+      "line": "PROBE name=lines exit=0 sha=21249ccf86cf6dcb63777459ec1e7389f3b312cc5a786c5750469f76b8704ccf cmd=41398e80f1cd789dc5352e6316207f5749edf8571275ceb14d24d39a2fd5c369 json={\"lines\":[\"SESSION-ROOT:same\"]}",
+      "verify": "VERIFY ok linesha=a251ae2739a13ba0035b6aafa022a7cc657be9391e1969012bab6f87a8b0d0bd"
+    },
+    "probe-115-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=10587c742f08aca5f04646e23c99f954b789118caf37bc3d04ff49cceb992a5d cmd=842f3b30f502549f380ce9fc58f634fe78c61c037ba41ec2d17f53af61298904 json={\"version\":2,\"linked\":[],\"missing\":[],\"skipped\":false}",
+      "verify": "VERIFY ok linesha=946e8d6ce825a7a3a4687e4366a388af386468c3624e0ee76e73432d8777cecd"
+    },
+    "probe-115-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=f1db17be7a8211bd104f01abd7bd27aebba93be5fb2a85adfe7754b5a7a9b1da json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok linesha=ef754e86eac13e90a2b46f3b3f0cf5e52bbd60da914934ee27fb87070ec6ae83"
+    },
+    "probe-115-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=fa2ae683daf2caaf3daf965d6da084106bbdee3b21836b037712f74fa7bc8a3b cmd=92e9bf19ade752fabc4fb1b1d8f096db084dbefeca4192d0e20f45d29b2b1f2b json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":69}",
+      "verify": "VERIFY ok linesha=dc6dab228bb2a813bef12edd9e4c8be2dbe3794e6af7e82ae388c87149a38a22"
+    },
+    "diagnose-issue-115": {
+      "confirmed": true,
+      "evidence": "_",
+      "actualCause": "",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false,
+      "designStepSignalEvidence": "_",
+      "issueClassificationMismatch": false
+    },
+    "probe-115-pr-write-status-Plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=632155b7ea4631e40fd8c94bbec5887de27db0b2bf4d835f5bc0f71c5e9e3721 cmd=6870b4dae1c5d6223c13eeb6e3194880138f90b8f254f831b4cdbe59f67e7fa4 json={\"op\":\"status\",\"result\":\"skipped\",\"reason\":\"not-on-project\",\"bytes\":null}",
+      "verify": "VERIFY ok linesha=e3c9254ec899d46658d3d9fd524ab0b959d334e84d736846fe497c0bd865d3d1"
+    },
+    "probe-115-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=d3671da0ccd4d81c151b1590d8f801b2d40759988a4ac0f08df4451f40259b06 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=9b5ff9bdade1e314a9f2a2ec37142a6216645d27bce2807a837891c9c845bcfc"
+    },
+    "scout-issue-115-1": {
+      "decision": "_",
+      "plan": "_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n\n_\n\n_\n- [ ] <!-- ac:1 --> The new kebabCase test file passes.\n- [ ] <!-- ac:2 --> The build script syntax-checks src/kebabCase.js.\n- [ ] <!-- ac:3 --> The whole suite and build stay green.\n\nproof-command ac:1: node --test test/kebabCase.test.js\nproof-command ac:2: command grep -F 'node --check src/kebabCase.js' package.json\nproof-command ac:3: npm test && npm run build\n\n_\n_\n_\n_\n",
+      "planPath": "_",
+      "targetFiles": [
+        "_",
+        "_",
+        "_"
+      ],
+      "acceptanceItems": [
+        {
+          "text": "The new kebabCase test file passes.",
+          "humanGate": false,
+          "command": "node --test test/kebabCase.test.js",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "The build script syntax-checks src/kebabCase.js.",
+          "humanGate": false,
+          "command": "command grep -F 'node --check src/kebabCase.js' package.json",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "The whole suite and build stay green.",
+          "humanGate": false,
+          "command": "npm test && npm run build",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ],
+      "listChangeReasons": [],
+      "rationale": "_"
+    },
+    "probe-115-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=fbaf43440d92a1738277de6172fc9a0dbecd912aeb5b49dcb193d1a39e45381b cmd=d1bb2124182aa475eeb2f55bde33d3128f3b5adcf6d56e531427361d77cde137 json={\"lines\":[\"9f74811379890fdb832285508eb20155c392d76ba5997fd9f20e0f1edce48f88\",\"8336a304588b1013e02a189b04a5202ccd937b3ebd837422cae4dc76b4411e41\",\"FILE-ITEMS 31a22beeeb55d91fddcedf95925f279490d67286caacd9109c9c68a4a862b12c 31a22beeeb55d91fddcedf95925f279490d67286caacd9109c9c68a4a862b12c 4b3d18e2,bb085601,e6084341 4f53cda1\"]}",
+      "verify": "VERIFY ok linesha=b1d067a9aaaad8d73ef7284abb4d77d590e3ab2992bf5fe01d6606e98c2efdef"
+    },
+    "plan-check-115-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-115-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=3f7c86d28fbcf43b5c5d319c169e175b5c293ade11a80aa4ac053dc51dfa3ac9 cmd=abf965e6d2aea98aa2429a6d30f02c73d1d11f1224c2903b96f39fe6db7170b0 json={\"op\":\"frozen-list\",\"result\":\"written\",\"reason\":null,\"bytes\":858}",
+      "verify": "VERIFY ok linesha=14cc73da683a9d54efcad413b1b6b72a8331b32cb018abd060c9f335ed85b17c"
+    },
+    "probe-115-pr-write-phase-Dev-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=28ec03c0b41ad42155729d310be67030997072c3d3311ea42e373f33a52f215f cmd=3a63f28d1f984cbf3667a32def3deaf8abb319403301f15c14d9a263e8bc2c6a json={\"op\":\"phase\",\"result\":\"skipped\",\"reason\":\"not-on-project\",\"bytes\":null}",
+      "verify": "VERIFY ok linesha=ee0ccaca706a810c3bf16376a80cc7a93e7285e31b548ab8ff6137403c48b7a1"
+    },
+    "probe-115-preflight-dev-r0": {
+      "line": "PROBE name=preflight exit=0 sha=6685f5643b1769dd185f948302dc705cc2db9f0bff1ae518f4122fe490c33256 cmd=5cb20a9b2fde73d6c567a33b05bcd0a2b88db9f76e35968fa8f2a2eb7b542846 json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/Volumes/<disk>/Dev/Apps/consumer-repo/.git/worktrees/issue-115\",\"writable\":true,\"layout\":null}",
+      "verify": "VERIFY ok linesha=430aa9e9310a9c25dc13bc65f03833f46ee5fde5f4b023a9af64a3e3b012acd6"
+    },
+    "nick-issue-115": {
+      "prNumber": 116,
+      "branch": "_",
+      "testsPass": true,
+      "summary": "_"
+    },
+    "probe-115-preflight-branch-r0": {
+      "line": "PROBE name=preflight exit=0 sha=2fab80371fb463535026370c27401c87f230b559ad7233878198d0c98ceb1202 cmd=5656b8a655c5c5562d2b1957b3b5f3d828c20adebf614a304180d4570737064b json={\"mode\":\"branch\",\"headRef\":\"feat/issue-115\",\"branchPrefix\":\"feat/\"}",
+      "verify": "VERIFY ok linesha=9871cefa425e7e39c57ac294e31515c8a61c15a23bcb1965455a82941d3ca788"
+    },
+    "probe-115-pr-write-phase-Review-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=28ec03c0b41ad42155729d310be67030997072c3d3311ea42e373f33a52f215f cmd=cbfb2f6eb13354d1e2e193f76014eb1208f071d2d69a6234e3a76750197b3d36 json={\"op\":\"phase\",\"result\":\"skipped\",\"reason\":\"not-on-project\",\"bytes\":null}",
+      "verify": "VERIFY ok linesha=6c998ebbca2d337f16615e79ca8cc5976b048eee1b85f90be110ce732a3a51b3"
+    },
+    "probe-115-git-rev-list-count-worktree-behind-116-r0": {
+      "line": "PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=77d11225b57e604b239e4193aa6ef005146be248032dc30d5e58999548631acb json={\"count\":0}",
+      "verify": "VERIFY ok linesha=4f363d6d67bb27b0d63eb7d1fbfbc96cccc6d749d6c61f03d238c93dc7d51c0e"
+    },
+    "probe-115-preflight-review-116-r0": {
+      "line": "PROBE name=preflight exit=0 sha=ca1913b4d6d6e1d64f2d6ce63e82d8e4a895e86149cf35396e592e840082d949 cmd=bdbc49b05fc82fa5f3b15cfe86de5d0eea39f489308700f6e8b49b5822adb740 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":2}",
+      "verify": "VERIFY ok linesha=5d94c545951f9b6222ecf746f41b5e8a58b86892f20cee0a9b404a75c366ae73"
+    },
+    "probe-115-pr-state-window-start-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=320f00b96202d6c4b6a030cc98f835e6b00f6d4ab8e76ef7a56746eaa3959fc3 cmd=89966160005ba95d017f2a15cf7c184c9a5c64fab77da30c99f5cd7e2147cba2 json={\"now\":\"2026-12-17T06:24:10Z\",\"headRefName\":\"feat/issue-115\",\"headRefOid\":\"c61e60df6e5f97e8ebf67ada0b99a4c847bc62f3\",\"bodyDigest\":\"5586322c8294\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-12-17T06:23:06Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{\"test\":\"green\"},\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false,\"reviewMarker\":\"none\",\"files\":[\"package.json\",\"src/kebabCase.js\",\"test/kebabCase.test.js\"],\"acceptanceOpen\":3,\"strayFiles\":[],\"bodyFirstLine\":\"Closes #115\",\"bodyHasAcceptance\":true,\"nonce\":\"2ac481344e336a02\",\"forgeable\":false}",
+      "verify": "VERIFY ok linesha=956b0a54db61fafdf30632d2dcd9340cd83499330ad5b5ed55648fed0cd300d7"
+    },
+    "morgan-pr-115-116-r0": {
+      "verdict": "LGTM",
+      "ciGreen": true,
+      "items": [],
+      "boxes": [
+        {
+          "id": 1,
+          "proven": true,
+          "proof": "_"
+        },
+        {
+          "id": 2,
+          "proven": true,
+          "proof": "_"
+        },
+        {
+          "id": 3,
+          "proven": true,
+          "proof": "_"
+        }
+      ]
+    },
+    "probe-115-pr-state-window-end-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=394760bd967953dbfbb55beb4f2c1b2cc6d739bd9c389e6216c6511992f66790 cmd=e459d449e1b19d0cfb834a8348eaca89e48b898b3852cfc32ce6081515f706b8 json={\"now\":\"2026-12-17T06:24:43Z\",\"headRefName\":\"feat/issue-115\",\"headRefOid\":\"c61e60df6e5f97e8ebf67ada0b99a4c847bc62f3\",\"bodyDigest\":\"5586322c8294\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-12-17T06:23:06Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{\"test\":\"green\"},\"reviewCommentIds\":[\"IC_kwDOU1N2Wc8AAAAB0MDx9Q\"],\"openIssues\":[],\"openIssuesTruncated\":false,\"reviewMarker\":\"c61e60df6e5f97e8ebf67ada0b99a4c847bc62f3\",\"files\":[\"package.json\",\"src/kebabCase.js\",\"test/kebabCase.test.js\"],\"acceptanceOpen\":3,\"strayFiles\":[],\"bodyFirstLine\":\"Closes #115\",\"bodyHasAcceptance\":true,\"reviewKeys\":[\"09eadeba3adbd797\",\"27c53e9be68deeae\",\"b8833d20792e4677\",\"807f1a71cfcf1737\",\"922fb3273f626ed2\",\"9393eccc0f1de075\",\"b2bf163e83e0c0c8\",\"2c989c4f8f1c1633\",\"b1621bbdd1954ec6\"]}",
+      "verify": "VERIFY ok linesha=f97203fed937fdde14c0da1b1e2610100437736b2826c332fa45e76e8a67e5af"
+    },
+    "probe-115-pr-write-decision-log-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=ccf1596bfc5262445001c243a8cdaa14c814a75e11f317fd1d44269238d77191 cmd=c2fd327f3c5582420bbb3d26627a81a13eba9de83f52655291f5123146bbfc9d json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1084}",
+      "verify": "VERIFY ok linesha=c3c82f456c1190a8a3cb2404bf22f6dd30792e3d02f6aa31e951e5f55f32d14e"
+    },
+    "probe-115-pr-state-merge-r0": [
+      {
+        "line": "_",
+        "verify": "_"
+      },
+      {
+        "line": "PROBE name=pr-state exit=0 sha=f1e5e0441855ffcae09bd646f092b7f14b7d4c82b95a056d00554a3f885aac46 cmd=1937a4ba8e9ef5f52471d472eeea0ad89f0a191f45616c8a8d70638f96c8f532 json={\"now\":\"2026-12-17T06:25:19Z\",\"headRefName\":\"feat/issue-115\",\"headRefOid\":\"c61e60df6e5f97e8ebf67ada0b99a4c847bc62f3\",\"bodyDigest\":\"db6d2b958fcf\",\"acceptanceChecked\":[],\"decisionLog\":[\"- round 0 — LGTM\"],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-12-17T06:23:06Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{\"test\":\"green\"},\"reviewCommentIds\":[\"IC_kwDOU1N2Wc8AAAAB0MDx9Q\"],\"openIssues\":null,\"openIssuesTruncated\":false,\"reviewMarker\":\"c61e60df6e5f97e8ebf67ada0b99a4c847bc62f3\",\"files\":[\"package.json\",\"src/kebabCase.js\",\"test/kebabCase.test.js\"],\"acceptanceOpen\":3,\"strayFiles\":[],\"bodyFirstLine\":\"Closes #115\",\"bodyHasAcceptance\":true}",
+        "verify": "VERIFY ok linesha=5cbf2507a77451510341570b3b10185bf360813e45380ff5355d96a0056e3745"
+      }
+    ],
+    "probe-115-lines-ready-replay-r1": {
+      "line": "PROBE name=lines exit=1 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=8597a164c58e3281be7cc20db0bf99ffb55ad4fcfb90aebe98b7ec59000b7c2b json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=de8a2e7704ed2b282ac7f9de52162a8f7a8d693ef88bc300a388c308ec6bea63"
+    },
+    "probe-115-pr-write-status-Blocked-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=632155b7ea4631e40fd8c94bbec5887de27db0b2bf4d835f5bc0f71c5e9e3721 cmd=6870b4dae1c5d6223c13eeb6e3194880138f90b8f254f831b4cdbe59f67e7fa4 json={\"op\":\"status\",\"result\":\"skipped\",\"reason\":\"not-on-project\",\"bytes\":null}",
+      "verify": "VERIFY ok linesha=e3c9254ec899d46658d3d9fd524ab0b959d334e84d736846fe497c0bd865d3d1"
+    },
+    "probe-115-pr-write-run-state-escalate-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=78ed42353e70f3894fcf770eb575470551e302680198d76eb9f14fe97822d7fc cmd=23719ccf74237156f99b14bae9101e4b766709aa50729c425631d15b2fdcdeab json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":73}",
+      "verify": "VERIFY ok linesha=181395766a74b13088806c9f6cbc587d92c2574aa9b9d5e8d7b2527dd8da0b77"
+    }
+  },
+  "expect": {
+    "status": "escalate",
+    "reason": "replay-not-run",
+    "trace": [
+      "specifics@351f09250dc3:9f5475366418",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "Plan",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku",
+      "Dev",
+      "probe:pr-write:haiku",
+      "probe:preflight:haiku",
+      "probe:preflight:haiku",
+      "Review",
+      "probe:pr-write:haiku",
+      "probe:git-rev-list-count:haiku",
+      "probe:preflight:haiku",
+      "check3-seconds:2",
+      "probe:pr-state:haiku",
+      "probe:pr-state:haiku",
+      "probe:pr-write:haiku",
+      "probe:pr-state:haiku",
+      "probe:pr-state:haiku",
+      "probe:lines:haiku",
+      "replay:replay-not-run",
+      "Blocked",
+      "probe:pr-write:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "traceExact": true,
+    "callLabels": [
+      "probe-115-lines-plugin-version-r0",
+      "probe-115-lines-session-root-r0",
+      "probe-115-provision-provision-r0",
+      "probe-115-provision-freshness-provision-freshness-r0",
+      "probe-115-pr-write-run-state-plan-r0",
+      "diagnose-issue-115",
+      "probe-115-pr-write-status-Plan-r0",
+      "probe-115-lines-frozen-list-r0",
+      "scout-issue-115-1",
+      "probe-115-lines-plan-artifact-r0",
+      "plan-check-115-1",
+      "probe-115-pr-write-frozen-list-v1-r0",
+      "probe-115-pr-write-phase-Dev-r0",
+      "probe-115-preflight-dev-r0",
+      "nick-issue-115",
+      "probe-115-preflight-branch-r0",
+      "probe-115-pr-write-phase-Review-r0",
+      "probe-115-git-rev-list-count-worktree-behind-116-r0",
+      "probe-115-preflight-review-116-r0",
+      "probe-115-pr-state-window-start-r0",
+      "morgan-pr-115-116-r0",
+      "probe-115-pr-state-window-end-r0",
+      "probe-115-pr-write-decision-log-r0",
+      "probe-115-pr-state-merge-r0",
+      "probe-115-pr-state-merge-r0",
+      "probe-115-lines-ready-replay-r1",
+      "probe-115-pr-write-status-Blocked-r0",
+      "probe-115-pr-write-run-state-escalate-r0"
+    ],
+    "logsInclude": [
+      "pr-write phase (phase-Dev, round 0): skipped — not-on-project",
+      "pr-write run-state (run-state-escalate, round 0): written"
+    ]
+  }
+}

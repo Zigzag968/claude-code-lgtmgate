@@ -277,6 +277,42 @@ else
   bad "launch facts are bound to the redacted paths: mismatch publication: rc=$RC out=$OUT err=$ERR"
 fi
 
+# ---- #840: the reviewKeys of a pr-state answer follow the redacted worktree path -----------------------
+
+RK_JS='const c=require("crypto");const a=f.args;const st=(l)=>JSON.parse(l.slice(l.indexOf(" json=")+6));const cmds=f.calls["scout-issue-624-1"].acceptanceItems.map((i)=>i.command);const want=cmds.map((m)=>c.createHash("sha256").update("cd \u0027"+a.worktreePath+"\u0027 && "+m,"utf8").digest("hex").slice(0,16));const keys=st(f.calls["probe-624-pr-state-window-end-r0"].line).reviewKeys'
+
+RK_RAW="$RAWD/123-reviewkeys.json"
+node "$TMP/gen.cjs" "$RK_RAW" reviewkeys
+DRK="$(newdir out-reviewkeys)"
+pub "$RK_RAW" --out-dir "$DRK"
+RK="$DRK/123-reviewkeys.json"
+if [ "$RC" -eq 0 ] && [ -f "$RK" ]; then
+  out=$(node scripts/run-offline.cjs "$RK" 2>&1 | tail -n 1)
+  case "$out" in *"status=ok passed=1"*) ok "reviewKeys follow the redacted worktree path: the published file replays green";; *) bad "reviewKeys: replay: $out";; esac
+  [ "$(jsf "$RK" 'f.args.worktreePath === "_" && !f.expect.trace.some((t) => t.startsWith("box-unattested"))')" = "true" ] \
+    && ok "reviewKeys follow the redacted worktree path: the path is redacted and the trace holds no box-unattested" || bad "reviewKeys: trace: $(jsf "$RK" 'f.expect.trace.filter((t) => /box/.test(t))')"
+  [ "$(jsf "$RK" "$RK_JS"';keys.length===cmds.length&&keys.every((k)=>want.includes(k))')" = "true" ] \
+    && ok "reviewKeys follow the redacted worktree path: each key is the sha256-16 of cd '<published path>' && <command of a box>" || bad "reviewKeys: keys: $(jsf "$RK" "$RK_JS"';keys')"
+else
+  bad "reviewKeys follow the redacted worktree path: publication: rc=$RC out=$OUT err=$ERR"
+fi
+
+RKU_RAW="$RAWD/123-reviewkeys-unmatched.json"
+node "$TMP/gen.cjs" "$RKU_RAW" reviewkeys-unmatched
+DRKU="$(newdir out-reviewkeys-unmatched)"
+pub "$RKU_RAW" --out-dir "$DRKU"
+RKU="$DRKU/123-reviewkeys-unmatched.json"
+if [ "$RC" -eq 0 ] && [ -f "$RKU" ]; then
+  [ "$(jsf "$RKU" "$RK_JS"';keys[0]==="0123456789abcdef"&&keys.slice(1).every((k)=>want.includes(k))')" = "true" ] \
+    && ok "reviewKeys that matched no command stay: the typed key is unchanged, the others follow the path" || bad "reviewKeys: unmatched keys: $(jsf "$RKU" "$RK_JS"';keys')"
+  [ "$(jsf "$RKU" 'f.expect.trace.some((t) => t.startsWith("box-unattested:"))')" = "true" ] \
+    && ok "reviewKeys that matched no command stay: the published trace keeps its box-unattested entry" || bad "reviewKeys: the box-unattested entry is gone: $(jsf "$RKU" 'f.expect.trace')"
+  out=$(node scripts/run-offline.cjs "$RKU" 2>&1 | tail -n 1)
+  case "$out" in *"status=ok passed=1"*) ok "reviewKeys that matched no command stay: the published file replays green";; *) bad "reviewKeys: unmatched replay: $out";; esac
+else
+  bad "reviewKeys that matched no command stay: publication: rc=$RC out=$OUT err=$ERR"
+fi
+
 # ---- usage errors (exit 2, before any filesystem access) ----------------------------------------------
 
 pub

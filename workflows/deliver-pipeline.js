@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.78', cutFrom: 'a26e0dcb' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.79', cutFrom: '708f4621' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -179,6 +179,9 @@ let prWriteFailure = null
 // #502: the last per-run state value written (runState skips a repeat) and whether any was written (finish writes the terminal value only then).
 let lastRunState = null
 let runStateStarted = false
+// #840 (opt-in `issueStatus`): the start write is attempted once; the end write only once the plugin-version check is behind us.
+let issueStatusStarted = false
+let issueStatusWritable = false
 // simulate-only: the PR body as the run composed it (tick, decision log, acceptance sync); finish() exposes it on every terminal.
 let prBodyPreview = null
 // Status registry (#180) — every outcome a run can return, one entry per status, in pipeline order.
@@ -227,7 +230,7 @@ function planReferenceAbsentFor(issueNumber, pullRequest, worktree, base, plugin
   }
 }
 const finish = async (outcome, extra = {}) => {
-  if (runStateStarted) await runState(outcome.status)
+  if (runStateStarted || (issueStatusWritable && config.issueStatus === true)) await runState(outcome.status, { reason: extra.reason ?? outcome.reason })
   let planReferenceCarry = {}
   if (reviewStage !== null && REVIEW_STOP_STATUSES.has(outcome.status) && outcome.planRef === undefined && extra.planRef === undefined) {
     const reference = await planReferenceFor(samPlan ?? planText)
@@ -4278,18 +4281,38 @@ async function redraftBeforeNick(facts = {}) {
 // (op run-state) so the Stop watchdog and the SessionStart stub see this run: `plan|dev|review` while it runs, the STATUS
 // value on exit. Fail-open; never writes in simulate, dryRun or probeOnly. prWrite resets the shared prWriteFailure
 // (read by the frozen list publish), so it is saved and restored here.
-async function runState(state) {
+async function runState(state, end = null) {
   if (simulate || dryRun || probeOnly) return
-  if (state === lastRunState) return
+  const native = issueStatusArguments(config, end ? 'end' : (issueStatusStarted ? '' : 'start'), state, end && end.reason)
+  if (state === lastRunState && !(end && native.length > 0)) return
   lastRunState = state
   runStateStarted = true
+  if (native.length > 0 && !end) issueStatusStarted = true
   const savedFailure = prWriteFailure
   try {
-    await prWrite('run-state', 'run-state-' + sanitizeProbeToken(state), 0, ['--issue', issue, '--status', state])
+    await prWrite('run-state', 'run-state-' + sanitizeProbeToken(state), 0, ['--issue', issue, '--status', state, ...native])
   } finally {
     prWriteFailure = savedFailure
   }
 }
+
+// --- issueStatus:start ---
+// issueStopLabel (#840): the one stop label a run end leaves on the issue, or null. Pure.
+function issueStopLabel(status, reason) {
+  if (status === 'no-go' || status === 'diagnosis-refuted' || status === 'design-step-required') return 'needs-decision'
+  if (status === 'escalate') return reason === 'plan-not-sound' || reason === 'plan-defect-persists' || reason === 'no-progress' ? 'needs-decision' : 'run-failed'
+  if (status === 'preflight-stuck' || status === 'delivered-no-pr') return 'run-failed'
+  return null
+}
+// issueStatusArguments (#840): the pr-write run-state arguments of the opt-in key `issueStatus` (exactly true), [] otherwise.
+function issueStatusArguments(settings, point, status, reason) {
+  if (!settings || settings.issueStatus !== true) return []
+  if (point === 'start') return ['--native-status', 'in-progress', '--stop-label', 'clear']
+  if (point !== 'end') return []
+  const label = issueStopLabel(status, reason)
+  return ['--native-status', 'in-progress', ...(label ? ['--stop-label', label] : [])]
+}
+// --- issueStatus:end ---
 
 // issueBodyListArguments (#900): the pr-write `issue-body` arguments, or null when nothing is to be written: the opt-in key
 // `config.issueBodyList` must be exactly true and the rendered list a non-empty string.
@@ -4330,11 +4353,13 @@ async function phaseTransition(statusName, runStateName) {
   trace.push(statusName)
   lastRunState = runStateName
   runStateStarted = true
+  const phaseNative = issueStatusStarted ? [] : issueStatusArguments(config, 'start')
+  if (phaseNative.length > 0) issueStatusStarted = true
   const savedFailure = prWriteFailure
   try {
     await prWrite('phase', 'phase-' + sanitizeProbeToken(statusName), 0,
       ['--issue', issue, '--project-number', ghProject.projectNumber, '--project-id', ghProject.projectId,
-        '--field-id', ghProject.fieldId, '--option-id', optionId, '--status', runStateName])
+        '--field-id', ghProject.fieldId, '--option-id', optionId, '--status', runStateName, ...phaseNative])
   } finally {
     prWriteFailure = savedFailure
   }
@@ -4379,6 +4404,7 @@ if (!simulate && pluginRoot && !config.probeRunPath) {
   }
   log(`Plugin version: pluginRoot holds ${BUILD.version}, same as the engine`)
 }
+issueStatusWritable = true
 
 // #177: a run is driven from a session opened in the target repository (agents get the launching session's
 // instructions). The Lead passes its session root; same git common dir as the worktree, else escalate before

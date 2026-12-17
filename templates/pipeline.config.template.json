@@ -38,6 +38,7 @@
   },
   "planAudit": false,
   "planFreshness": "advisory",
+  "issueStatus": false,
   "stack": "",
   "projectSpecifics": "",
   "agentContext": { "*": [] },

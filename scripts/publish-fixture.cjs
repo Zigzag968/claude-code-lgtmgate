@@ -35,7 +35,7 @@
 //      token `@@ENGINE_VERSION@@` before the baseline, and so is that version in a published `plugin-version-*` reason (lead-merge bumps
 //      it at every merge). The replay resolves the token to the same string; the answer of a stale root stays literal.
 //   4. COUPLED PROBES: a `probe-*` answer whose `cmd=` is the SHA-256 of the command the engine composed is re-hashed after every change
-//      of args; #699: a digest-form VERIFY (`linesha=`) follows its PROBE line after every rewrite (a minimizer change, the redaction).
+//      of args; #699: a digest-form VERIFY (`linesha=`) follows its PROBE line after every rewrite (a minimizer change, the redaction); #840: the `reviewKeys` of a pr-state answer that matched a box command in the capture follow the redacted worktree path.
 //   5. scripts/redact-fixture.cjs (exit 3 refuses on residue), re-hash, `--check`, a strict replay (in process, then run-offline.cjs, which exits 1 on a failure): same outcome.
 //   6. the entries of `calls` the final replay never consumed are dropped, the file is written, and what remains is
 //      printed as JSON paths and character counts, never values: kept strings (free text flagged: plan lines, paths,
@@ -54,6 +54,7 @@ const { redactionCheck } = require('./lib/publish-fixture-oracle.cjs')
 const { matchedLaunchFacts, tokenizeLaunchFacts, bindLaunchFacts } = require('./lib/publish-launch-facts.cjs')
 const { stripExports, buildPipelineRunner, replayFixture, tokenizeVersionProbes, ENGINE_VERSION_TOKEN, ENGINE_CHANNEL_TOKEN, channelOfVersion, commandOfPrompt, firstCommandHash, setCommandHash } = require('./run-offline.cjs')
 const { syncLineDigest, syncCalls } = require('./lib/line-digest.cjs')
+const { matchedReviewKeys, bindReviewKeys } = require('./lib/publish-review-keys.cjs')
 const REPO = path.resolve(__dirname, '..')
 const NAME_RE = /^[0-9]+-[a-z0-9][a-z0-9-]*(\.json)?$/
 const USAGE = 'usage: node scripts/publish-fixture.cjs <raw capture> [<out name>] [--out-dir DIR] [--fp FILE]'
@@ -84,7 +85,6 @@ class Refusal extends Error {
   constructor(message, detail) { super(message); this.detail = detail || [] }
 }
 class Usage extends Error {}
-
 const refuse = (message, detail) => { throw new Refusal(message, detail) }
 const usage = (message) => { throw new Usage(message) }
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -238,7 +238,7 @@ function newSession(run, raw, outName) {
   const cand = { name: outName, args: JSON.parse(JSON.stringify(raw.args)), calls: JSON.parse(JSON.stringify(raw.calls)), expect: { status: raw.expect.status } }
   tokenizeVersionProbes(cand.calls, [run.engineVersion]); tokenizeLaunchFacts(cand.args, run.engineVersion, ENGINE_VERSION_TOKEN)
   const keep = { values: raw.expect.resultIncludes ? JSON.parse(JSON.stringify(raw.expect.resultIncludes)) : null, needles: raw.expect.logsInclude ? [...raw.expect.logsInclude] : [] }
-  return { run, keep, replays: 0, cand, base: null, coupled: new Set(), journal: null, matchedFacts: matchedLaunchFacts(raw.args) }
+  return { run, keep, replays: 0, cand, base: null, coupled: new Set(), journal: null, matchedFacts: matchedLaunchFacts(raw.args), matchedKeys: matchedReviewKeys(raw) }
 }
 
 async function replay(session, fx) {
@@ -343,7 +343,7 @@ function makeMinimizer(session) {
   }
   const rehash = async (fx) => {
     for (let pass = 0; pass < MAX_REHASH; pass++) {
-      const r = await replay(session, bindLaunchFacts(session, fx, put))   // #725: facts follow the args before the replay
+      const r = await replay(session, bindReviewKeys(session, bindLaunchFacts(session, fx, put), put))   // #725: facts follow the args before the replay
       if (!rehashPass(session, fx, r, put)) return r
     }
     return null

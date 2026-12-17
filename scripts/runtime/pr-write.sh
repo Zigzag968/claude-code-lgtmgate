@@ -56,6 +56,11 @@
 #       watchdog and the SessionStart stub read. S is lowercase letters and hyphens. The main checkout is the parent of the git
 #       common dir; when that is not writable (a worktree session's sandbox, #663) the file goes to the worktree's own .pipeline,
 #       which is what a session started there scans; outside git it is the directory itself. Atomic: temp file then mv.
+#       (#840) optional --native-status in-progress [--stop-label clear|needs-decision|run-failed]: after the file write, the issue's
+#       native status "In progress" and one stop label, REST only, read before write (see native_status_op). A closed issue ->
+#       skipped/issue-closed, nothing written; a status already "In review" or "In progress" is never rewritten; a stop label
+#       replaces the other one (clear removes both). The file is always written first, so a failed native read never suppresses it.
+#       The printed line is the first failed of (file, native), else the file line. Any other flag value -> failed/bad-args.
 #   phase --issue N --status S --project-number P --project-id ID --field-id F --option-id O
 #       (#614) one phase transition in ONE call: the `status` write (the project args) then the `run-state` write (--status S is the
 #       run-state value). Both always run, results independent (a failed status read never suppresses the local run-state file).
@@ -74,7 +79,7 @@
 OP="${1:-}"
 [ $# -ge 1 ] && shift
 
-WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; VERSION=""; DIGEST=""; BRANCH=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; RSTATUS=""; FIXTURE_DIR=""
+WORKTREE=""; REPO=""; PR=""; NUMBER=""; MARKER=""; BODY=""; VERSION=""; DIGEST=""; BRANCH=""; ID=""; ISSUE=""; PROJECT_NUMBER=""; PID=""; FID=""; OID=""; MODE=""; TEXT=""; TEXT_B64=""; EXPECT=""; RSTATUS=""; FIXTURE_DIR=""; NATIVE=""; STOPLABEL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) WORKTREE="${2:-}" ;;
@@ -98,6 +103,8 @@ while [ $# -gt 0 ]; do
     --text-b64) TEXT_B64="${2:-}" ;;
     --status) RSTATUS="${2:-}" ;;
     --expect-digest) EXPECT="${2:-}" ;;
+    --native-status) NATIVE="${2:-}" ;;
+    --stop-label) STOPLABEL="${2:-}" ;;
     *) ;;
   esac
   [ $# -ge 2 ] && shift 2 || shift
@@ -226,7 +233,64 @@ minimize_op() {
   fi
 }
 
+# run_state_op (#840): the file write, then the optional native status; the first failed of the two is printed, else the file line.
 run_state_op() {
+  local f n
+  f="$(run_state_file_op)"
+  if [ -z "$NATIVE" ] && [ -z "$STOPLABEL" ]; then printf '%s\n' "$f"; return; fi
+  n="$(native_status_op)"
+  if [ "$(printf '%s' "$f" | jq -r .result 2>/dev/null)" = failed ]; then printf '%s\n' "$f"
+  elif [ "$(printf '%s' "$n" | jq -r .result 2>/dev/null)" = failed ]; then printf '%s\n' "$n"
+  else printf '%s\n' "$f"; fi
+}
+
+# native_status_op (#840): REST only. Read the issue first (a failed read writes nothing), then at most one status PATCH and the
+# stop label changes; the answer of a write is never read, the exit code and a read-back of .status.name decide.
+native_status_op() {
+  local repo_path path json state cur labels lab other did=0 skip=unchanged
+  if ! is_num "$ISSUE" || [ "$NATIVE" != in-progress ]; then emit failed bad-args; return; fi
+  case "$STOPLABEL" in ''|clear|needs-decision|run-failed) ;; *) emit failed bad-args; return ;; esac
+  repo_path="repos/{owner}/{repo}"
+  if [ -n "$REPO" ]; then repo_path="repos/$REPO"; fi
+  path="$repo_path/issues/$ISSUE"
+  json="$(gh api "$path" 2>"$ERRF")" || { read_failed; return; }
+  state="$(printf '%s' "$json" | jq -r '.state // ""' 2>/dev/null)" || state=""
+  if [ -z "$state" ]; then emit failed read-failed; return; fi
+  if [ "$state" != open ]; then emit skipped issue-closed; return; fi
+  cur="$(printf '%s' "$json" | jq -r '.status.name // ""' 2>/dev/null)" || cur=""
+  labels="$(printf '%s' "$json" | jq -r '.labels[]?.name' 2>/dev/null)" || labels=""
+  case "$cur" in
+    "In review") skip=in-review ;;
+    "In progress") skip=already-set ;;
+    *)
+      gh api -X PATCH "$path" -f status="In progress" >/dev/null 2>&1 || { emit failed write-failed; return; }
+      cur="$(gh api "$path" --jq '.status.name // ""' 2>"$ERRF")" || { read_failed; return; }
+      if [ "$cur" != "In progress" ]; then emit failed readback-mismatch; return; fi
+      did=1 ;;
+  esac
+  case "$STOPLABEL" in
+    clear)
+      for lab in needs-decision run-failed; do
+        if printf '%s\n' "$labels" | grep -Fxq "status:$lab"; then
+          gh api -X DELETE "$path/labels/status%3A$lab" >/dev/null 2>&1 || { emit failed write-failed; return; }
+          did=1
+        fi
+      done ;;
+    needs-decision|run-failed)
+      other=run-failed; [ "$STOPLABEL" = run-failed ] && other=needs-decision
+      if printf '%s\n' "$labels" | grep -Fxq "status:$other"; then
+        gh api -X DELETE "$path/labels/status%3A$other" >/dev/null 2>&1 || { emit failed write-failed; return; }
+        did=1
+      fi
+      if ! printf '%s\n' "$labels" | grep -Fxq "status:$STOPLABEL"; then
+        gh api -X POST "$path/labels" -f "labels[]=status:$STOPLABEL" >/dev/null 2>&1 || { emit failed write-failed; return; }
+        did=1
+      fi ;;
+  esac
+  if [ "$did" = 1 ]; then emit written; else emit skipped "$skip"; fi
+}
+
+run_state_file_op() {
   local gc root
   if ! is_num "$ISSUE"; then emit failed bad-args; return; fi
   case "$RSTATUS" in ''|*[!a-z-]*) emit failed bad-args; return ;; esac

@@ -68,7 +68,7 @@ const t=JSON.parse(fs.readFileSync(process.argv[3],"utf8"))
 assert.deepStrictEqual(c,{ baseBranch:"trunk", branchPrefix:"work/", worktreeRoot:"../wt",
   commands:{build:"npm run build",test:"npm test",format:"npx prettier -w"}, ciChecks:["build"],
   regressionGuard:{testGlob:"*.test.js",testFnPattern:"",baselineCmd:""}, provision:t.provision,
-  preflight:{canonicalStringBan:[],envSymlink:"required"}, planAudit:true, planFreshness:t.planFreshness, stack:"Node",
+  preflight:{canonicalStringBan:[],envSymlink:"required"}, planAudit:true, planFreshness:t.planFreshness, issueStatus:false, stack:"Node",
   projectSpecifics:".claude/lgtmgate", agentContext:{"*":[],Sam:["rules/git.md"],Nick:["rules/git.md"]}, specifics:t.specifics,
   ghProject:{owner:"o",projectNumber:1}, minPluginVersion:version })
 ' "$A/$CFG" "$ROOT/.claude-plugin/plugin.json" "$ROOT/templates/pipeline.config.template.json" 2>>"$TMP/err"; S=$?

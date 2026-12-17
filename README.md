@@ -117,7 +117,7 @@ Run one session per issue, each in its own worktree. The Lead follows its run, r
 
 ### Your project, your tools
 
-The agents run your build, test and format commands, and read your project rules from files you commit. The plugin works on any stack. Models, rules per role and the other settings: [docs/configuration.md](docs/configuration.md).
+The agents run your build, test and format commands, and read your project rules from files you commit. The plugin works on any stack. Models, rules per role and the other settings: [docs/configuration.md](docs/configuration.md). With `issueStatus: true` the engine marks the issue `In progress` while a run is in flight and leaves a `status:needs-decision` or `status:run-failed` label when it stops.
 
 ## Known limitations
 
