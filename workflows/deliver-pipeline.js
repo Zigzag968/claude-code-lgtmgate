@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.69', cutFrom: '4c0b41f' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.72', cutFrom: 'a627c0d3' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3788,6 +3788,12 @@ function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreeP
   const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
   return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
 }
+// #964: the command the Lead is told to type carries the loaded version too, so an older bin/ first on the PATH refuses naming both.
+function readyReplayLeadCommand({ pr: prNumberValue, engineVersion = '' }) {
+  const q = (x) => `'${String(x).split("'").join("'\\''")}'`
+  const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${versionFlag}`
+}
 // `REPLAY <token> <exit> <yes|no sandbox> <steps done> <names, or -> [<box codes>]` -> null for anything else, another call's token
 // included.
 function readyReplayResult(lines, token) {
@@ -5822,6 +5828,33 @@ if (after('review', entryStage)) {
     return { verdict: 'DEV-END-FINDING', devEndFinding: windowFinding }
   }
 
+  // #965: null when the window-end pr-state confirms a marker for the reviewed head, else {state, headSha, markerSha}.
+  // `unreadable`: no answer, no head, or a null marker; `absent`: no sha-bearing marker; `other-head`: the latest marker names another head.
+  // A live answer without the key is a record from before the key (offline fixtures only): not judged.
+  const reviewMarkerFinding = (state) => {
+    if (state === null || state === undefined) return { state: 'unreadable', headSha: null, markerSha: null }
+    if (!('reviewMarker' in state)) return null
+    const headSha = typeof state.headRefOid === 'string' ? state.headRefOid.toLowerCase() : null
+    const markerSha = state.reviewMarker
+    if (markerSha === null || headSha === null) return { state: 'unreadable', headSha, markerSha: null }
+    if (markerSha === 'none') return { state: 'absent', headSha, markerSha: null }
+    return markerSha === headSha ? null : { state: 'other-head', headSha, markerSha }
+  }
+
+  // #965: an LGTM counts only when its marker was read back on the pull request for the reviewed head (the window-end pr-state
+  // carries `reviewMarker`, read with the CI state); callMorganGuarded calls this for a live LGTM only (not under simulate).
+  // Null to proceed, else the verdict marked `markerUnconfirmed` for the Review call sites to escalate.
+  const markerUnconfirmedResult = (v, endState, round) => {
+    const finding = reviewMarkerFinding(endState)
+    if (finding === null) return null
+    boxesMapped = null
+    boxesGates = []
+    trace.push(`review-marker-unconfirmed:${finding.state}:${round}`)
+    log(`callMorganGuarded round ${round}: LGTM but no review marker for head ${finding.headSha || 'unknown'} on the pull request ` +
+      `(state ${finding.state}) — escalating review-marker-unconfirmed, no Nick round`)
+    return { ...v, markerUnconfirmed: finding }
+  }
+
   // Artifact-proof gate — the workflow re-derives the verdict from Morgan's OWN declared
   // proofs, never trusting her LGTM alone. No-op when artifactProofs is absent/empty — every
   // pre-existing flow is unchanged.
@@ -5861,6 +5894,7 @@ if (after('review', entryStage)) {
       log(`callMorganGuarded round ${round}: the verdict fails the structure check (${problem}) — escalating`)
       return { verdict: 'MALFORMED', malformed: problem }
     }
+    if (!simulate && v.verdict === 'LGTM') { const unconfirmed = markerUnconfirmedResult(v, endState, round); if (unconfirmed) return unconfirmed }
     // #184: the ready gate's CI half. An LGTM (after the box check) whose CI is not green, read from this round's live
     // pr-state probe (Morgan's ciGreen only when the probe has no answer), is REQUIRED_CHANGES carrying one canonical line.
     const settle = async (x) => {
@@ -6411,7 +6445,7 @@ if (after('review', entryStage)) {
     await updateStatus('Blocked')
     return finish(STATUS['escalate'], {
       ...replayed,
-      leadAction: `from ${worktreePath}, run \`lgtmgate-ready-replay ${Number(pr)}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
+      leadAction: `from ${worktreePath}, run \`${readyReplayLeadCommand({ pr, engineVersion: BUILD.version })}\` outside the sandbox, without --slice, with the usual permission; see docs/consumer-reference.md (${replayed.reason})`,
       pr, issue, round, trace, decisionLog,
     })
   }
@@ -6485,6 +6519,15 @@ if (after('review', entryStage)) {
     return finish(STATUS['escalate'], { reason: 'artifact-proof-rejected', pr, issue, round: roundNumber, trace, blockers: bad.artifactProofRejected })
   }
 
+  // #965: Morgan returned LGTM but her marker is not on the pull request for the reviewed head (callMorganGuarded marks it): Nick cannot post it.
+  const escalateMarkerUnconfirmed = async (bad, roundNumber) => {
+    await updateStatus('Blocked')
+    const m = bad.markerUnconfirmed
+    const leadAction = `Lead: relaunch with entryStage:"review", prNumber ${pr} and planText; the review posts a fresh marker for the head.` +
+      (m.state === 'unreadable' ? ' The marker could not be read: check gh auth and quota first.' : '')
+    return finish(STATUS['escalate'], { reason: 'review-marker-unconfirmed', markerState: m.state, headSha: m.headSha, markerSha: m.markerSha, pr, issue, round: roundNumber, trace, leadAction })
+  }
+
   let v = resumedRed ?? await callMorganGuarded(
     `Work in the shared worktree "${worktreePath}". Review PR #${pr}.\n\n` +
       `${planBlock}\n\n` +
@@ -6515,6 +6558,7 @@ if (after('review', entryStage)) {
   if (v.verdict === 'DEV-END-FINDING') return await escalateDevelopmentEnd(v, round)
   if (v.verdict === 'MALFORMED') return await escalateMalformed(v, round)
   if (v.artifactProofRejected) return await escalateArtifactRejected(v, round)
+  if (v.markerUnconfirmed) return await escalateMarkerUnconfirmed(v, round)
 
   if (!v.replayOf) await recordDecision(round, v.verdict, v.items)
 
@@ -6818,6 +6862,7 @@ if (after('review', entryStage)) {
     if (v.verdict === 'DEV-END-FINDING') return await escalateDevelopmentEnd(v, round)
     if (v.verdict === 'MALFORMED') return await escalateMalformed(v, round)
     if (v.artifactProofRejected) return await escalateArtifactRejected(v, round)
+    if (v.markerUnconfirmed) return await escalateMarkerUnconfirmed(v, round)
 
     await recordDecision(round, v.verdict, v.items)
 

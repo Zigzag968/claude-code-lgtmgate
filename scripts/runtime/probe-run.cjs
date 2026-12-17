@@ -194,6 +194,8 @@ const PARSERS = {
     const string_ = (x) => (typeof x === 'string' && x.length > 0 ? x : null)
     const stringArray = (x) => (Array.isArray(x) && x.every((index) => typeof index === 'string') ? x : null)
     const hex16 = (x) => typeof x === 'string' && x.length === 16 && x.split('').every((c) => '0123456789abcdef'.includes(c))
+    // #965: the latest review marker's sha as pr-state.sh read it: 'none' or 40 lowercase hex, anything else null.
+    const marker = (x) => (x === 'none' || (typeof x === 'string' && x.length === 40 && x.split('').every((c) => '0123456789abcdef'.includes(c))) ? x : null)
     const idArray = (x) => (Array.isArray(x) && x.every((index) => Number.isInteger(index) && index >= 1) ? x : null)
     const issues = (x) => {
       if (!Array.isArray(x)) return null
@@ -233,6 +235,8 @@ const PARSERS = {
       reviewCommentIds: stringArray(v.reviewCommentIds),
       openIssues: issues(v.openIssues),
       openIssuesTruncated: typeof v.openIssuesTruncated === 'boolean' ? v.openIssuesTruncated : false,
+      // #965: the latest sha-bearing review marker; the key is absent when the record has none (a record from before the key).
+      ...('reviewMarker' in v ? { reviewMarker: marker(v.reviewMarker) } : {}),
       // #229: the PR's changed paths, kept only as a list of strings; the key is absent otherwise (fixtures stay byte-identical).
       ...(stringArray(v.files) ? { files: v.files } : {}),
       // #405: the count of open acceptance boxes in the body; the key is absent unless it is an integer >= 0 (fixtures stay byte-identical).
