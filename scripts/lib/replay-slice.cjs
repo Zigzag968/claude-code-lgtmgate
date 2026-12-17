@@ -1,7 +1,7 @@
 'use strict'
 // #830: the lock and the progress of a sliced replay, in the folder that outlives one call (used by proof-replay.cjs). stdlib only.
 // The progress holds step exit codes only; verdicts, refusals and box results are derived again from them at each call.
-//   { key, sha, parents, baseSha, running, done: { <step>: { code, timedOut } } }
+//   { key, sha, parents, baseSha, running, tools: [<replayPath folders, resolved once>], done: { <step>: { code, timedOut } } }
 
 const crypto = require('crypto')
 const fs = require('fs')
