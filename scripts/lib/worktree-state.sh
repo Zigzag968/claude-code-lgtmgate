@@ -16,7 +16,7 @@ _wt_phys() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s' "$1"; }
 
 # wt_main_tree <path>: the main tree of the repository holding <path>
 wt_main_tree() {
-  git -C "$1" worktree list --porcelain 2>/dev/null | awk '/^worktree /{sub(/^worktree /,""); print; exit}'
+  git -C "$1" worktree list --porcelain 2>/dev/null | awk '/^worktree /&&!d{sub(/^worktree /,""); print; d=1}'
 }
 
 # wt_root <dir>: the physical worktree root resolved from <dir>'s repository (nothing when unresolvable)
@@ -59,16 +59,22 @@ wt_issue_of() {
 }
 
 # wt_inflight <main> <worktree> <issue>: rc 0 when a run is in flight on that worktree.
-# State file <main>/.pipeline/issue-<N>.json with status in-progress|plan|dev|review; with no state file or no issue
-# number, any file under <worktree>/.pipeline touched within supervision.staleMinutes (default 30).
+# State file issue-<N>.json, read in <main>/.pipeline and in <worktree>/.pipeline: status in-progress|plan|dev|review = in flight
+# (rc 0); at least one state file whose status could be read and none non-terminal = finished (rc 1) whatever its age or the
+# freshness of the files around it (#633); a file that is empty, truncated, unreadable or without a status counts for nothing;
+# no readable state file, or no issue number: any file under <worktree>/.pipeline touched within
+# supervision.staleMinutes (default 30).
 wt_inflight() {
-  local sf st mins=30 cfg v hit
+  local sf st mins=30 cfg v hit found=0 d
   if [ -n "$3" ]; then
-    sf="$1/.pipeline/issue-$3.json"
-    if [ -f "$sf" ]; then
-      st="$(tr '\n' ' ' < "$sf" 2>/dev/null | grep -o '"status"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/')"
-      case "$st" in in-progress|plan|dev|review) return 0 ;; *) return 1 ;; esac
-    fi
+    for d in "$1" "$2"; do
+      sf="$d/.pipeline/issue-$3.json"
+      [ -f "$sf" ] || continue
+      st="$(tr '\n' ' ' < "$sf" 2>/dev/null | grep -o '"status"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/')" || st=""
+      case "$st" in in-progress|plan|dev|review) return 0 ;; esac
+      [ -z "$st" ] || found=1
+    done
+    [ "$found" -eq 0 ] || return 1
   fi
   cfg="$1/.claude/pipeline.config.json"
   if [ -f "$cfg" ]; then
@@ -76,7 +82,7 @@ wt_inflight() {
     if [ -n "${v:-}" ]; then mins="$v"; fi
   fi
   if [ -d "$2/.pipeline" ]; then
-    hit="$(find "$2/.pipeline" -type f -mmin "-$mins" 2>/dev/null | head -1)"
+    hit="$(find "$2/.pipeline" -type f -mmin "-$mins" 2>/dev/null | head -1)" || hit=""
     if [ -n "$hit" ]; then return 0; fi
   fi
   return 1
@@ -88,7 +94,7 @@ wt_classify() {
   WT_ISSUE=""; WT_PR="-"; WT_TREE=clean; WT_AHEAD=0; WT_RUN=no; WT_CLASS=""
   export WT_ISSUE WT_PR WT_TREE WT_AHEAD WT_RUN WT_CLASS # the results, read by the sourcing script
   if [ -n "$branch" ]; then WT_ISSUE="$(wt_issue_of "$branch")"; fi
-  if [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then WT_TREE=dirty; fi
+  if [ -n "$(git -C "$wt" status --porcelain --untracked-files=normal 2>/dev/null)" ]; then WT_TREE=dirty; fi
   if [ -z "$branch" ]; then WT_AHEAD="-"; WT_CLASS=detached; return 0; fi
   if wt_inflight "$main" "$wt" "$WT_ISSUE"; then WT_RUN=yes; fi
   base="$(wt_base_ref "$main")"

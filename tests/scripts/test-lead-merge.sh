@@ -17,6 +17,15 @@ export HARNESS_OK_PREFIX=PASS
 . "$ROOT/tests/scripts/lib/harness.sh"
 
 LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)"
+if [ $# -gt 0 ]; then
+  # named cases (#633): only the fixture and the cleanup cases run (about 40 s), judged on the names given
+  BASE="$(mktemp -d "${TMPDIR:-/tmp}/lead-merge-test.XXXXXX")"; export BASE
+  for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
+  . "$LIB/lead-merge-fixture.sh"
+  . "$LIB/lead-merge-cleanup-cases.sh"
+  case_verdict "$@"
+  exit $?
+fi
 . "$LIB/lead-merge-acceptance-lib.sh"
 . "$LIB/lead-merge-gate-cases.sh"
 . "$LIB/lead-merge-release-cases.sh"

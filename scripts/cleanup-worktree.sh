@@ -12,9 +12,14 @@
 #   3. the path is under the worktree root (hooks/lib-worktree-root.sh), or is exactly a sub-agent worktree
 #      <main tree>/.claude/worktrees/agent-<alnum> (the shape hooks/worktree-create.sh makes; no other name)
 #   4. the caller's cwd is neither the path nor inside it
+#      A relative worktreeRoot is resolved from the main tree. With no worktree root configured (env or config) only the default layout <main tree>/.claude/worktrees/<name> is accepted,
+#      on its branch worktree-<name> (#734)
 #   5. its class (scripts/lib/worktree-state.sh, #168) is merged, closed-unmerged or no-pr-empty. Never removed: detached,
 #      in-flight (a run in flight), dirty (uncommitted or untracked files), open-pr, unknown (PR lookup failed), ahead
 #      (commits ahead of the base and no PR)
+#   6. the optional frictionLog file (config key, path relative to the worktree) has no untreated entry (a `- [ ]` line);
+#      a configured key whose check cannot run (jq absent, config or log unreadable or unparsable) refuses too
+#   7. no live process has its working directory inside (lsof; an empty answer proves nothing under a sandbox, so it is no refusal)
 # Then: git worktree remove <path> (never --force) + git worktree prune; prints REMOVED <path>. The branch is then deleted
 # with git branch -d (never -D) in the main tree when the class is merged or the branch has no commit ahead of the base;
 # a refusal prints BRANCH-KEPT <branch> (<reason>), it is not an error. A closed-unmerged branch with commits is never touched.
@@ -83,7 +88,7 @@ target="$(cd "$target_arg" && pwd -P)" || refuse "cannot resolve path: $target_a
 
 # Registered + not main. Always query from the target itself (any tree of the repo works).
 porcelain="$(git -C "$target" worktree list --porcelain 2>/dev/null)" || refuse "not inside a git repository: $target"
-main_tree="$(printf '%s\n' "$porcelain" | awk '/^worktree /{sub(/^worktree /,""); print; exit}')"
+main_tree="$(printf '%s\n' "$porcelain" | awk '/^worktree /&&!d{sub(/^worktree /,""); print; d=1}')"
 [ -n "$main_tree" ] || refuse "cannot determine the main tree"
 main_phys="$(cd "$main_tree" 2>/dev/null && pwd -P || printf '%s' "$main_tree")"
 [ "$target" != "$main_phys" ] || refuse "$target is the main tree"
@@ -98,14 +103,32 @@ if [ "$(dirname "$target")" = "$main_phys/.claude/worktrees" ]; then
     agent-*) agent_shape=1 ;;
   esac
 fi
+default_layout=0
 if [ "$agent_shape" -eq 0 ]; then
-  root="$(cd "$target" && resolve_worktree_root)"
-  [ -n "$root" ] || refuse "worktree root cannot be resolved (set LGTMGATE_WORKTREE_ROOT or worktreeRoot in pipeline.config.json)"
-  root_phys="$(cd "$root" 2>/dev/null && pwd -P || printf '%s' "$root")"
-  case "$target" in
-    "$root_phys"/*) ;;
-    *) refuse "$target is not under the worktree root $root_phys" ;;
-  esac
+  # #734: with no worktree root configured (env or config, absolute) the only accepted place is the default layout
+  # <main>/.claude/worktrees/<name>; the parent-directory fallback of resolve_worktree_root would accept any linked worktree.
+  configured=0
+  case "${LGTMGATE_WORKTREE_ROOT:-}" in /*) configured=1 ;; esac
+  rel=""
+  if [ "$configured" -eq 0 ]; then
+    rel="$(cd "$target" && resolve_config_value worktreeRoot)"
+    case "$rel" in '') ;; /*) rel=""; configured=1 ;; *) configured=1 ;; esac
+  fi
+  if [ "$configured" -eq 0 ]; then
+    tbase="$(basename "$target")"
+    [ "$(dirname "$target")" = "$main_phys/.claude/worktrees" ] && case "$tbase" in -*|.*|*[!A-Za-z0-9._-]*) false ;; *) true ;; esac \
+      || refuse "$target is not under the default layout $main_phys/.claude/worktrees (no worktreeRoot configured)"
+    default_layout=1
+  else
+    # a relative worktreeRoot (the init default) is resolved from the main checkout
+    if [ -n "$rel" ]; then root="$main_phys/${rel%/}"; else root="$(cd "$target" && resolve_worktree_root)"; fi
+    [ -n "$root" ] || refuse "worktree root cannot be resolved (set LGTMGATE_WORKTREE_ROOT or worktreeRoot in pipeline.config.json)"
+    root_phys="$(cd "$root" 2>/dev/null && pwd -P || printf '%s' "$root")"
+    case "$target" in
+      "$root_phys"/*) ;;
+      *) refuse "$target is not under the worktree root $root_phys" ;;
+    esac
+  fi
 fi
 
 branch=""
@@ -126,6 +149,8 @@ done <<EOF_PORCELAIN
 $porcelain
 EOF_PORCELAIN
 [ "$found" -eq 1 ] || refuse "$target is not a registered worktree"
+[ "$default_layout" -eq 0 ] || [ "$branch" = "worktree-$(basename "$target")" ] \
+  || refuse "$target is in the default layout but its branch is not worktree-$(basename "$target")"
 
 # Caller cwd must not be the target or inside it.
 here="$(pwd -P)"
@@ -144,6 +169,69 @@ case "$WT_CLASS" in
   ahead) refuse "class ahead: branch $branch has $WT_AHEAD commit(s) ahead of the base and no PR" ;;
   *) refuse "class $WT_CLASS: the PR state of branch $branch could not be read" ;;
 esac
+
+# Friction log (#633): the optional frictionLog key (a path relative to the worktree); an unchecked box line is an untreated entry.
+# A configured key whose check is impossible (jq absent, a config or the log unreadable) keeps the worktree with that reason.
+fl=""
+for name in pipeline.config.local.json pipeline.config.json; do
+  for d in "$target" "$main_phys"; do
+    f="$d/.claude/$name"
+    [ -e "$f" ] || continue
+    [ -f "$f" ] && [ -r "$f" ] || refuse "pipeline config $f cannot be read, so the friction log cannot be checked"
+    grep -q -F '"frictionLog"' "$f" || continue
+    command -v jq >/dev/null 2>&1 || refuse "frictionLog is set in $f but jq is not installed, so the friction log cannot be checked"
+    v="$(jq -r '.frictionLog // empty' "$f" 2>/dev/null)" || refuse "pipeline config $f cannot be parsed, so the friction log cannot be checked"
+    if [ -n "$v" ]; then fl="$v"; break 2; fi
+  done
+done
+if [ -n "$fl" ]; then
+  case "$fl" in /*|*..*) refuse "frictionLog $fl must be a path relative to the worktree, without .." ;; esac
+  if [ -e "$target/$fl" ]; then
+    [ -f "$target/$fl" ] && [ -r "$target/$fl" ] || refuse "friction log $fl cannot be read, so it cannot be checked"
+    entry="$(grep -m1 -E '^[[:space:]]*[-*][[:space:]]+\[ \]' "$target/$fl" 2>/dev/null)"; rc=$?
+    [ "$rc" -le 1 ] || refuse "friction log $fl cannot be read, so it cannot be checked"
+    [ -z "$entry" ] || refuse "friction log $fl has an untreated entry: $entry"
+  fi
+fi
+
+# Live process (#633): a positive lsof answer refuses. An empty answer, an error or no lsof is no refusal: under a sandbox
+# lsof cannot see the processes of others, so an empty answer proves nothing. The caller's own chain is no live process:
+# this script, its descendants (lsof itself) and its ancestors (the hook, the shell that launched it) are skipped, since
+# the WorktreeRemove hook and a manual call from inside the worktree run with cwd = the worktree. The exception does not
+# hold for the call of scripts/lib/post-merge-cleanup.sh (LM_POST_MERGE_CALL=1): there an ancestor with its working directory
+# inside is a live process (the Lead's session), and the removal is refused with the command to run again (D1).
+_own_chain=" $$ "
+_p=$$
+while [ "${LM_POST_MERGE_CALL:-}" != 1 ] && [ -n "$_p" ] && [ "$_p" -gt 1 ] 2>/dev/null; do
+  _p="$(ps -o ppid= -p "$_p" 2>/dev/null | tr -d ' ')"
+  [ -n "$_p" ] && [ "$_p" -gt 1 ] 2>/dev/null && _own_chain="$_own_chain$_p "
+done
+_is_own() { # <pid>: in the ancestor chain, or a descendant of this script
+  local q="$1" n=0
+  case "$_own_chain" in *" $q "*) return 0 ;; esac
+  while [ -n "$q" ] && [ "$q" -gt 1 ] 2>/dev/null && [ "$n" -lt 64 ]; do
+    [ "$q" = "$$" ] && return 0
+    q="$(ps -o ppid= -p "$q" 2>/dev/null | tr -d ' ')"; n=$((n + 1))
+  done
+  return 1
+}
+lsof_bin="$(command -v lsof 2>/dev/null || true)"
+[ -n "$lsof_bin" ] || [ ! -x /usr/sbin/lsof ] || lsof_bin=/usr/sbin/lsof
+if [ -n "$lsof_bin" ]; then
+  hit=""; lpid=""; lcmd=""
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in
+      p*) lpid="${l#p}"; lcmd="" ;;
+      c*) lcmd="${l#c}" ;;
+      n*) p="${l#n}"
+          if [ "$p" = "$target" ] || [ "${p#"$target"/}" != "$p" ]; then
+            # lsof lists itself (gone by now, so its parent chain cannot be read): skipped by command name
+            [ "$lcmd" = lsof ] || _is_own "$lpid" || { hit="$p"; break; }
+          fi ;;
+    esac
+  done < <(LC_ALL=en_US.UTF-8 "$lsof_bin" -b -w -a -d cwd -Fpcn 2>/dev/null || true) # UTF-8: lsof escapes non-ASCII paths in the C locale
+  [ -z "$hit" ] || refuse "a live process (pid $lpid, $lcmd) has its working directory inside the worktree (an empty lsof answer proves nothing under a sandbox)"
+fi
 
 git -C "$main_phys" worktree remove "$target" || refuse "git worktree remove failed for $target"
 git -C "$main_phys" worktree prune

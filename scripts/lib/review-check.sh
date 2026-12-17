@@ -41,7 +41,8 @@
 #   review_is_bump_commit <commit>   rc 0 iff <commit> is lead-merge's own bump commit: that subject, one parent, and the bump writer run on the
 #     parent's version files gives the commit's tree
 #   review_prebump_tree              the tree of HEAD without that bump: HEAD's, or HEAD^'s when HEAD is a bump commit (#821)
-# Written limits: git older than 2.38 has no `merge-tree --write-tree` (a base merge is refused); a repository filter (core.autocrlf, a clean
+#   review_git_supported            rc 0 when git is 2.38 or newer (`merge-tree --write-tree`); else `FAIL: git-too-old` on stderr, rc 1 (#946)
+# Written limits: git older than 2.38 is refused by name (git-too-old); a repository filter (core.autocrlf, a clean
 # filter) can make the blob `git add` stored differ from the one rebuilt here (the commit is refused and a new review is needed). Both fail closed.
 
 # the marker line of a verdict, as a python pattern with %s for the PR number: one definition for both readers below
@@ -180,7 +181,8 @@ _rev_bump_replay() { # <commit> <tmp dir>
   set -- $line
   [ "$#" -eq 2 ] || return 1
   p="$2"
-  subj="$(git log -1 --format=%s "$c" 2>/dev/null)" || return 1
+  # --no-show-signature: log.showSignature=true prints the signature check before the subject (#946)
+  subj="$(git log --no-show-signature -1 --format=%s "$c" 2>/dev/null)" || return 1
   [[ $subj =~ $re ]] || return 1
   ver="${BASH_REMATCH[1]}"
   mrow="$(_rev_entry "$p" "$_REV_MANIFEST")" || return 1
@@ -192,8 +194,9 @@ _rev_bump_replay() { # <commit> <tmp dir>
     if command grep -q '^const BUILD' "$tdir/workflow"; then have_build=1; fi
   fi
   if [ "$have_build" = 1 ]; then
-    # the short sha of the base is the one input the commit alone holds: read it from the commit's BUILD line, exactly one
-    bre="^const BUILD = \\{ plugin: 'lgtmgate', version: '[^']*', cutFrom: '([0-9a-f]{7,40})' \\}\$"
+    # the short sha of the base is the one input the commit alone holds: read it from the commit's BUILD line, exactly one.
+    # 4 hex is git's own minimum of core.abbrev; an optional `;` is what the writer leaves after the object (#946)
+    bre="^const BUILD = \\{ plugin: 'lgtmgate', version: '[^']*', cutFrom: '([0-9a-f]{4,40})' \\};?\$"
     git cat-file blob "$c:$_REV_WORKFLOW" > "$tdir/after" 2>/dev/null || return 1
     n="$(command grep -cE "$bre" "$tdir/after" || true)"
     [ "$n" = 1 ] || return 1
@@ -221,7 +224,7 @@ review_is_bump_commit() {
 
 _rev_recount_replay() { # <commit> <tmp dir>
   local c="$1" tdir="$2" line p rrow rmode roid tree
-  [ "$(git log -1 --format=%s "$c" 2>/dev/null)" = "chore: recount README tests (lead-merge)" ] || return 1
+  [ "$(git log --no-show-signature -1 --format=%s "$c" 2>/dev/null)" = "chore: recount README tests (lead-merge)" ] || return 1
   line="$(git rev-list --parents -n 1 "$c" 2>/dev/null)" || return 1
   set -- $line
   [ "$#" -eq 2 ] || return 1
@@ -278,9 +281,22 @@ _rev_version_merge() { # <path> <ours-file> <base-file> <theirs-file>
   return "$rc"
 }
 
+# rc 0 when git has `merge-tree --write-tree` (2.38+); else a named refusal on stderr, rc 1
+review_git_supported() {
+  local v maj min
+  v="$(git --version 2>/dev/null)" || v=""
+  v="${v#git version }"
+  maj="${v%%.*}"; min="${v#*.}"; min="${min%%.*}"
+  case "$maj$min" in ''|*[!0-9]*) maj=""; esac
+  if [ -n "$maj" ] && { [ "$maj" -gt 2 ] || { [ "$maj" -eq 2 ] && [ "$min" -ge 38 ]; }; }; then return 0; fi
+  echo "FAIL: git-too-old: git ${v:-unknown} has no git merge-tree --write-tree; git 2.38 or newer is needed; see docs/consumer-reference.md (git-too-old)" >&2
+  return 1
+}
+
 _rev_merge_replay() { # <commit> <base-ref> <tmp dir>
   local c="$1" base="$2" tdir="$3" line out mt rc=0 row meta path stage mode oid i ctree
   local -a ents m1 m2 m3 mm
+  review_git_supported || return 1
   line="$(git rev-list --parents -n 1 "$c" 2>/dev/null)" || return 1
   set -- $line
   [ "$#" -eq 3 ] || return 1
