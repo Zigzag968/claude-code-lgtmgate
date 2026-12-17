@@ -33,7 +33,7 @@
 #
 # --class: every worktree of that class under the root of <dir>'s repository (default: the current directory) goes through
 # the single-path run above, so every guard re-runs per path; `all` = the four removable classes. Only the sweep keeps a worktree
-# younger than the minimal age (key worktreeMinAgeHours, whole hours of at most 6 digits, 24 by default; an invalid value, null, false or "" warns and uses 24; age = mtime of
+# younger than the minimal age, except one whose pull request is merged or closed (class merged, closed-unmerged) (key worktreeMinAgeHours, whole hours of at most 6 digits, 24 by default; an invalid value, null, false or "" warns and uses 24; age = mtime of
 # <git dir>/gitdir); the single-path call (lead-merge, the hook) has no age. --dry-run removes nothing: each candidate runs the
 # guards with CLEANUP_CHECK=1 and prints `WOULD-REMOVE <path>` or `WOULD-REFUSE <path> reason=<code>: <text>` (code: class-<name>,
 # locked, nested-worktree, friction-log, live-process, min-age, changed, refused); exit 1 when one is refused. The live-process reason is a snapshot of the process list
@@ -107,12 +107,18 @@ if [ -n "$CLASS" ]; then
     esac
     [ "$match" -eq 1 ] || continue
     # age: mtime of the file git itself ages a worktree by (<absolute git dir>/gitdir); unreadable = refused
+    # a worktree whose pull request is merged or closed is judged by the other guards whatever its age; the age keeps only the classes
+    # where nothing says "done" (no pull request and no commit, detached and pushed)
     young=""
-    gd="$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null)" || gd=""
-    mt="$(stat -c %Y "$gd/gitdir" 2>/dev/null || stat -f %m "$gd/gitdir" 2>/dev/null)" || mt=""
-    case "$mt" in
-      ''|*[!0-9]*) young="the age of $path cannot be read, so the minimal age cannot be checked" ;;
-      *) if [ $((now - mt)) -lt $((min_age * 3600)) ]; then young="$path is younger than the minimal age of $min_age h (age $(((now - mt) / 3600)) h)"; fi ;;
+    case "$WT_CLASS" in
+      merged|closed-unmerged) ;;
+      *)
+        gd="$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null)" || gd=""
+        mt="$(stat -c %Y "$gd/gitdir" 2>/dev/null || stat -f %m "$gd/gitdir" 2>/dev/null)" || mt=""
+        case "$mt" in
+          ''|*[!0-9]*) young="the age of $path cannot be read, so the minimal age cannot be checked" ;;
+          *) if [ $((now - mt)) -lt $((min_age * 3600)) ]; then young="$path is younger than the minimal age of $min_age h (age $(((now - mt) / 3600)) h)"; fi ;;
+        esac ;;
     esac
     if [ -n "$young" ]; then
       refused=$((refused + 1))
@@ -318,7 +324,8 @@ fi
 # the check is not the removal: a commit or a change made since the class was read (the window of the guards above) keeps the worktree.
 # Limit written: a commit made between this read and the removal itself is not seen.
 head_now="$(git -C "$target" rev-parse HEAD 2>/dev/null)" || head_now=""
-[ -n "$head_now" ] && [ "$head_now" = "$WT_HEAD" ] || refuse "HEAD of $target changed since it was checked, so it is kept" "changed"
+[ -n "$head_now" ] || refuse "HEAD of $target cannot be read now (the directory is gone or git failed), so it is kept"
+[ "$head_now" = "$WT_HEAD" ] || refuse "HEAD of $target changed since it was checked, so it is kept" "changed"
 st_now="$(git -C "$target" status --porcelain --untracked-files=normal 2>/dev/null; echo "rc=$?")"
 [ "$st_now" = "rc=0" ] || refuse "the tree of $target changed since it was checked (or cannot be read), so it is kept" "changed"
 

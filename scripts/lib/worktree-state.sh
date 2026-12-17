@@ -76,7 +76,7 @@ wt_issue_of() {
 # no readable state file, or no issue number: any file under <worktree>/.pipeline touched within
 # supervision.staleMinutes (default 30).
 wt_inflight() {
-  local sf st mins=30 cfg v hit found=0 d
+  local sf st mins=30 cfg v hit found=0 d out
   if [ -n "$3" ]; then
     for d in "$1" "$2"; do
       sf="$d/.pipeline/issue-$3.json"
@@ -93,7 +93,11 @@ wt_inflight() {
     if [ -n "${v:-}" ]; then mins="$v"; fi
   fi
   if [ -d "$2/.pipeline" ]; then
-    hit="$(find "$2/.pipeline" -type f -mmin "-$mins" 2>/dev/null | head -1)" || hit=""
+    # a find in error proves nothing about the files: it counts as a run in flight (kept), never as "no recent file"
+    out="$(find "$2/.pipeline" -type f -mmin "-$mins" 2>/dev/null; echo "rc=$?")"
+    case "${out##*rc=}" in 0) ;; *) return 0 ;; esac
+    hit="${out%%$'\n'*}"
+    case "$hit" in rc=*) hit="" ;; esac
     if [ -n "$hit" ]; then return 0; fi
   fi
   return 1
@@ -150,13 +154,19 @@ wt_git_op() {
 # wt_reflog_ok <worktree> [<branch>]: rc 0 when every commit of the worktree's HEAD reflog is in a branch, a tag or a remote ref (a commit seen only
 # there is lost with the directory); rc 1 with WT_WHY otherwise. With a <branch>, the commits that ALSO appear in the reflog of that branch
 # (an amend, a reset) were deliberately replaced on it and are ignored; a commit made while detached is not in that reflog and still refuses;
-# an unreadable or absent branch reflog changes nothing (refuse). Limit written: an absent reflog (core.logAllRefUpdates=false) proves nothing.
+# an unreadable or absent branch reflog changes nothing (refuse); an error while filtering refuses (only grep's exit 1 means none left). Limit written: an absent reflog (core.logAllRefUpdates=false) proves nothing.
 wt_reflog_ok() {
-  local shas sha out reflog bshas
+  local shas sha out reflog bshas rc
   shas="$(git -C "$1" log -g --format=%H HEAD 2>/dev/null)" || { WT_WHY="the HEAD reflog cannot be read"; return 1; }
   if [ -n "${2:-}" ] && [ -n "$shas" ]; then
     if bshas="$(git -C "$1" log -g --format=%H "refs/heads/$2" 2>/dev/null)" && [ -n "$bshas" ]; then
-      shas="$(printf '%s\n' "$shas" | grep -vxF -f <(printf '%s\n' "$bshas"))" || shas=""
+      shas="$(printf '%s\n' "$shas" | grep -vxF -f <(printf '%s\n' "$bshas") 2>/dev/null)"; rc=$?
+      # grep: 0 = commits left, 1 = none left (all replaced on the branch), anything else = the filter failed (never "none left")
+      case "$rc" in
+        0) ;;
+        1) shas="" ;;
+        *) WT_WHY="the HEAD reflog cannot be filtered against the reflog of branch $2"; return 1 ;;
+      esac
     fi
   fi
   if [ -n "$shas" ]; then

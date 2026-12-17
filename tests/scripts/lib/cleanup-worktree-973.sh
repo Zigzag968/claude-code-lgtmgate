@@ -85,38 +85,44 @@ git -C "$MAIN6" init -q -b main
 git -C "$MAIN6" commit -q --allow-empty -m init
 printf '.pipeline/\nFRICTION.md\n' >>"$MAIN6/.git/info/exclude"
 export LGTMGATE_WORKTREE_ROOT="$ROOT6"
-mkwt6() { git -C "$MAIN6" worktree add -q -b "feat/$1" "$ROOT6/$1" main; setpr "$1" merged; }
+mkwt6() { git -C "$MAIN6" worktree add -q -b "feat/$1" "$ROOT6/$1" main; setpr "$1" "${2:-merged}"; } # mkwt6 <name> [kind]: the age only keeps a worktree with no pull request (kind none)
 age_old() { touch -t 202001010000 "$(git -C "$ROOT6/$1" rev-parse --absolute-git-dir)/gitdir"; }
 rm -f "$PULLS_DIR"/*
 
-mkwt6 y1
+mkwt6 yy
 OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+check "min age: a young worktree whose pull request is merged is REMOVED by the sweep" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/yy" ] && printf '%s' "$OUT" | grep -q '^REMOVED 1, REFUSED 0$' && echo 1 || echo 0)"
+mkwt6 y1 none
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
+check "min age: a young worktree with no pull request and no commit is KEPT and the refusal names the age" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/y1" ] && printf '%s' "$OUT" | grep -q 'is younger than the minimal age of 24 h' && echo 1 || echo 0)"
 check "min age: a sweep keeps a worktree younger than the minimal age and the refusal names it" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/y1" ] && printf '%s' "$OUT" | grep -q "$ROOT6/y1 is younger than the minimal age of 24 h" && echo 1 || echo 0)"
 age_old y1
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
 check "min age: an old enough worktree is removed by the sweep" \
   "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/y1" ] && printf '%s' "$OUT" | grep -q '^REMOVED 1, REFUSED 0$' && echo 1 || echo 0)"
-mkwt6 y1b
+mkwt6 y1b none
 printf '{"worktreeMinAgeHours":"soon"}\n' >"$MAIN6/.claude/pipeline.config.json"
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
 check "min age: an invalid worktreeMinAgeHours warns and keeps 24 h, never 0" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/y1b" ] && printf '%s' "$OUT" | grep -q 'using 24' && echo 1 || echo 0)"
 rm -f "$MAIN6/.claude/pipeline.config.json"
 age_old y1b
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"
 
-mkwt6 y2
+mkwt6 y2 none
 mkwt6 fl; age_old fl
 printf -- '- [ ] still to treat\n' >"$ROOT6/fl/FRICTION.md"
 printf '{"frictionLog":"FRICTION.md"}\n' >"$MAIN6/.claude/pipeline.config.local.json"
 mkwt6 ok1; age_old ok1
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged --dry-run 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class all --dry-run 2>&1)"; RC=$?
 check "dry-run: each refusal is named with a reason code" \
   "$([ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "^WOULD-REFUSE $ROOT6/y2 reason=min-age: " && printf '%s' "$OUT" | grep -q "^WOULD-REFUSE $ROOT6/fl reason=friction-log: " && printf '%s' "$OUT" | grep -q "^WOULD-REMOVE $ROOT6/ok1\$" && [ -d "$ROOT6/y2" ] && [ -d "$ROOT6/fl" ] && [ -d "$ROOT6/ok1" ] && echo 1 || echo 0)"
 rm -f "$MAIN6/.claude/pipeline.config.local.json" "$ROOT6/fl/FRICTION.md"
 age_old y2; age_old fl
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class all 2>&1)"
 
 mkwt6 lp; age_old lp
 mkwt6 lq; age_old lq
@@ -226,21 +232,21 @@ check "ownership: a worktree root of / owns nothing, the removal is refused" \
 
 # minimal age and environment, own repo MAIN6
 export LGTMGATE_WORKTREE_ROOT="$ROOT6"
-mkwt6 i3
+mkwt6 i3 none
 printf '{"worktreeMinAgeHours":"99999999999999999999"}\n' >"$MAIN6/.claude/pipeline.config.json"
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
 check "min age: a value of more than 6 digits warns and keeps 24 h, the young worktree stays" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/i3" ] && printf '%s' "$OUT" | grep -q 'using 24' && echo 1 || echo 0)"
 nw_ok=1
 for v in null false '""'; do
   printf '{"worktreeMinAgeHours":%s}\n' "$v" >"$MAIN6/.claude/pipeline.config.json"
-  OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+  OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
   if [ "$RC" -ne 1 ] || [ ! -d "$ROOT6/i3" ] || ! printf '%s' "$OUT" | grep -q 'using 24'; then nw_ok=0; fi
 done
 check "min age: null, false and an empty string warn and keep 24 h" "$nw_ok"
 age_old i3
 printf '{"worktreeMinAgeHours":"08"}\n' >"$MAIN6/.claude/pipeline.config.json"
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
 check "min age: 08 is eight hours (not an octal error) and does not stop the sweep" \
   "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/i3" ] && printf '%s' "$OUT" | grep -q '^REMOVED 1, REFUSED 0$' && echo 1 || echo 0)"
 rm -f "$MAIN6/.claude/pipeline.config.json"
