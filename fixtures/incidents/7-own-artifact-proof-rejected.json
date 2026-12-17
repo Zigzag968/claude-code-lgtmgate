@@ -41,11 +41,9 @@
       "line": "_",
       "verify": "_"
     },
-    "preflight-123-42-0": {
-      "pass": true,
-      "issues": [],
-      "failedChecks": [],
-      "testCommandRun": "_"
+    "probe-123-preflight-review-42-r0": {
+      "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=d22b60e6c2522a22f7411ad814836c527e23bbaf6eea6a4eebc7b13dfc9ccaa9 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=dd341a36fdfb357f12fe9a6a3a377ccda1122615baa12960e33fb5e599277c5d"
     },
     "probe-123-pr-state-window-start-r0": {
       "line": "PROBE name=pr-state exit=0 sha=06729375f3252fc4c279f09d67b138e60c0cb104bf8194e051813b7f0f8056a6 cmd=d846a0d41a95f13a93d269640bcda2a8b402b2067273b904d87b849871adf185 json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"feat/issue-123\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false,\"files\":[\"report.txt\"]}",
@@ -110,6 +108,7 @@
       "probe:git-rev-list-count:haiku",
       "probe:pr-write:haiku",
       "acceptance-synced:0",
+      "probe:preflight:haiku",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "artifact-proof-rejected:artifact-empty",
@@ -128,7 +127,7 @@
       "probe-123-git-rev-list-count-worktree-behind-42-r0",
       "probe-123-git-rev-list-count-worktree-behind-42-r0",
       "probe-123-pr-write-list-sync-r0",
-      "preflight-123-42-0",
+      "probe-123-preflight-review-42-r0",
       "probe-123-pr-state-window-start-r0",
       "morgan-pr-123-42-r0",
       "probe-123-pr-state-window-end-r0",

@@ -18,6 +18,7 @@ tests/hooks/test-worktree-create.sh	hooks/worktree-create.sh
 tests/hooks/test-worktree-remove.sh	hooks/worktree-remove.sh
 tests/scripts/test-agent-context.sh	scripts/runtime/agent-context.cjs
 tests/scripts/test-already-done.sh	scripts/runtime/preflight.sh
+tests/scripts/test-review-preflight.sh	scripts/runtime/preflight.sh
 tests/scripts/test-audit.sh	scripts/audit.cjs
 tests/scripts/test-ca-bundle-check.sh	scripts/ca-bundle-check.sh
 tests/scripts/test-capture-incident.sh	scripts/capture-incident.cjs

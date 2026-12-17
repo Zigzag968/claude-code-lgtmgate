@@ -11,6 +11,7 @@
 //   node run-configured.cjs test --worktree /abs/dir
 //   node run-configured.cjs baseline --worktree /abs/dir --base <branch> [--pr <n>]
 //   node run-configured.cjs test --worktree /abs/dir --pr <n>
+//   node run-configured.cjs test|baseline --worktree /abs/dir [--pr <n>] --timeout <seconds>
 //   node run-configured.cjs build --worktree /abs/dir
 //   node run-configured.cjs format --worktree /abs/dir [--file <relative path>]...
 //
@@ -43,6 +44,9 @@
 // or a config that cannot be read (gh failing, invalid JSON, a key missing or blank at the ref), a --base that differs from the
 // base ref, a worktree text of the key that differs from the base ref (`... differs from the base ref ...; land the edit on <ref>
 // first, then relaunch`). Without --pr nothing changes. Limit: build and format are read from the worktree (no PR at dev time).
+// --timeout <seconds> (test and baseline only, #613; a positive integer, otherwise refused): the command is killed (SIGKILL of the
+// `bash`) after that many seconds; the last stderr line is then `run-configured: timeout: <key> exceeded <N>s` and the exit code 124.
+// Without --timeout there is no limit. Declared limit: only the `bash` is killed; a grandchild of the suite may outlive it.
 
 const fs = require('fs')
 const path = require('path')
@@ -63,7 +67,7 @@ const refuse = (reason) => {
 
 // Returns { key, worktree, base } or { error }.
 const parseArguments = (argv) => {
-  const parsed = { key: null, worktree: null, base: null, pr: null, files: [] }
+  const parsed = { key: null, worktree: null, base: null, pr: null, timeout: null, files: [] }
   for (let index = 0; index < argv.length; index++) {
     const argument_ = argv[index]
     if (argument_ === '--worktree' || argument_ === '--base') {
@@ -72,6 +76,9 @@ const parseArguments = (argv) => {
     } else if (argument_ === '--pr') {
       if (index + 1 >= argv.length) return { error: '--pr needs a value' }
       parsed.pr = argv[++index]
+    } else if (argument_ === '--timeout') {
+      if (index + 1 >= argv.length) return { error: '--timeout needs a value' }
+      parsed.timeout = argv[++index]
     } else if (argument_ === '--file') {
       if (index + 1 >= argv.length) return { error: '--file needs a value' }
       parsed.files.push(argv[++index])
@@ -213,6 +220,10 @@ function main(argv) {
     if (parsed.key !== 'test' && parsed.key !== 'baseline') return refuse('--pr is only for test or baseline')
     if (!/^[1-9][0-9]*$/.test(parsed.pr)) return refuse('--pr must be a positive integer')
   }
+  if (parsed.timeout !== null) {
+    if (parsed.key !== 'test' && parsed.key !== 'baseline') return refuse('--timeout is only for test or baseline')
+    if (!/^[1-9][0-9]*$/.test(parsed.timeout)) return refuse('--timeout must be a positive integer (seconds)')
+  }
   const environment = { ...process.env }
   if (parsed.key === 'baseline') {
     if (!parsed.base) return refuse('--base is required for baseline')
@@ -251,7 +262,13 @@ function main(argv) {
   const bashArguments = parsed.files.length > 0
     ? ['-c', `${read.command.trimEnd()} "$@"`, 'run-configured', ...parsed.files]
     : ['-c', read.command]
-  const result = spawnSync('bash', bashArguments, { cwd: parsed.worktree, env: environment, stdio: 'inherit' })
+  const options = { cwd: parsed.worktree, env: environment, stdio: 'inherit' }
+  if (parsed.timeout !== null) Object.assign(options, { timeout: Number(parsed.timeout) * 1000, killSignal: 'SIGKILL' })
+  const result = spawnSync('bash', bashArguments, options)
+  if (result.error && result.error.code === 'ETIMEDOUT') {
+    fs.writeSync(2, `run-configured: timeout: ${parsed.key} exceeded ${parsed.timeout}s\n`)
+    return 124
+  }
   if (result.error) return refuse(`bash could not start: ${result.error.message}`)
   if (result.signal) {
     process.stderr.write(`run-configured: command ended by signal ${result.signal}\n`)

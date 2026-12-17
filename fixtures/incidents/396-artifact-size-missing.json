@@ -282,11 +282,9 @@
       "line": "_",
       "verify": "_"
     },
-    "preflight-10-395-0": {
-      "pass": true,
-      "issues": [],
-      "failedChecks": [],
-      "testCommandRun": "_"
+    "probe-10-preflight-review-395-r0": {
+      "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=eeebdbd7868d0616b4015bd779857b847c6c4fce0f046c6f032c6bbc7c34c875 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=989e410fdf8f9499c219f1061ff58346db6979f3975aa168d4d2b4fca8d65525"
     },
     "probe-10-pr-state-window-start-r0": {
       "line": "PROBE name=pr-state exit=0 sha=a73d582e80a0bf28c1ba0cfcb3c1af8cfefb0456bc570e0aa921e6e16daf85a4 cmd=a94b76f0f84f04b400ab55d0db046b99ba30a4cbd1c014375710c5be6172b768 json={\"now\":\"2026-10-10T16:44:48Z\",\"headRefName\":\"feat/issue-10\",\"headRefOid\":\"e46995ddc84b1c966d1a4f5662e43e3183f8f826\",\"bodyDigest\":\"34dd25d18b17\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"BLOCKED\",\"lastCommitDate\":\"2026-10-10T16:43:19Z\",\"commitCount\":1,\"ciState\":\"pending\",\"ciChecks\":{\"Analyze (actions)\":\"green\",\"Analyze (javascript-typescript)\":\"pending\",\"Analyze (python)\":\"green\",\"CodeQL\":\"green\",\"guards\":\"pending\",\"smoke-install\":\"green\"},\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false,\"files\":[\"agents/theo.md\",\"fixtures/incidents/10-request-pin.json\",\"templates/test-deliver-pipeline.js\",\"workflows/deliver-pipeline.js\"],\"nonce\":\"a1b2c3d4e5f60718\",\"forgeable\":false}",
@@ -408,6 +406,7 @@
       "probe:pr-write:haiku",
       "probe:git-rev-list-count:haiku",
       "probe:git-rev-list-count:haiku",
+      "probe:preflight:haiku",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "box-unattested:7",
@@ -440,7 +439,7 @@
       "probe-10-pr-write-run-state-review-r0",
       "probe-10-git-rev-list-count-worktree-behind-395-r0",
       "probe-10-git-rev-list-count-worktree-behind-395-r0",
-      "preflight-10-395-0",
+      "probe-10-preflight-review-395-r0",
       "probe-10-pr-state-window-start-r0",
       "morgan-pr-10-395-r0",
       "probe-10-pr-state-window-end-r0",

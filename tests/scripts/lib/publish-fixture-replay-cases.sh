@@ -74,6 +74,11 @@ const FROZEN = "bash \x27" + root + "/scripts/runtime/pr-write.sh\x27 frozen-lis
 const fe = smoke.calls["probe-123-pr-write-frozen-list-v1-r0"]
 fe.line = fe.line.replace(/cmd=[0-9a-f]{64}/, "cmd=" + sha(padForBase64(FROZEN)))
 fe.verify = fe.verify.replace(/linesha=[0-9a-f]{64}/, "linesha=" + sha(fe.line))
+// #613: the review preflight probe names the plugin script too, so its cmd= digest follows the root
+const rpf = smoke.calls["probe-123-preflight-review-42-r0"]
+const rpfCmd = "bash \x27" + root + "/scripts/runtime/preflight.sh\x27 review \x27--worktree\x27 \x27" + smoke.args.worktreePath + "\x27 \x27--pr\x27 \x2742\x27 \x27--issue\x27 \x27123\x27 \x27--base\x27 \x27develop\x27 \x27--repo\x27 \x27\x27 \x27--env-symlink\x27 \x27required\x27 \x27--deadline\x27 \x27540\x27 \x27--stamp\x27 \x27\x27"
+rpf.line = rpf.line.replace(/cmd=[0-9a-f]{64}/, "cmd=" + sha(rpfCmd))
+rpf.verify = rpf.verify.replace(/linesha=[0-9a-f]{64}/, "linesha=" + sha(rpf.line))
 const PRS = { "probe-123-pr-state-window-start-r0": " \x27--mint-nonce\x27 \x271\x27", "probe-123-pr-state-window-end-r0": " \x27--since\x27 \x272026-01-01T00:00:00Z\x27", "probe-123-pr-state-merge-r0": "" }
 for (const [label, tail] of Object.entries(PRS)) {
   const prCmd = "bash \x27" + root + "/scripts/runtime/pr-state.sh\x27 \x27--pr\x27 \x2742\x27 \x27--worktree\x27 \x27" + smoke.args.worktreePath + "\x27" + tail

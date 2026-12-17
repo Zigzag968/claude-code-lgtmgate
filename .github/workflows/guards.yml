@@ -181,6 +181,8 @@ jobs:
         run: bash tests/scripts/test-design-decision.sh
       - name: already-done regression test
         run: bash tests/scripts/test-already-done.sh
+      - name: review-preflight regression test
+        run: bash tests/scripts/test-review-preflight.sh
       - name: verify-workflow-launch regression test
         run: bash tests/scripts/test-verify-workflow-launch.sh
       - name: Provision worktree guard
