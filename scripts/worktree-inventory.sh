@@ -12,6 +12,8 @@
 #
 # Exit codes: 0 listed, 2 usage error.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; they must not point git at another repository (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/worktree-state.sh

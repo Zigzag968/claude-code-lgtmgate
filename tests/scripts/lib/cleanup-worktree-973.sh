@@ -206,8 +206,8 @@ mkwt5 rg6; printf 'regenerated\n' >>"$ROOT5/rg6/Package.resolved"
 printf '{ not json\n' >"$MAIN5/.claude/pipeline.config.json"
 FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/rg6"
 rm -f "$MAIN5/.claude/pipeline.config.json"
-check "regenerated: a worktreeRegenerated that is not an array, or an unparsable config, falls back to the default list" \
-  "$([ "$rg5_rc" -eq 0 ] && [ "$rg5_dir" -eq 0 ] && [ "$RC" -eq 0 ] && [ ! -d "$ROOT5/rg6" ] && echo 1 || echo 0)"
+check "regenerated: a worktreeRegenerated that is not an array falls back to the default list, an unparsable config restores nothing" \
+  "$([ "$rg5_rc" -eq 0 ] && [ "$rg5_dir" -eq 0 ] && [ "$RC" -eq 1 ] && [ -d "$ROOT5/rg6" ] && grep -q regenerated "$ROOT5/rg6/Package.resolved" && echo 1 || echo 0)"
 
 mkwt5 sp
 mkdir "$ROOT5/sp/sub dir"; printf 'v1\n' >"$ROOT5/sp/sub dir/my lock.resolved"
@@ -255,4 +255,64 @@ printf 'garbage' >"$(git -C "$ROOT6/se" rev-parse --absolute-git-dir)/index"
 run_script "$MAIN6" "$ROOT6/se"
 check "status: a git status in error keeps the worktree (class dirty), it is never read as clean" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/se" ] && printf '%s' "$OUT" | grep -q 'class dirty' && echo 1 || echo 0)"
+export LGTMGATE_WORKTREE_ROOT="$ROOT"
+
+# --- #973 review round 2: N1 run state of the main checkout, N2 fetch refspec, N3 every class, N4 nested worktree ---------------
+export LGTMGATE_WORKTREE_ROOT="$ROOT5"
+PRW="$SCRIPT_DIR/runtime/pr-write.sh"
+
+# N1: the engine writes the run state in the MAIN checkout (pr-write.sh run-state); a detached worktree named issue-7 is that run's
+(cd "$MAIN5" && bash "$PRW" run-state --issue 7 --status dev >/dev/null 2>&1)
+git -C "$MAIN5" worktree add -q --detach "$ROOT5/issue-7" main
+run_script "$MAIN5" "$ROOT5/issue-7"
+n1_rc="$RC"; n1_out="$OUT"
+git -C "$MAIN5" worktree add -q --detach "$ROOT5/scratchx" main
+run_script "$MAIN5" "$ROOT5/scratchx"
+n1b_rc="$RC"; n1b_dir=0; [ -d "$ROOT5/scratchx" ] && n1b_dir=1
+(cd "$MAIN5" && bash "$PRW" run-state --issue 7 --status 'done' >/dev/null 2>&1)
+run_script "$MAIN5" "$ROOT5/issue-7"
+check "run state: a run state written in the main checkout keeps a detached worktree named issue-N, and one with no number while a run is in flight"   "$([ -f "$MAIN5/.pipeline/issue-7.json" ] && [ "$n1_rc" -eq 1 ] && printf '%s' "$n1_out" | grep -q 'in flight' && [ "$n1b_rc" -eq 1 ] && [ "$n1b_dir" -eq 1 ] && [ "$RC" -eq 0 ] && [ ! -d "$ROOT5/issue-7" ] && echo 1 || echo 0)"
+run_script "$MAIN5" "$ROOT5/scratchx"
+rm -f "$MAIN5/.pipeline/issue-7.json"
+
+# N2: the fetch never follows a configured refspec that maps tags or local branches
+git -C "$MAIN5" tag localonly2 main
+git -C "$MAIN5" branch unpushed2 main
+git -C "$MAIN5" config remote.origin.fetch '+refs/tags/*:refs/tags/*'
+mkdet n2
+run_in "$MAIN5" bash "$INV" -C "$MAIN5"
+n2_tag=0; git -C "$MAIN5" show-ref --verify --quiet refs/tags/localonly2 && n2_tag=1
+git -C "$MAIN5" config remote.origin.fetch '+refs/heads/*:refs/heads/*'
+run_in "$MAIN5" bash "$INV" -C "$MAIN5"
+n2_br=0; git -C "$MAIN5" show-ref --verify --quiet refs/heads/unpushed2 && n2_br=1
+git -C "$MAIN5" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+check "fetch: a configured refspec on tags or local branches deletes neither a local tag nor an unpushed local branch" \
+  "$([ "$n2_tag" -eq 1 ] && [ "$n2_br" -eq 1 ] && echo 1 || echo 0)"
+git -C "$MAIN5" tag -d localonly2 >/dev/null; git -C "$MAIN5" branch -D unpushed2 >/dev/null 2>&1
+
+# N3: a git operation in progress and a commit seen only in the reflog keep a worktree of EVERY class, a merge commit does not
+mkwt5 mgsrc; commit_in "$ROOT5/mgsrc"
+mkwt5 n3a
+printf 'stashed\n' >>"$ROOT5/n3a/Other.lock"
+git -C "$ROOT5/n3a" merge -q --autostash --no-commit --no-ff feat/mgsrc >/dev/null 2>&1
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/n3a"
+n3a_rc="$RC"; n3a_dir=0; [ -d "$ROOT5/n3a" ] && n3a_dir=1
+n3a_kept=0; grep -q stashed "$ROOT5/n3a/Other.lock" 2>/dev/null || [ -e "$(git -C "$ROOT5/n3a" rev-parse --absolute-git-dir)/MERGE_AUTOSTASH" ] && n3a_kept=1
+mkwt5 n3b
+git -C "$ROOT5/n3b" checkout -q --detach; git -C "$ROOT5/n3b" commit -q --allow-empty -m "n3b only"; git -C "$ROOT5/n3b" checkout -q feat/n3b
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/n3b"
+n3b_rc="$RC"; n3b_dir=0; [ -d "$ROOT5/n3b" ] && n3b_dir=1
+mkwt5 n3c
+git -C "$ROOT5/n3c" merge -q --no-ff -m "merge" feat/mgsrc >/dev/null 2>&1
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/n3c"
+check "every class: a merged branch with a merge in progress (autostash) or a commit only in the reflog is kept, a merge commit is removed" \
+  "$([ "$n3a_rc" -eq 1 ] && [ "$n3a_dir" -eq 1 ] && [ "$n3a_kept" -eq 1 ] && [ "$n3b_rc" -eq 1 ] && [ "$n3b_dir" -eq 1 ] && [ "$RC" -eq 0 ] && [ ! -d "$ROOT5/n3c" ] && echo 1 || echo 0)"
+
+# N4: a worktree with another registered worktree under it is refused
+printf 'inner\n' >>"$MAIN5/.git/info/exclude"
+mkwt5 n4
+git -C "$MAIN5" worktree add -q -b feat/n4-inner "$ROOT5/n4/inner" main
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/n4"
+check "nested: a worktree with another registered worktree under it is REFUSED and both stay" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/n4" ] && [ -d "$ROOT5/n4/inner" ] && printf '%s' "$OUT" | grep -q 'another worktree' && echo 1 || echo 0)"
 export LGTMGATE_WORKTREE_ROOT="$ROOT"

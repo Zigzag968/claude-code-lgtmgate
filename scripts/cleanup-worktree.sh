@@ -14,6 +14,7 @@
 #   4. the caller's cwd is neither the path nor inside it
 #      A relative worktreeRoot is resolved from the main tree. With no worktree root configured (env or config) only the default layout <main tree>/.claude/worktrees/<name> is accepted,
 #      on its branch worktree-<name> (#734)
+#      Another registered worktree under the path keeps it (reason nested-worktree).
 #   5. its class (scripts/lib/worktree-state.sh, #168) is merged, closed-unmerged, no-pr-empty or detached-pushed. Never removed:
 #      detached (no branch, and dirty or HEAD in no remote branch), in-flight (a run in flight), dirty (uncommitted or untracked
 #      files), open-pr, unknown (PR lookup failed), ahead (commits ahead of the base and no PR).
@@ -35,12 +36,14 @@
 # younger than the minimal age (key worktreeMinAgeHours, whole hours of at most 6 digits, 24 by default; an invalid value, null, false or "" warns and uses 24; age = mtime of
 # <git dir>/gitdir); the single-path call (lead-merge, the hook) has no age. --dry-run removes nothing: each candidate runs the
 # guards with CLEANUP_CHECK=1 and prints `WOULD-REMOVE <path>` or `WOULD-REFUSE <path> reason=<code>: <text>` (code: class-<name>,
-# locked, friction-log, live-process, min-age, changed, refused); exit 1 when one is refused. The live-process reason is a snapshot of the process list
+# locked, nested-worktree, friction-log, live-process, min-age, changed, refused); exit 1 when one is refused. The live-process reason is a snapshot of the process list
 # at that moment, the real removal reads it again. The last line of a real run is `REMOVED n, REFUSED m`.
-# Limits: a change hidden by skip-worktree or assume-unchanged is not seen by git status and goes with the directory.
+# Limits: an absent reflog (core.logAllRefUpdates=false) proves nothing and is no refusal; a change hidden by skip-worktree or assume-unchanged is not seen by git status and goes with the directory.
 #
 # Exit codes: 0 removed (--class: no candidate refused), 1 refused, 2 usage error.
 set -uo pipefail
+# repo-bound GIT_* variables leak in from a hook; they must not point git at another repository (#687)
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/worktree-state.sh
@@ -190,11 +193,13 @@ branch=""
 found=0
 cur_match=0
 locked=0
+nested=""
 while IFS= read -r line; do
   case "$line" in
     "worktree "*)
       cur="${line#worktree }"
       cur_phys="$(cd "$cur" 2>/dev/null && pwd -P || printf '%s' "$cur")"
+      if [ "$cur_phys" != "$target" ] && ! [ "$cur_phys" -ef "$target" ] && wt_under_root "$cur_phys" "$target"; then nested="$cur"; fi
       if [ "$cur_phys" = "$target" ] || [ "$cur_phys" -ef "$target" ]; then cur_match=1; found=1; else cur_match=0; fi
       ;;
     "branch "*)
@@ -208,6 +213,7 @@ done <<EOF_PORCELAIN
 $porcelain
 EOF_PORCELAIN
 [ "$found" -eq 1 ] || refuse "$target is not a registered worktree"
+[ -z "$nested" ] || refuse "another worktree is registered inside $target ($nested), so it is kept" "nested-worktree"
 [ "$default_layout" -eq 0 ] || [ "$branch" = "worktree-$(basename "$target")" ] \
   || refuse "$target is in the default layout but its branch is not worktree-$(basename "$target")"
 
@@ -223,7 +229,7 @@ case "$WT_CLASS" in
   merged|closed-unmerged|no-pr-empty|detached-pushed) ;;
   detached) refuse "class detached: $WT_WHY" "class-detached" ;;
   in-flight) refuse "class in-flight: a pipeline run is in flight on branch $branch" "class-in-flight" ;;
-  dirty) refuse "class dirty: worktree has uncommitted or untracked changes" "class-dirty" ;;
+  dirty) refuse "class dirty: ${WT_WHY:-worktree has uncommitted or untracked changes}" "class-dirty" ;;
   open-pr) refuse "class open-pr: the PR of branch $branch is still open" "class-open-pr" ;;
   ahead) refuse "class ahead: branch $branch has $WT_AHEAD commit(s) ahead of the base and no PR" "class-ahead" ;;
   *) refuse "class $WT_CLASS: the PR state of branch $branch could not be read" "class-$WT_CLASS" ;;
