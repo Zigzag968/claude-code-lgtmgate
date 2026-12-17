@@ -51,8 +51,8 @@ const path = require('path')
 const crypto = require('crypto')
 const { spawnSync } = require('child_process')
 const { redactionCheck } = require('./lib/publish-fixture-oracle.cjs')
+const { matchedLaunchFacts, tokenizeLaunchFacts, bindLaunchFacts } = require('./lib/publish-launch-facts.cjs')
 const { stripExports, buildPipelineRunner, replayFixture, tokenizeVersionProbes, ENGINE_VERSION_TOKEN, ENGINE_CHANNEL_TOKEN, channelOfVersion, commandOfPrompt, firstCommandHash, setCommandHash } = require('./run-offline.cjs')
-
 const { syncLineDigest, syncCalls } = require('./lib/line-digest.cjs')
 const REPO = path.resolve(__dirname, '..')
 const NAME_RE = /^[0-9]+-[a-z0-9][a-z0-9-]*(\.json)?$/
@@ -236,49 +236,9 @@ const oracleOf = (r, keep) => { const p = oracleParts(r, keep); return p === nul
 // The session holds what the steps share: the engine runner, the replay budget, the candidate, the baseline outcome, the coupled keys, the journal.
 function newSession(run, raw, outName) {
   const cand = { name: outName, args: JSON.parse(JSON.stringify(raw.args)), calls: JSON.parse(JSON.stringify(raw.calls)), expect: { status: raw.expect.status } }
-  tokenizeVersionProbes(cand.calls, [run.engineVersion])
-  // The version of a launch fact is tokenised like the version of a probe line (the engine reads the token back).
-  const pv = isObject(cand.args.launchFacts) ? cand.args.launchFacts.pluginVersion : null
-  if (isObject(pv) && Array.isArray(pv.lines) && run.engineVersion) {
-    pv.lines = pv.lines.map((l) => (typeof l === 'string' ? l.split(run.engineVersion).join(ENGINE_VERSION_TOKEN) : l))
-  }
+  tokenizeVersionProbes(cand.calls, [run.engineVersion]); tokenizeLaunchFacts(cand.args, run.engineVersion, ENGINE_VERSION_TOKEN)
   const keep = { values: raw.expect.resultIncludes ? JSON.parse(JSON.stringify(raw.expect.resultIncludes)) : null, needles: raw.expect.logsInclude ? [...raw.expect.logsInclude] : [] }
   return { run, keep, replays: 0, cand, base: null, coupled: new Set(), journal: null, matchedFacts: matchedLaunchFacts(raw.args) }
-}
-
-// The bindings of the launch facts, copied from the `launchFactFor` call sites of workflows/deliver-pipeline.js.
-const launchFactBindings = (args) => ({
-  pluginVersion: `plugin-version\n${args.pluginRoot}`,
-  sessionRoot: `session-root\n${args.sessionRoot}\n${args.worktreePath}`,
-  configBaseBranch: `config-base-branch\n${args.worktreePath}`,
-})
-
-// The facts whose `for` matches the binding of the RAW capture; a fact wrong from the start stays wrong.
-function matchedLaunchFacts(args) {
-  const matched = new Set()
-  if (!isObject(args) || !isObject(args.launchFacts)) return matched
-  const bindings = launchFactBindings(args)
-  for (const key of Object.keys(bindings)) {
-    const fact = args.launchFacts[key]
-    if (isObject(fact) && typeof fact.for === 'string' && fact.for === sha256(bindings[key])) matched.add(key)
-  }
-  return matched
-}
-
-// Rebinds the matched launch facts to the paths as they are now (minimized or redacted); true when one changed.
-function launchFactsPass(session, fx, put) {
-  if (!isObject(fx.args) || !isObject(fx.args.launchFacts)) return false
-  const bindings = launchFactBindings(fx.args)
-  let changed = false
-  for (const key of session.matchedFacts) {
-    const fact = fx.args.launchFacts[key]
-    if (!isObject(fact)) continue
-    const want = sha256(bindings[key])
-    if (fact.for === want) continue
-    put(fact, 'for', want)
-    changed = true
-  }
-  return changed
 }
 
 async function replay(session, fx) {
@@ -383,8 +343,7 @@ function makeMinimizer(session) {
   }
   const rehash = async (fx) => {
     for (let pass = 0; pass < MAX_REHASH; pass++) {
-      launchFactsPass(session, fx, put)   // #725: the facts depend on the args only, so they follow before the replay (no extra pass)
-      const r = await replay(session, fx)
+      const r = await replay(session, bindLaunchFacts(session, fx, put))   // #725: facts follow the args before the replay
       if (!rehashPass(session, fx, r, put)) return r
     }
     return null

@@ -97,9 +97,7 @@ OUT="$(read_out)"; RC=$?
 rm -f "$GHSTATE/failissue"
 
 # the engine's latestFrozenList: a criteria row alone is no list and not unread; with list rows the list still wins
-for name in frozenList; do
-  awk -v n="$name" '$0 ~ "^// --- " n ":start" {grab=1} grab {print} grab && $0 ~ "^// --- " n ":end" {exit}' "$REPO_ROOT/workflows/deliver-pipeline.js"
-done > "$A/engine.js"
+awk '/^\/\/ --- frozenList:start/ {grab=1} grab {print} grab && /^\/\/ --- frozenList:end/ {exit}' "$REPO_ROOT/workflows/deliver-pipeline.js" > "$A/engine.js"
 echo 'module.exports = { latestFrozenList, criteriaRowOf }' >> "$A/engine.js"
 cat > "$A/latest.js" <<'JS'
 const e = require(process.argv[2])
