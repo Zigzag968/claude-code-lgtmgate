@@ -247,6 +247,20 @@ pr_refused "--pr not numeric" '--pr must be a positive integer' test --worktree 
 pr_refused "--pr zero" '--pr must be a positive integer' test --worktree "$WT" --pr 0
 pr_refused "--pr without a value" '--pr needs a value' test --worktree "$WT" --pr
 
+# 9. --timeout (#613): a command over the limit is killed and named; a fast one is unchanged; misuse is refused
+write_config '{"commands":{"test":"echo started; sleep 20","build":"true"},"regressionGuard":{"baselineCmd":"sleep 20"}}'
+run test --worktree "$WT" --timeout 1
+[ "$RC" -eq 124 ] && grep -qF 'run-configured: timeout: test exceeded 1s' "$SCRATCH/err" && ok "9 test over --timeout exits 124 and is named" || bad "9 rc=$RC err='$(cat "$SCRATCH/err")'"
+run baseline --worktree "$WT" --base main --timeout 1
+[ "$RC" -eq 124 ] && grep -qF 'run-configured: timeout: baseline exceeded 1s' "$SCRATCH/err" && ok "9 baseline over --timeout exits 124 and is named" || bad "9 baseline rc=$RC"
+write_config '{"commands":{"test":"echo quick; exit 4","build":"true"}}'
+run test --worktree "$WT" --timeout 30
+[ "$RC" -eq 4 ] && [ "$(cat "$SCRATCH/out")" = "quick" ] && ok "9 a command under --timeout keeps its own exit code" || bad "9 rc=$RC"
+run build --worktree "$WT" --timeout 30
+[ "$RC" -eq 125 ] && grep -qF 'refused: --timeout is only for test or baseline' "$SCRATCH/err" && ok "9 --timeout on build is refused" || bad "9 build rc=$RC"
+run test --worktree "$WT" --timeout abc
+[ "$RC" -eq 125 ] && grep -qF 'refused: --timeout must be a positive integer' "$SCRATCH/err" && ok "9 --timeout not numeric is refused" || bad "9 abc rc=$RC"
+
 PATH="$ORIG_PATH"
 
 rm -rf "$SCRATCH"
