@@ -181,7 +181,8 @@ _rev_bump_replay() { # <commit> <tmp dir>
   set -- $line
   [ "$#" -eq 2 ] || return 1
   p="$2"
-  subj="$(git log -1 --format=%s "$c" 2>/dev/null)" || return 1
+  # --no-show-signature: log.showSignature=true prints the signature check before the subject (#946)
+  subj="$(git log --no-show-signature -1 --format=%s "$c" 2>/dev/null)" || return 1
   [[ $subj =~ $re ]] || return 1
   ver="${BASH_REMATCH[1]}"
   mrow="$(_rev_entry "$p" "$_REV_MANIFEST")" || return 1
@@ -223,7 +224,7 @@ review_is_bump_commit() {
 
 _rev_recount_replay() { # <commit> <tmp dir>
   local c="$1" tdir="$2" line p rrow rmode roid tree
-  [ "$(git log -1 --format=%s "$c" 2>/dev/null)" = "chore: recount README tests (lead-merge)" ] || return 1
+  [ "$(git log --no-show-signature -1 --format=%s "$c" 2>/dev/null)" = "chore: recount README tests (lead-merge)" ] || return 1
   line="$(git rev-list --parents -n 1 "$c" 2>/dev/null)" || return 1
   set -- $line
   [ "$#" -eq 2 ] || return 1
