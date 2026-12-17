@@ -5,9 +5,6 @@
 for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 . "$(dirname "${BASH_SOURCE[0]}")/lead-merge-fixture.sh"
 
-printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n- [ ] b\n<!-- acceptance:end -->\n' > "$BASE/open.md"
-printf 'Closes #1\n- [x] a\n' > "$BASE/nomark.md"
-printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n- [x] b\n<!-- acceptance:end -->\n- [ ] outside\n' > "$BASE/good.md"
 
 # 1. unchecked box
 D="$(setup open)"; run "$D" "$BASE/open.md"; rc=$?
@@ -300,7 +297,6 @@ D="$(setup req-wait-fail)"; FAKE_PROTECTION=classic2 FAKE_LATE_NAME=guards run "
   && ok "required-wait: a required check that fails after the others are green refuses the merge" || bad "req-wait-fail (rc=$rc): $(tail -3 "$D/out")"
 
 # 12. issue closing after a verified merge (#109)
-printf 'Closes #5\nfixes: #6, Resolved #8 and closes #5 again; Refs #9; Fixes o/other#77\n<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -->\n' > "$BASE/close.md"
 mut() { grep -cE 'gh api -X (POST|PATCH) repos/o/r/issues/' "$1/log" | tr -d ' '; }
 D="$(setup cl-fail)"; FAKE_MERGE_RC=1 run "$D" "$BASE/close.md"; rc=$?
 [ "$rc" -ne 0 ] && [ "$(mut "$D")" = 0 ] && ! grep -qE 'repos/o/r/issues/[0-9]+( |$)' "$D/log" && ok "merge failure: non-zero, no issue call" || bad "merge failure (rc=$rc)"
