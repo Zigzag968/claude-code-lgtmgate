@@ -5,7 +5,7 @@
 // repository), keeps the ones whose FIRST line starts with `<!-- pipeline-frozen-list:issue-<issue> v=` (a mention of the marker
 // later in a comment, or another issue's marker, is not a version), takes the fenced `json` block of the highest version and
 // prints ONE compact JSON line (#804: above 3000 code points, a pages header `{"pages":P,"digest":...}` instead, then `read <issue> <k>` prints page k, encoded by the engine): {"version":K,"items":[...]} (with "expectedBranchName" after the version when the published json carries a string one, #755). No version published prints nothing and exits 0, except (#725) when the issue body states acceptance criteria: then ONE line `{"criteria":[<head>,...]}` (the engine's `issueCriteriaOf` of the issue body; a body that cannot be read prints nothing). Any failure prints
-// the single line FROZEN-LIST-ERROR. Never prints a path, `read` never writes. Run as a module (`require`), it only exports versionOfFirstLine, fencedJson, pickLatest and fileFingerprint (#804) (the merge gate reads
+// the single line FROZEN-LIST-ERROR. Never prints a path, `read` never writes. Run as a module (`require`), it only exports versionOfFirstLine, fencedJson, pickLatest, fileFingerprint (#804) and printPaged (#990) (the merge gate reads
 // the full comment objects with it: scripts/lib/list-check.cjs). The engine owns the shape check (latestFrozenList).
 //
 // #798: the publication, so no list body travels on a command line (op `frozen-list` of scripts/runtime/pr-write.sh):
@@ -156,7 +156,12 @@ function readLatest(issue, page, round) {
   const out = { version: best.version }
   if (best.expectedBranchName !== undefined) out.expectedBranchName = best.expectedBranchName
   out.items = best.items
-  const line = JSON.stringify(out)
+  printPaged(JSON.stringify(out), page, round)
+}
+
+// #804: a line within one page is printed as it is; above it `page` undefined prints the pages header, `page` k the encoded page k.
+// #990: shared with templates/pr-files.cjs (the changed paths of a pull request travel the same way).
+function printPaged(line, page, round) {
   const engine = loadEngine()
   const chars = Array.from(line)
   const size = engine.frozenListPageChars(round)
@@ -179,7 +184,7 @@ function fileFingerprint(issue) {
   return `FILE-ITEMS ${read.digest} ${decoded.digest} ${read.boxes.join(',')} ${read.reasons}`
 }
 
-module.exports = { versionOfFirstLine, fencedJson, pickLatest, fileFingerprint }
+module.exports = { versionOfFirstLine, fencedJson, pickLatest, fileFingerprint, printPaged }
 
 function main([command, ...parameters]) {
   if (command === 'digest') {

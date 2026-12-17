@@ -2023,6 +2023,32 @@ function frozenItemsFileIssues({ issue: issueNumber, entries, reasons, line, has
   return issues
 }
 // --- frozenList:end ---
+// --- prFiles:start --- (pure & self-contained, uses the frozenList block's page helpers — keep extractable by the consuming project's tests)
+// #990: the paths a pull request changes are an unbounded list of similar paths, so they are not in the one PROBE line of pr-state.sh (a model
+// that drops one path breaks the line's digest, #973): templates/pr-files.cjs prints them as ONE compact JSON array line, above one page as
+// the pages header, then the encoded pages, read by the same helpers as the frozen list (frozenListPagesHeader, frozenListAssemble).
+// String operations only, no regex, no module-level value.
+function prFilesSafeRepository(slug) {
+  if (typeof slug !== 'string' || slug === '') return false
+  return [...slug].every((c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '.' || c === '_' || c === '-' || c === '/')
+}
+// `page` absent (or null) is the header; round 1 (the retry) reads shorter pages (#976). The repository is named only when it is plain text.
+function prFilesReadCommand(pullNumber, page, round, slug) {
+  const base = `node "$LGTMGATE_TEMPLATES/pr-files.cjs" read ${Number(pullNumber)} ${page === undefined || page === null ? '-' : Number(page)} ${round >= 1 ? 1 : 0}`
+  return prFilesSafeRepository(slug) ? `${base} ${slug}` : base
+}
+// The changed paths of the whole line (a JSON array of non-empty strings), or null.
+function prFilesOfLine(line) {
+  let parsed = null
+  try { parsed = JSON.parse(String(line ?? '')) } catch (error) { parsed = null }
+  return Array.isArray(parsed) && parsed.every((p) => typeof p === 'string' && p !== '') ? parsed : null
+}
+// The compact line the encoded pages stand for, or null when a page is malformed, the whole does not hash to `digest` or the line is not a list of paths.
+function prFilesOfPages(chunks, digest) {
+  const line = frozenListAssemble(chunks, digest, sha256Hex)
+  return line === null ? null : prFilesOfLine(line) === null ? null : line
+}
+// --- prFiles:end ---
 
 // ---------------------------------------------------------------------------
 // GH Project config (IDs supplied by the project — see config.ghProject)
@@ -4051,27 +4077,33 @@ async function readPlanArtifact() {
 // #753: the latest published version of the frozen list -> { list, unread }; { list: null, unread: false } under simulate,
 // dryRun and probeOnly (no filesystem or GitHub there). An unreadable answer is tried once more (#798); each failed attempt
 // is traced frozen-list-unread, and unread: true after the second one stops the run at the caller.
+// #804, #990: the lines of a read that may come as a pages header: { lines, where } with lines null when unread; `where` is 'header' (the
+// header itself did not read), 'digest' (every page read, the whole does not match) or { page, pages } (the first page that did not read).
+async function readPagedLines(label, round, headerCommand, pageCommand, assemble = (chunks, digest) => frozenListAssemble(chunks, digest, sha256Hex)) {
+  let where = 'header'
+  const r = await probe('lines', headerCommand, { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+  let lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
+  // #804: a list above one page comes as a pages header; each page is its own probe (attested by the probe's line digest), the whole by the header digest
+  const header = lines === null ? null : frozenListPagesHeader(lines)
+  if (header !== null) {
+    const chunks = []
+    // one probe per page, in order; the first page that fails stops the chain (no loop: the probe body keeps its single retry, T486)
+    await Array.from({ length: header.pages }, (_, index) => index + 1).reduce((chain, k) => chain.then(async () => {
+      if (chunks.length !== k - 1) return
+      const page = await probe('lines', pageCommand(k), { label: `${label}-p${k}`, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
+      const rows = page && !page.probeFailed && page.json && Array.isArray(page.json.lines) ? page.json.lines : null
+      if (rows !== null && rows.length === 1) chunks.push(String(rows[0] ?? '').trim())
+    }), Promise.resolve())
+    const line = chunks.length === header.pages ? assemble(chunks, header.digest) : null
+    lines = line === null ? null : [line]
+    where = chunks.length === header.pages ? 'digest' : { page: chunks.length + 1, pages: header.pages }
+  }
+  return { lines, where }
+}
 async function readFrozenList(label) {
   if (simulate || dryRun || probeOnly) return { list: null, unread: false }
   const readOnce = async (round) => {
-    let where = 'header'
-    const r = await probe('lines', frozenListReadCommand(issue, round), { label, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
-    let lines = r && !r.probeFailed && r.json && Array.isArray(r.json.lines) ? r.json.lines : null
-    // #804: a list above one page comes as a pages header; each page is its own probe (attested by the probe's line digest), the whole by the header digest
-    const header = lines === null ? null : frozenListPagesHeader(lines)
-    if (header !== null) {
-      const chunks = []
-      // one probe per page, in order; the first page that fails stops the chain (no loop: the probe body keeps its single retry, T486)
-      await Array.from({ length: header.pages }, (_, index) => index + 1).reduce((chain, k) => chain.then(async () => {
-        if (chunks.length !== k - 1) return
-        const page = await probe('lines', frozenListPageCommand(issue, k, round), { label: `${label}-p${k}`, round, noReuse: true, b64: true, onFail: (reason) => ({ probeFailed: reason }) })
-        const rows = page && !page.probeFailed && page.json && Array.isArray(page.json.lines) ? page.json.lines : null
-        if (rows !== null && rows.length === 1) chunks.push(String(rows[0] ?? '').trim())
-      }), Promise.resolve())
-      const line = chunks.length === header.pages ? frozenListAssemble(chunks, header.digest, sha256Hex) : null
-      lines = line === null ? null : [line]
-      where = chunks.length === header.pages ? 'digest' : { page: chunks.length + 1, pages: header.pages }
-    }
+    const { lines, where } = await readPagedLines(label, round, frozenListReadCommand(issue, round), (k) => frozenListPageCommand(issue, k, round))
     const read = lines === null ? { list: null, unread: true, where, size: frozenListPageChars(round) } : latestFrozenList(lines)
     if (lines !== null && !read.unread) read.criteria = criteriaRowOf(lines)
     if (read.unread) trace.push('frozen-list-unread')
@@ -5780,6 +5812,24 @@ if (after('review', entryStage)) {
     }
   }
 
+  // #990: the PR's changed paths, read whole through templates/pr-files.cjs (pages checked by a digest, the retry reads shorter pages, #976):
+  // an array, or null when unknown (unreadable, 100 entries or more); fail-open like prState, a log line only.
+  const readPrFiles = async (label) => {
+    try {
+      for (const round of [0, 1]) {
+        const { lines } = await readPagedLines(label, round, prFilesReadCommand(pr, null, round, repository), (k) => prFilesReadCommand(pr, k, round, repository), prFilesOfPages)
+        if (lines !== null && lines.length === 1 && String(lines[0]).trim() === 'PR-FILES-UNKNOWN') break
+        const files = lines === null || lines.length !== 1 ? null : prFilesOfLine(lines[0])
+        if (files !== null) return files
+      }
+      log(`pr-files read (${label}): the changed paths could not be read — unknown (the committedInPr flag is trusted)`)
+      return null
+    } catch (error) {
+      log(`pr-files read (${label}) failed (${error.message}) — unknown`)
+      return null
+    }
+  }
+
   // #249: the ids ticked in the PR body at the window start (set by reviewerWindowStart, read by callMorganGuarded).
   let windowTickedIds = []
   // #631: the nonce minted at the window start (null: no bound run, or no mint), stamped by the review hook, read back at the window end.
@@ -5924,13 +5974,16 @@ if (after('review', entryStage)) {
     return stamp ? new Date(Number(stamp)).toISOString() : null
   }
 
-  // #229: the PR's changed paths from the round's pr-state read (null = unknown); simulate reuses the artifactFloor seam's object form.
-  const artifactPrFiles = (endState) => {
+  // #229: the PR's changed paths (null = unknown); simulate reuses the artifactFloor seam's object form. #990: read by templates/pr-files.cjs,
+  // and only when a proof declares committedInPr (without a list the flag is trusted); a live `files` array of a recorded old line is used as is.
+  const artifactPrFiles = async (endState, proofs, round) => {
     if (simulate) {
       const sf = simulate.probes?.artifactFloor
       return sf !== null && typeof sf === 'object' && Array.isArray(sf.files) ? sf.files : null
     }
-    return Array.isArray(endState?.files) ? endState.files : null
+    if (Array.isArray(endState?.files)) return endState.files
+    if (!proofs.some((proof) => proof && proof.committedInPr === true)) return null
+    return readPrFiles(`pr-files-r${round}`)
   }
 
   // #182: Morgan's boxes mapped by id to the rendered items (finish() then carries them as `boxes`; a round whose
@@ -6058,7 +6111,7 @@ if (after('review', entryStage)) {
     const proofs = Array.isArray(v.artifactProofs) ? v.artifactProofs : []
     if (proofs.length === 0) return await settle(v)
     const floorIso = await artifactFloorIso(round, endState)
-    const blockers = staleArtifactBlockers(proofs, floorIso, artifactPrFiles(endState), worktreePath)
+    const blockers = staleArtifactBlockers(proofs, floorIso, await artifactPrFiles(endState, proofs, round), worktreePath)
     if (blockers.length === 0) return await settle(v)
     // #7: an item-less LGTM whose every blocker is a defect of Morgan's OWN proof entry (empty artifact, no reported size, malformed
     // entry, no path, no parsable mtime) is not repairable by a dev round: the Review call sites escalate on the mark.
