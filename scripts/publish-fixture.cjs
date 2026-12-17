@@ -51,8 +51,8 @@ const path = require('path')
 const crypto = require('crypto')
 const { spawnSync } = require('child_process')
 const { redactionCheck } = require('./lib/publish-fixture-oracle.cjs')
+const { matchedLaunchFacts, tokenizeLaunchFacts, bindLaunchFacts } = require('./lib/publish-launch-facts.cjs')
 const { stripExports, buildPipelineRunner, replayFixture, tokenizeVersionProbes, ENGINE_VERSION_TOKEN, ENGINE_CHANNEL_TOKEN, channelOfVersion, commandOfPrompt, firstCommandHash, setCommandHash } = require('./run-offline.cjs')
-
 const { syncLineDigest, syncCalls } = require('./lib/line-digest.cjs')
 const REPO = path.resolve(__dirname, '..')
 const NAME_RE = /^[0-9]+-[a-z0-9][a-z0-9-]*(\.json)?$/
@@ -236,9 +236,9 @@ const oracleOf = (r, keep) => { const p = oracleParts(r, keep); return p === nul
 // The session holds what the steps share: the engine runner, the replay budget, the candidate, the baseline outcome, the coupled keys, the journal.
 function newSession(run, raw, outName) {
   const cand = { name: outName, args: JSON.parse(JSON.stringify(raw.args)), calls: JSON.parse(JSON.stringify(raw.calls)), expect: { status: raw.expect.status } }
-  tokenizeVersionProbes(cand.calls, [run.engineVersion])
+  tokenizeVersionProbes(cand.calls, [run.engineVersion]); tokenizeLaunchFacts(cand.args, run.engineVersion, ENGINE_VERSION_TOKEN)
   const keep = { values: raw.expect.resultIncludes ? JSON.parse(JSON.stringify(raw.expect.resultIncludes)) : null, needles: raw.expect.logsInclude ? [...raw.expect.logsInclude] : [] }
-  return { run, keep, replays: 0, cand, base: null, coupled: new Set(), journal: null }
+  return { run, keep, replays: 0, cand, base: null, coupled: new Set(), journal: null, matchedFacts: matchedLaunchFacts(raw.args) }
 }
 
 async function replay(session, fx) {
@@ -343,7 +343,7 @@ function makeMinimizer(session) {
   }
   const rehash = async (fx) => {
     for (let pass = 0; pass < MAX_REHASH; pass++) {
-      const r = await replay(session, fx)
+      const r = await replay(session, bindLaunchFacts(session, fx, put))   // #725: facts follow the args before the replay
       if (!rehashPass(session, fx, r, put)) return r
     }
     return null

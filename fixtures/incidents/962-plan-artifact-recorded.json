@@ -1,0 +1,526 @@
+{
+  "name": "962-plan-artifact-recorded",
+  "args": {
+    "issue": 962,
+    "brief": "_",
+    "worktreePath": "_",
+    "mode": "auto",
+    "pmReview": false,
+    "config": {
+      "ghProject": {
+        "owner": "_",
+        "projectNumber": 1
+      },
+      "repo": "_",
+      "baseBranch": "_",
+      "branchPrefix": "_",
+      "worktreeRoot": "_",
+      "commands": {
+        "build": "_",
+        "test": "_",
+        "format": "_"
+      },
+      "ciChecks": [
+        "_",
+        "_"
+      ],
+      "replayPrepare": "_",
+      "replayPath": [
+        "_"
+      ],
+      "testPaths": [
+        "_",
+        "_"
+      ],
+      "docsPaths": [
+        "_",
+        "_",
+        "_",
+        "_"
+      ],
+      "replayTimeout": 900,
+      "oneWayDoorKinds": [
+        "status",
+        "agent",
+        "hook",
+        "seam"
+      ],
+      "engineRepo": true,
+      "agentContext": {
+        "Sam": [
+          "_"
+        ]
+      },
+      "r2Scope": {
+        "issueType": "_",
+        "paths": [
+          "_"
+        ],
+        "fixtureDir": "_"
+      },
+      "oneWayDoorPaths": [
+        "hooks/**",
+        "!hooks/test-*",
+        "docs/critical-paths.md"
+      ],
+      "provision": {
+        "extraLinks": [
+          {
+            "src": "_",
+            "dst": "_"
+          },
+          {
+            "src": "_",
+            "dst": "_"
+          }
+        ]
+      },
+      "preflight": {
+        "canonicalStringBan": [],
+        "envSymlink": "ignore"
+      },
+      "regressionGuard": {
+        "testGlob": "",
+        "testFnPattern": "",
+        "baselineCmd": ""
+      }
+    },
+    "configLocal": {
+      "worktreeRoot": "_"
+    },
+    "projectSpecifics": {
+      "ref": "0000000000000000000000000000000000000000",
+      "refSha": "c627c1b7ad6da453de1c2eba7f6fce7245ae7516",
+      "shared": null,
+      "roles": {
+        "Sam": {
+          "text": "## A slice that touches replay or a hook asks for a real trial\n\n> Rule of this repository only; it reaches Sam through `agentContext` in `.claude/pipeline.config.json`.\n\nWhen you plan a slice, ask in the impact table whether it touches replay or a hook: the plugin's `hooks/` directory or the proof replay (the ready replay, the merge script's replay).\n\nIf it touches replay or a hook, the first slice of the epic (or the lone slice) carries one real-environment trial: the real tool run in a real session, not only a unit test.\n\nThe trial is a normal acceptance box, never `[human-gate]`: its command reads the result recorded in the pull request or in a file of the branch, for example `command grep -F 'trial-result: pass' <recorded file>` with `expectedExit` 0.\n\nA later slice of the epic builds on it only once that result is recorded.",
+          "digest": "5d10cdbe63f48c74e1cee23d915628752299addfc9f7689cc19c4e21fc40fdbe",
+          "bytes": 840,
+          "lanes": []
+        }
+      },
+      "warnings": []
+    },
+    "pluginRoot": "_",
+    "sessionRoot": "_",
+    "issueType": "bug",
+    "proceedThrough": "plan",
+    "entryStage": "plan",
+    "launchFacts": {
+      "pluginVersion": {
+        "for": "64fd73d4a03f4f07b1855dac8338bcc94194942ec8d24a772fa73d4a65a68ce5",
+        "exit": 0,
+        "lines": [
+          "PLUGIN-VERSION:@@ENGINE_VERSION@@"
+        ]
+      },
+      "sessionRoot": {
+        "for": "19cbe928c48e72b946bfd2762b619fd2dadae71c4c488eb658d95c7c9b4015a6",
+        "exit": 0,
+        "lines": [
+          "SESSION-ROOT:same"
+        ]
+      }
+    },
+    "merged": [
+      771
+    ],
+    "title": "_"
+  },
+  "calls": {
+    "probe-962-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=4d92447c1231bc682cf29d4d5f85736a8470e7370052ea69f089d2969ad9da16 cmd=b682d374969f61b09bdf7f8b1763aeecbd0b0ef69e20c82a7ba0a3feda832f34 json={\"version\":2,\"linked\":[\"node_modules\",\".venv\"],\"missing\":[],\"skipped\":false}",
+      "verify": "VERIFY ok linesha=6d59fb1ad5a594955082cc87f751043cebc5af0e41a276b9e03dd58affff3a4c"
+    },
+    "probe-962-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=f1db17be7a8211bd104f01abd7bd27aebba93be5fb2a85adfe7754b5a7a9b1da json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok linesha=ef754e86eac13e90a2b46f3b3f0cf5e52bbd60da914934ee27fb87070ec6ae83"
+    },
+    "probe-962-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=fa2ae683daf2caaf3daf965d6da084106bbdee3b21836b037712f74fa7bc8a3b cmd=73f87b42d2ed40220f80aeada104d5f1e6bf476b539919d2c4c53e257e1064b3 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":69}",
+      "verify": "VERIFY ok linesha=54f011f9e42a4ac10560ea3acc4f6214c4a3c228ff8034f831f0d2fde97dda80"
+    },
+    "diagnose-issue-962": {
+      "confirmed": true,
+      "evidence": "_",
+      "actualCause": "_",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false,
+      "designStepSignalEvidence": "_",
+      "issueClassificationMismatch": false,
+      "lanes": [],
+      "laneEvidence": "_"
+    },
+    "probe-962-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=b1533a48fb66ad14e48b9228191298cae7d06290e7cf7e46ab36518ee21fc922 cmd=696dcac0f22d491cc58c5eabe07c699fc3ad31e1938788b4b145a6ee40180124 json={\"lines\":[\"{\\\"pages\\\":2,\\\"digest\\\":\\\"8f154a2a77341523d9df01950ab623bf27a17f14a37b1f92eebbc8c6c6024571\\\"}\"]}",
+      "verify": "VERIFY ok linesha=4c69c405b721d5e5cb289b7ca66f4ede1cff968605717575d9f8939b8518a9fb"
+    },
+    "probe-962-lines-frozen-list-p1-r0": {
+      "line": "PROBE name=lines exit=0 sha=71f62a321a5ec82aa7d0b683401de0885506381b28958c2bf0d243fd66d3f297 cmd=fab817bbfcdcf658d5246dc48f0e236a713ce9f949efe2b646225a50502ed459 json={\"lines\":[\"{~qversion~q:1,~qexpectedBranchName~q:~qfeat/issue-962~q,~qitems~q:[{~qid~q:1,~qtext~q:~qA~wrequired~wcheck~won~wthe~wsecond~wpage~wof~wthe~wbranch~wrules~wis~wwaited~wfor,~wand~wone~wthat~wnever~wregisters~wrefuses~wnaming~wit~w(test~wfails~wbefore~wthe~wchange)~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qbash~wtests/scripts/test-lead-merge-reads.sh~wrules-paged~q},{~qid~q:2,~qtext~q:~qA~wclassic~wprotection~wthat~wcannot~wbe~wread,~won~wa~wbase~wreported~wprotected~wwith~wno~wreadable~wrule,~wrefuses;~w`Branch~wnot~wprotected`~wwith~wan~wunprotected~wbase~wstays~wnone~w(test~wfails~wbefore~wthe~wchange)~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qbash~wtests/scripts/test-lead-merge-reads.sh~wprotection-unreadable~q},{~qid~q:3,~qtext~q:~qA~wclassic~wprotection~wthat~wcannot~wbe~wread~wnext~wto~wreadable~wrules~wis~wjudged~won~wthem~wwith~wone~wprinted~wline;~wa~wruleset-only~wbase~wstays~wjudged~won~wits~wrules~w(test~wfails~wbefore~wthe~wchange)~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qbash~wtests/scripts/test-lead-merge-reads.sh~wprotection-rules~q},{~qid~q:4,~qtext~q:~qThe~wbase~wbranch~wname~wis~wencoded~win~w`lm_branch_protected`,~wand~wa~wcheck~wrun~won~wthe~wpushed~whead~wonly~wrefuses~wthe~wno-ci~wmode:~wboth~wasserted~wby~wtests~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qcommand~wgrep~w-F~w-q~w'lm_branch_protected()'~wscripts/lib/no-ci-gate.sh~w&&~wbash~wtests/scripts/test-lead-merge-reads.sh~wnoci-guards~q},{~qid~q:5,~qtext~q:~qEach~wof~wthe~wtwo~wno-ci~wguards,~wremoved~wfrom~wa~wcopy~wof~wthe~wscripts,~wmakes~wits~wtest~wfail~w(mutation~wself-check~winside~wthe~wsuite)~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qcommand~wgrep~w-F~w-q~w'lm_branch_protected()'~wscripts/lib/no-ci-gate.sh~w&&~wbash~wtests/scripts/test-lead-merge-reads.sh~wnoci-mutants~q},{~qid~q:6,~qtext~q:~qAn~wempty~wanswer~wof~wgh~wwith~wexit~wcode~w0~wwhen~wreading~wa~wnamed~wissue~wrefuses~wwith~wan~wr2-waiver~wreason~w(test~wfails~wbefore~wthe~wchange)~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qbash~wtests/scripts/test-lead-merge-reads.sh~wr2-empty~q},{~qid~q:7,~qtext~q:~qThe~wform~w`Closes~wGH-30`~wis~wread~wlike~w`Closes~w#30`~wby~wissue_refs~wand~wrefused~wby~wthe~wR2~wgate~w(test~wfails~wbefore~wthe~wchange)~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qbash~wtests/scripts/test-lead-merge-reads.sh~wgh-form~q},{~qid~q:8,~qtext~q:~qskills/deliver/SKILL.md~wsays~wa~wclosed~wissue~wnamed~wonly~wby~wRefs~wis~wnot~wjudged,~wno~wlonger~wsays~wevery~wissue~wfound~wis~wchecked,~wand~wdescribes~wthe~wBranch~wnot~wprotected~wrule~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qcommand~wgrep~w-F~w-q~w'named~wonly~wby~wRefs~wis~wnot~wjudged'~wskills/deliver/SKILL.md~w&&~w!~wcommand~wgrep~w-F~w-q~w'every~wissue~wfound~wis~wchecked'~wskills/deliver/SKILL.md~w&&~wcommand~wgrep~w-F~w-q~w'Branch~wnot~wprotected'~wskills/deliver/SKILL.md~q},{~qid~q:9,~qtext~q:~qscripts/lead-merge.sh~wsays~wa~wclosed~wissue~wnamed~wonly~wby~wRefs~wis~wnot~wjudged~wand~wno~wlonger~wsays~wevery~wissue~wfound~wis~wchecked~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qcommand~wgrep~w-F~w-q~w'named~wonly~wby~wRefs~wis~wnot~wjudged'~wscripts/lead-merge.sh~w&&~w!~wcommand~wgrep~w-F~w-q~w'every\"]}",
+      "verify": "VERIFY ok linesha=ea8bb6fa87071359a9617a521fbb426bb7b8c61a83b909ebfc72e307aeade7f2"
+    },
+    "probe-962-lines-frozen-list-p2-r0": [
+      {
+        "line": "_",
+        "verify": "_"
+      },
+      {
+        "line": "PROBE name=lines exit=0 sha=7a0fef9ebcb5af8d1fab8c8180f1e4958c3b44e5b03e8e64061ad53337c6e6b6 cmd=96ca8bb7c2023ee84b4bfd3fe16545978ea3ca12c5aa4186de5beb5cfefd84d8 json={\"lines\":[\"~wissue~wfound~wis~wchecked'~wscripts/lead-merge.sh~q},{~qid~q:10,~qtext~q:~qThe~w`protection-unreadable`~wentry~wexists~win~wdocs/consumer-reference.md~wand~wthe~wconsumer-reference~wsuite~wis~wgreen~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qcommand~wgrep~w-F~w-q~w'protection-unreadable'~wdocs/consumer-reference.md~w&&~wbash~wtests/scripts/test-consumer-reference.sh~w>~w/dev/null~q},{~qid~q:11,~qtext~q:~qThe~wnew~wsuite~wis~wregistered~win~wthe~wCI~wworkflow~wand~win~wthe~wcounter-test~wregistry~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qcommand~wgrep~w-F~w-q~w'tests/scripts/test-lead-merge-reads.sh'~w.github/workflows/guards.yml~w&&~wcommand~wgrep~w-F~w-q~w'test-lead-merge-reads.sh'~wtests/counter-tests.tsv~q},{~qid~q:12,~qtext~q:~qThe~wcounter-test~wsuite~wstays~wgreen~wwith~wthe~wregistered~wsuite~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qnon-regression~q,~qcommand~q:~qbash~wtests/scripts/test-counter-tests.sh~w>~w/dev/null~q},{~qid~q:13,~qtext~q:~qThe~wmain~wlead-merge~wsuite~wstays~wgreen~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qnon-regression~q,~qcommand~q:~qbash~wtests/scripts/test-lead-merge.sh~w>~w/dev/null~q},{~qid~q:14,~qtext~q:~qThe~wlead-merge~wdependency~wand~wparent-close~wsuites~wstay~wgreen~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qnon-regression~q,~qcommand~q:~qbash~wtests/scripts/test-lead-merge-dependency.sh~w>~w/dev/null~w&&~wbash~wtests/scripts/test-lead-merge-parent.sh~w>~w/dev/null~q},{~qid~q:15,~qtext~q:~qThe~wreal-environment~wtrial~w(real~wgh~won~wthe~wreal~wrepository,~wread~wonly)~wis~wrecorded~win~wthe~wbranch~wwith~wits~wresult~q,~qhumanGate~q:false,~qexpectedExit~q:0,~qtype~q:~qchange~q,~qcommand~q:~qcommand~wgrep~w-F~w-q~w'trial-result:~wpass'~wdocs/trials/issue-962-merge-script.md~q}]}\"]}",
+        "verify": "VERIFY ok linesha=6ad599748eaa842223ed55d52f6c4afa79734d8e1e548fc5fe10f49ae89c5478"
+      }
+    ],
+    "scout-issue-962-1": {
+      "decision": "_",
+      "planPath": "_",
+      "targetFiles": [
+        "_",
+        "_",
+        "_",
+        "_",
+        "_",
+        "_",
+        "_",
+        "_",
+        "_",
+        "_"
+      ],
+      "rationale": "_",
+      "acceptanceItems": [
+        {
+          "text": "_",
+          "humanGate": false,
+          "command": "_",
+          "expectedExit": 0,
+          "type": "_"
+        },
+        {
+          "text": "_",
+          "humanGate": false,
+          "command": "_",
+          "expectedExit": 0,
+          "type": "_"
+        },
+        {
+          "text": "_",
+          "humanGate": false,
+          "command": "_",
+          "expectedExit": 0,
+          "type": "_"
+        },
+        {
+          "text": "_",
+          "humanGate": false,
+          "command": "_",
+          "expectedExit": 0,
+          "type": "_"
+        },
+        {
+          "text": "_",
+          "humanGate": false,
+          "command": "_",
+          "expectedExit": 0,
+          "type": "_"
+        },
+        {
+          "text": "_",
+          "humanGate": false,
+          "command": "_",
+          "expectedExit": 0,
+          "type": "_"
+        },
+        {
+          "text": "_",
+          "humanGate": false,
+          "command": "_",
+          "expectedExit": 0,
+          "type": "_"
+        }
+      ],
+      "listChangeReasons": [
+        {
+          "id": 1,
+          "reason": "_"
+        },
+        {
+          "id": 2,
+          "reason": "_"
+        },
+        {
+          "id": 3,
+          "reason": "_"
+        },
+        {
+          "id": 4,
+          "reason": "_"
+        },
+        {
+          "id": 5,
+          "reason": "_"
+        },
+        {
+          "id": 6,
+          "reason": "_"
+        },
+        {
+          "id": 7,
+          "reason": "_"
+        },
+        {
+          "id": 8,
+          "reason": "_"
+        },
+        {
+          "id": 9,
+          "reason": "_"
+        },
+        {
+          "id": 10,
+          "reason": "_"
+        },
+        {
+          "id": 11,
+          "reason": "_"
+        },
+        {
+          "id": 12,
+          "reason": "_"
+        },
+        {
+          "id": 13,
+          "reason": "_"
+        },
+        {
+          "id": 14,
+          "reason": "_"
+        },
+        {
+          "id": 15,
+          "reason": "_"
+        }
+      ],
+      "plan": "_\n\n_\n\n_\n\ndocs-touched: skills/deliver/SKILL.md \"FAIL: r2-waiver\" bullets (the `Refs` citation and \"every issue found is checked\"), the closing-keyword bullet (`GH-N`), the CI-wait bullet (\"HTTP 403/404 = none, any other answer refuses\"); docs/consumer-reference.md \"Merge script gates\" (new row `protection-unreadable`); scripts/lead-merge.sh header comment step 1b2; no change to README.md, VISION.md, ARCHITECTURE.md\n_\n_\n_\n_\n\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n_\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n_\n_\n_\n_\n_\nproof-command ac:7: command grep -F -q 'trial-result: pass' docs/trials/issue-962-merge-script.md\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n"
+    },
+    "scout-issue-962-2": {
+      "decision": "_",
+      "planPath": "_",
+      "targetFiles": [
+        "_",
+        "scripts/lib/no-ci-gate.sh",
+        "scripts/lib/merge-gates.sh",
+        "skills/deliver/SKILL.md",
+        "docs/consumer-reference.md",
+        "docs/trials/issue-962-merge-script.md",
+        "tests/scripts/test-lead-merge-reads.sh",
+        "tests/scripts/lib/lead-merge-fixture.sh",
+        "tests/counter-tests.tsv",
+        ".github/workflows/guards.yml"
+      ],
+      "rationale": "_",
+      "acceptanceItems": [
+        {
+          "text": "A second-page required check is waited for; one never registered refuses (fails before)",
+          "humanGate": false,
+          "command": "bash tests/scripts/test-lead-merge-reads.sh rules-paged",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "Unreadable classic protection refuses or is judged on rules; `Branch not protected` stays none",
+          "humanGate": false,
+          "command": "bash tests/scripts/test-lead-merge-reads.sh protection-unreadable && bash tests/scripts/test-lead-merge-reads.sh protection-rules",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "The base name is encoded in `lm_branch_protected`; a check run on the pushed head only refuses no-ci",
+          "humanGate": false,
+          "command": "command grep -F -q 'lm_branch_protected()' scripts/lib/no-ci-gate.sh && bash tests/scripts/test-lead-merge-reads.sh noci-guards",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "Each no-ci guard removed from a copy of the scripts fails its test",
+          "humanGate": false,
+          "command": "command grep -F -q 'lm_branch_protected()' scripts/lib/no-ci-gate.sh && bash tests/scripts/test-lead-merge-reads.sh noci-mutants",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "An empty gh answer refuses in the R2 gate; `Closes GH-30` is read",
+          "humanGate": false,
+          "command": "bash tests/scripts/test-lead-merge-reads.sh r2-empty && bash tests/scripts/test-lead-merge-reads.sh gh-form",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "Refs wording, 404 rule, `protection-unreadable` entry and registrations are in place",
+          "humanGate": false,
+          "command": "bash tests/scripts/test-lead-merge-reads.sh texts",
+          "expectedExit": 0,
+          "type": "change"
+        },
+        {
+          "text": "The counter-test and consumer-reference suites stay green",
+          "humanGate": false,
+          "command": "bash tests/scripts/test-counter-tests.sh > /dev/null && bash tests/scripts/test-consumer-reference.sh > /dev/null",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "The main lead-merge suite stays green",
+          "humanGate": false,
+          "command": "bash tests/scripts/test-lead-merge.sh > /dev/null",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "The lead-merge dependency and parent-close suites stay green",
+          "humanGate": false,
+          "command": "bash tests/scripts/test-lead-merge-dependency.sh > /dev/null && bash tests/scripts/test-lead-merge-parent.sh > /dev/null",
+          "expectedExit": 0,
+          "type": "non-regression"
+        },
+        {
+          "text": "Real-environment trial recorded in the branch",
+          "humanGate": false,
+          "command": "command grep -F -q 'trial-result: pass' docs/trials/issue-962-merge-script.md",
+          "expectedExit": 0,
+          "type": "change"
+        }
+      ],
+      "listChangeReasons": [
+        {
+          "id": 1,
+          "reason": "kept, text shortened to fit the 3000-character cap",
+          "to": 1
+        },
+        {
+          "id": 2,
+          "reason": "merged with ac:3 into one box (two suites, 2 runs)",
+          "to": 2
+        },
+        {
+          "id": 3,
+          "reason": "merged with ac:2 into one box",
+          "to": 2
+        },
+        {
+          "id": 4,
+          "reason": "grep and noci-guards kept; text shortened",
+          "to": 3
+        },
+        {
+          "id": 5,
+          "reason": "mutants check kept as its own box; text shortened",
+          "to": 4
+        },
+        {
+          "id": 6,
+          "reason": "merged with ac:7 into one box",
+          "to": 5
+        },
+        {
+          "id": 7,
+          "reason": "merged with ac:6 into one box",
+          "to": 5
+        },
+        {
+          "id": 8,
+          "reason": "text checks moved into the texts case of the new suite (box 6) to fit the 3000-character cap",
+          "to": 6
+        },
+        {
+          "id": 9,
+          "reason": "text checks moved into the texts case of the new suite (box 6)",
+          "to": 6
+        },
+        {
+          "id": 10,
+          "reason": "consumer-reference entry check moved into the texts case; the suite itself is box 7",
+          "to": 7
+        },
+        {
+          "id": 11,
+          "reason": "registration checks moved into the texts case (box 6)",
+          "to": 6
+        },
+        {
+          "id": 12,
+          "reason": "merged with the consumer-reference suite into one box",
+          "to": 7
+        },
+        {
+          "id": 13,
+          "reason": "kept, text shortened",
+          "to": 8
+        },
+        {
+          "id": 14,
+          "reason": "kept, text shortened",
+          "to": 9
+        },
+        {
+          "id": 15,
+          "reason": "kept, text shortened",
+          "to": 10
+        }
+      ],
+      "plan": "_\n\n_\n\n_\n\ndocs-touched: skills/deliver/SKILL.md \"FAIL: r2-waiver\" bullets (the `Refs` citation and \"every issue found is checked\"), the closing-keyword bullet (`GH-N`), the CI-wait bullet (\"HTTP 403/404 = none, any other answer refuses\"); docs/consumer-reference.md \"Merge script gates\" (new row `protection-unreadable`); scripts/lead-merge.sh header comment step 1b2; no change to README.md, VISION.md, ARCHITECTURE.md\n_\n_\n_\n_\n\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n_\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n\n- [ ] <!-- ac:1 --> A second-page required check is waited for; one never registered refuses (fails before)\n- [ ] <!-- ac:2 --> Unreadable classic protection refuses or is judged on rules; `Branch not protected` stays none\n- [ ] <!-- ac:3 --> The base name is encoded in `lm_branch_protected`; a check run on the pushed head only refuses no-ci\n- [ ] <!-- ac:4 --> Each no-ci guard removed from a copy of the scripts fails its test\n- [ ] <!-- ac:5 --> An empty gh answer refuses in the R2 gate; `Closes GH-30` is read\n- [ ] <!-- ac:6 --> Refs wording, 404 rule, `protection-unreadable` entry and registrations are in place\n- [ ] <!-- ac:7 --> The counter-test and consumer-reference suites stay green\n- [ ] <!-- ac:8 --> The main lead-merge suite stays green\n- [ ] <!-- ac:9 --> The lead-merge dependency and parent-close suites stay green\n- [ ] <!-- ac:10 --> Real-environment trial recorded in the branch\n\nproof-command ac:1: bash tests/scripts/test-lead-merge-reads.sh rules-paged\nproof-command ac:2: bash tests/scripts/test-lead-merge-reads.sh protection-unreadable && bash tests/scripts/test-lead-merge-reads.sh protection-rules\nproof-command ac:3: command grep -F -q 'lm_branch_protected()' scripts/lib/no-ci-gate.sh && bash tests/scripts/test-lead-merge-reads.sh noci-guards\nproof-command ac:4: command grep -F -q 'lm_branch_protected()' scripts/lib/no-ci-gate.sh && bash tests/scripts/test-lead-merge-reads.sh noci-mutants\nproof-command ac:5: bash tests/scripts/test-lead-merge-reads.sh r2-empty && bash tests/scripts/test-lead-merge-reads.sh gh-form\nproof-command ac:6: bash tests/scripts/test-lead-merge-reads.sh texts\nproof-command ac:7: bash tests/scripts/test-counter-tests.sh > /dev/null && bash tests/scripts/test-consumer-reference.sh > /dev/null\nproof-command ac:8: bash tests/scripts/test-lead-merge.sh > /dev/null\nproof-command ac:9: bash tests/scripts/test-lead-merge-dependency.sh > /dev/null && bash tests/scripts/test-lead-merge-parent.sh > /dev/null\nproof-command ac:10: command grep -F -q 'trial-result: pass' docs/trials/issue-962-merge-script.md\n\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n_\n_\n_\n_\n_\n_\n\n_\n\n_\n_\n_\n"
+    },
+    "probe-962-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=678d6e5ec5e29dff6581f128352a9fada80875b6b71239ba2937f150ec92777a cmd=fac1ed580b62d38374d3a684598aa32361bf09c51b8abc82b6caac128ef259b9 json={\"lines\":[\"a84362fe41674ac9aeba25fd374952436fced5438eaeb261b6382cbed8e3b39e\",\"cb0c759493092336e2e2b878d79864b4af9e4e1a9c62bf0a407514b122654a91\",\"FILE-ITEMS 62dedcd64cff8437392570497dcfad3f10cb30c72c34817718fcd81196953ad0 62dedcd64cff8437392570497dcfad3f10cb30c72c34817718fcd81196953ad0 c3cc880d,70b3c70a,80b4fd17,ebf6873c,9989b0a0,c4ef26b4,c4dd6f7d,a4e1debe,094fe406,2c68f064 aed06b93\"]}",
+      "verify": "VERIFY ok linesha=90ec516789be4215bd60b85dd3e9a9b75123a5d7749f4f55fdec1b085c21814b"
+    },
+    "plan-check-962-2": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-962-pr-write-frozen-list-v2-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=6e4b32540163aa2dad0b45f6a063f3beafc94b85c36ce23b61eccdce888039c3 cmd=17ac55408154cef221e5b6afbf95014025694759365b7545e6e94ba204473051 json={\"op\":\"frozen-list\",\"result\":\"written\",\"reason\":null,\"bytes\":5130}",
+      "verify": "VERIFY ok linesha=ba93cc3cc5fe7a41bcf68d3c013ebd0dbbe2716ce0d5d3666c8bd261702a9f03"
+    },
+    "probe-962-pr-write-run-state-plan-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=dcfa989c49f93fa8a7bf8748f1e915efe41fd802a9868d30da88a3a884b6076f cmd=987237af63764ef98fe9a7bc4656651f4b2be5e319805ef32e04c987bcac8175 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":75}",
+      "verify": "VERIFY ok linesha=040aa80d9d93b898dfc4df6e885b7550c71150a1b22f8f4a1d03f4cb343d6e91"
+    }
+  },
+  "expect": {
+    "status": "plan-ready",
+    "trace": [
+      "specifics@c627c1b7ad6d:640dedb3d213",
+      "launch-fact:pluginVersion",
+      "launch-fact:sessionRoot",
+      "probe:provision:haiku",
+      "probe:provision-freshness:haiku",
+      "probe:pr-write:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "acceptance-items-refused:1",
+      "probe:lines:haiku",
+      "probe:pr-write:haiku",
+      "probe:pr-write:haiku"
+    ],
+    "traceExact": true,
+    "callLabels": [
+      "probe-962-provision-provision-r0",
+      "probe-962-provision-freshness-provision-freshness-r0",
+      "probe-962-pr-write-run-state-plan-r0",
+      "diagnose-issue-962",
+      "probe-962-lines-frozen-list-r0",
+      "probe-962-lines-frozen-list-p1-r0",
+      "probe-962-lines-frozen-list-p2-r0",
+      "probe-962-lines-frozen-list-p2-r0",
+      "scout-issue-962-1",
+      "scout-issue-962-2",
+      "probe-962-lines-plan-artifact-r0",
+      "plan-check-962-2",
+      "probe-962-pr-write-frozen-list-v2-r0",
+      "probe-962-pr-write-run-state-plan-ready-r0"
+    ]
+  }
+}

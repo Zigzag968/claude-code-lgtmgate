@@ -151,6 +151,9 @@ refuses with its cause and writes nothing.
   `config.planFreshness`, `config.preflight.envSymlink`, `config.oneWayDoorKinds`, `config.oneWayDoorPaths`,
   `probeOnly.name`; a path protects its whole subtree) are never neutralized.
 - The `cmd=` hash of a PROBE answer coupled to the args is recomputed after every change.
+- The `for` digests of `args.launchFacts` (a capture of a run the skill launched) that matched in the capture are
+  recomputed from the redacted paths (`pluginRoot`, `sessionRoot`, `worktreePath`), the version in
+  `launchFacts.pluginVersion.lines` becomes `@@ENGINE_VERSION@@`, and a fact that did not match stays unmatched.
 - `scripts/redact-fixture.cjs` runs next (it refuses on residue), then its `--check`, then a strict replay.
 - Entries of `calls` the final replay never consumed (a label never asked, the tail of an array) are dropped.
 - The published `expect` is rebuilt from the replay: `status`, `reason`, `trace` with `traceExact`, `callLabels`.
@@ -159,6 +162,9 @@ refuses with its cause and writes nothing.
   VERIFY line whose part after `json=` holds a space or a path separator) and the published `expect.reason`, with their
   length (the line `free text: N field(s), T characters`), then the number of key names and of non-string scalars kept
   as they are, and the number of entries pruned.
+
+A capture is published with the engine of its own version: `git archive` of that commit into a temporary folder, then run
+that checkout's `scripts/publish-fixture.cjs`; otherwise the version gap stops the replay first.
 
 For a bug fix, the Lead sets `expect` to the CORRECT outcome (and drops or corrects `reason`, `callLabels` and
 `traceExact`) before the PR: the fixture must fail on `origin/main` and pass on the fix branch.
