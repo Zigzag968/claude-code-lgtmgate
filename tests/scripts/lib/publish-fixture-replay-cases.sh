@@ -238,6 +238,45 @@ as_refuse assert-empty 'expect.logsInclude must be' "refuses an empty logsInclud
 
 if [ "$AS_RC" -eq 0 ] && printf '%s\n' "$AS_STDOUT" | grep -q 'expect.resultIncludes.branch [0-9]* free-text' && printf '%s\n' "$AS_STDOUT" | grep -q 'expect.logsInclude\[0\] [0-9]* free-text' && ! printf '%s' "$AS_STDOUT" | grep -q zzlogx9; then ok "assertions: the report lists the kept assertions by path and length, never a value"; else bad "assertions report: $AS_STDOUT"; fi
 
+# ---- #725: launch facts are bound to the redacted paths -----------------------------------------------
+
+LF_RAW="$RAWD/123-launchfacts.json"
+node "$TMP/gen.cjs" "$LF_RAW" launchfacts
+DLF="$(newdir out-launchfacts)"
+pub "$LF_RAW" --out-dir "$DLF"
+LF="$DLF/123-launchfacts.json"
+if [ "$RC" -eq 0 ] && [ -f "$LF" ]; then
+  out=$(node scripts/run-offline.cjs "$LF" 2>&1 | tail -n 1)
+  case "$out" in *"status=ok passed=1"*) ok "launch facts are bound to the redacted paths: the published file replays green";; *) bad "launch facts: replay: $out";; esac
+  [ "$(jsf "$LF" 'f.args.launchFacts.pluginVersion.lines.length === 1 && f.args.launchFacts.pluginVersion.lines[0] === "PLUGIN-VERSION:@@ENGINE_VERSION@@"')" = "true" ] \
+    && ok "launch facts are bound to the redacted paths: the version of the fact is the token" || bad "launch facts: version token: $(jsf "$LF" 'f.args.launchFacts')"
+  case "$(cat "$LF")" in *"$ENGV"*) bad "launch facts: the literal engine version is still in the published file";; *) ok "launch facts are bound to the redacted paths: no literal engine version";; esac
+  [ "$(jsf "$LF" '["pluginRoot","sessionRoot","worktreePath"].every((k) => f.args[k] === "_")')" = "true" ] && ! command grep -qF zqsession9 "$LF" \
+    && ok "launch facts are bound to the redacted paths: no fictitious path survives" || bad "launch facts: a path survives: $(jsf "$LF" '[f.args.pluginRoot,f.args.sessionRoot,f.args.worktreePath]')"
+  [ "$(jsf "$LF" 'const c=require("crypto");const h=(s)=>c.createHash("sha256").update(s,"utf8").digest("hex");const a=f.args,k=a.launchFacts;k.pluginVersion.for===h("plugin-version\n"+a.pluginRoot)&&k.sessionRoot.for===h("session-root\n"+a.sessionRoot+"\n"+a.worktreePath)&&k.configBaseBranch.for===h("config-base-branch\n"+a.worktreePath)')" = "true" ] \
+    && ok "launch facts are bound to the redacted paths: each digest is the sha256 of the binding of the published paths" || bad "launch facts: digests: $(jsf "$LF" 'f.args')"
+  [ "$(jsf "$LF" '"probe-123-lines-plugin-version-r0" in f.calls')" = "false" ] \
+    && ok "launch facts are bound to the redacted paths: the probe the fact replaces is not in the published calls" || bad "launch facts: the version probe is in the calls"
+else
+  bad "launch facts are bound to the redacted paths: publication: rc=$RC out=$OUT err=$ERR"
+fi
+
+LFM_RAW="$RAWD/123-launchfacts-mismatch.json"
+node "$TMP/gen.cjs" "$LFM_RAW" launchfacts-mismatch
+DLFM="$(newdir out-launchfacts-mismatch)"
+pub "$LFM_RAW" --out-dir "$DLFM"
+LFM="$DLFM/123-launchfacts-mismatch.json"
+if [ "$RC" -eq 0 ] && [ -f "$LFM" ]; then
+  [ "$(jsf "$LFM" 'const c=require("crypto");const a=f.args;a.launchFacts.pluginVersion.for!==c.createHash("sha256").update("plugin-version\n"+a.pluginRoot,"utf8").digest("hex")')" = "true" ] \
+    && ok "launch facts are bound to the redacted paths: a fact that did not match stays unmatched" || bad "launch facts: the wrong digest was recomputed"
+  out=$(node scripts/run-offline.cjs "$LFM" 2>&1)
+  case "$out" in *"status=ok passed=1"*) ok "launch facts are bound to the redacted paths: the mismatch fixture replays green";; *) bad "launch facts: mismatch replay: $out";; esac
+  [ "$(rinfo "$LFM" 'r.logs.some((l) => l.includes("does not match this launch"))')" = "true" ] \
+    && ok "launch facts are bound to the redacted paths: the replay logs 'does not match this launch'" || bad "launch facts: the mismatch is not logged"
+else
+  bad "launch facts are bound to the redacted paths: mismatch publication: rc=$RC out=$OUT err=$ERR"
+fi
+
 # ---- usage errors (exit 2, before any filesystem access) ----------------------------------------------
 
 pub

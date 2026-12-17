@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.76', cutFrom: 'bc68a9ac' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.77', cutFrom: '712026ec' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1832,7 +1832,8 @@ function renderFrozenList({ issue: issueNumber, version, items, reasons, diff, e
 // The lines the read script printed -> { list: { version, items } | null, unread }. unread = the script reported an error, or the
 // highest version does not have the published shape; no line at all is { list: null, unread: false }.
 function latestFrozenList(lines) {
-  const rows = (Array.isArray(lines) ? lines : []).map((l) => String(l ?? '').trim()).filter((l) => l !== '')
+  // #725: the criteria row of the issue (printed when no list is published) is not a list row
+  const rows = (Array.isArray(lines) ? lines : []).map((l) => String(l ?? '').trim()).filter((l) => l !== '' && !l.startsWith('{"criteria"'))
   if (rows.length === 0) return { list: null, unread: false }
   if (rows.some((row) => row === 'FROZEN-LIST-ERROR')) return { list: null, unread: true }
   let best = null
@@ -1852,6 +1853,103 @@ function frozenListPromptBlock(previous) {
   const rows = previous.items.map((item) => `- ac:${item.id}${item.humanGate ? ' [human-gate]' : ''} ${String(item.text).trim()}${item.command ? ` | command: ${item.command} | exit: ${item.expectedExit} | type: ${item.type}` : ''}`)
   return `\n\nPUBLISHED ACCEPTANCE LIST (version ${previous.version}, frozen; it changes only through a plan):\n${rows.join('\n')}\n` +
     'A box of this list that your new list removes or modifies (any change of its text, gate tag, command, expected exit code or type) needs one entry { id, reason } in `listChangeReasons`, keyed by its id in THIS list, with a non-empty reason; add `to` (the id of its replacement in your new list) when there is one. Adding a box needs no entry.'
+}
+// #725: the criteria of the issue against the FIRST list (no list published yet). A criterion is a checkbox line of the issue's
+// acceptance block: between the `<!-- acceptance:start -->` / `<!-- acceptance:end -->` lines when the body has the pair, else under
+// any heading whose title starts with "Acceptance" (case-insensitive) up to the next heading; numbered 1..n in body order, at most 40.
+// Declared limit: a criterion written as prose, not as a checkbox, is not seen. Covered = a box cites `issue criterion K`, a box
+// takes the head of the criterion up, or `listChangeReasons` holds { id: K, reason }. A mechanical match, no similarity judgement.
+const FROZEN_CRITERION_SEE = 'see docs/consumer-reference.md (plan-issue-criterion-dropped)'
+function criterionStripped(text) {
+  let out = String(text ?? '')
+  let from = out.indexOf('<!--')
+  while (from >= 0) {
+    const to = out.indexOf('-->', from + 4)
+    if (to < 0) break
+    out = `${out.slice(0, from)} ${out.slice(to + 3)}`
+    from = out.indexOf('<!--')
+  }
+  let at = out.indexOf('**ac:')
+  while (at >= 0) {
+    let end = at + 5
+    while (end < out.length && '0123456789'.includes(out.charAt(end))) end++
+    if (end > at + 5 && out.slice(end, end + 2) === '**') { out = `${out.slice(0, at)} ${out.slice(end + 2)}`; at = out.indexOf('**ac:') } else at = out.indexOf('**ac:', at + 5)
+  }
+  return out
+}
+// The normalised text: no comment, no `**ac:N**`, no `[human-gate]`, no backtick, lower-case, single spaces.
+function criterionNormal(text) {
+  const plain = criterionStripped(text).split('[human-gate]').join(' ').split('`').join('').toLowerCase()
+  return plain.split('\t').join(' ').split('\n').join(' ').split('\r').join(' ').split(' ').filter((part) => part !== '').join(' ')
+}
+function criterionHead(text) { return criterionNormal(text).slice(0, 60).trim() }
+function issueCriteriaOf(body) {
+  if (typeof body !== 'string') return []
+  const lines = body.split('\n').map((l) => l.split('\r').join('').trim())
+  const open = lines.indexOf('<!-- acceptance:start -->')
+  const close = lines.indexOf('<!-- acceptance:end -->')
+  const paired = open >= 0 && close > open
+  const boxes = []
+  let inSection = false
+  let fenced = false
+  lines.forEach((line, index) => {
+    if (line.startsWith('```')) { fenced = !fenced; return }
+    if (fenced) return
+    if (paired) { if (index <= open || index >= close) return } else {
+      if (line.startsWith('#')) { inSection = line.split('#').join('').trim().toLowerCase().startsWith('acceptance'); return }
+      if (!inSection) return
+    }
+    const mark = ['- [ ]', '- [x]', '- [X]', '* [ ]', '* [x]', '* [X]'].find((m) => line.startsWith(m))
+    if (mark === undefined) return
+    const head = criterionHead(line.slice(mark.length))
+    if (head !== '') boxes.push(head)
+  })
+  return boxes.slice(0, 40)
+}
+// The criteria row of the read lines ({"criteria":[...]}), or null.
+function criteriaRowOf(lines) {
+  for (const raw of Array.isArray(lines) ? lines : []) {
+    const row = String(raw ?? '').trim()
+    if (!row.startsWith('{"criteria"')) continue
+    let parsed = null
+    try { parsed = JSON.parse(row) } catch (error) { parsed = null }
+    if (parsed && Array.isArray(parsed.criteria) && parsed.criteria.every((c) => typeof c === 'string')) return parsed.criteria
+  }
+  return null
+}
+function criterionCited(text, k) {
+  const needle = `issue criterion ${k}`
+  const lower = String(text ?? '').toLowerCase()
+  let at = lower.indexOf(needle)
+  while (at >= 0) {
+    const next = lower.charAt(at + needle.length)
+    if (next === '' || !'0123456789'.includes(next)) return true
+    at = lower.indexOf(needle, at + 1)
+  }
+  return false
+}
+// One message per criterion (heads of the issue, in order) that no box cites or takes up and no reason covers.
+function issueCriteriaIssues(criteria, items, reasons) {
+  const heads = Array.isArray(criteria) ? criteria : []
+  const boxes = Array.isArray(items) ? items : []
+  const written = frozenListReasonsOf(reasons).reasons
+  const issues = []
+  heads.forEach((head, index) => {
+    const k = index + 1
+    const covered = written.some((entry) => entry.id === k) || boxes.some((item) => {
+      const text = String(item && item.text ? item.text : '')
+      return criterionCited(text, k) || (head !== '' && criterionNormal(text).includes(head))
+    })
+    if (!covered) issues.push(`criterion ${k} of the issue is not covered by your first list: "${head}"; cite it in the text of the box that proves it ("issue criterion ${k}"), or add { id: ${k}, reason } to listChangeReasons (on a first list the id is the number of the issue criterion); ${FROZEN_CRITERION_SEE}`)
+  })
+  return issues
+}
+// The block Sam's plan-stage prompt carries when the issue has criteria and no list is published ('' otherwise).
+function issueCriteriaPromptBlock(criteria) {
+  const heads = Array.isArray(criteria) ? criteria : []
+  if (heads.length === 0) return ''
+  return `\n\nCRITERIA OF THE ISSUE (no acceptance list is published yet; the script checks that each one is covered by your first list):\n${heads.map((head, index) => `- issue criterion ${index + 1}: ${head}`).join('\n')}\n` +
+    'Cover each one in one of two ways: write "issue criterion K" in the text of the box that proves it (or take its wording up), or add { id: K, reason } to `listChangeReasons` with the written reason it is removed or changed (on a first list `id` is the number of the issue criterion).'
 }
 // #804: a list above one page (3000 code points of its one compact line) is read in short pages: `read <issue>` prints a header
 // `{"pages":P,"digest":"<sha256 of the line>"}`, `read <issue> <k>` prints page k encoded so it holds no quote, backslash or space
@@ -1957,7 +2055,7 @@ const SAM = {
     },
     listChangeReasons: {
       type: 'array',
-      description: 'Issue #753: only when the prompt shows a PUBLISHED ACCEPTANCE LIST. One entry per box of that list that your new list removes or modifies, keyed by its id in the published list; adding a box needs none.',
+      description: 'Issue #753: only when the prompt shows a PUBLISHED ACCEPTANCE LIST. One entry per box of that list that your new list removes or modifies, keyed by its id in the published list; adding a box needs none. Issue #725: on a FIRST list (no published list), the prompt may show CRITERIA OF THE ISSUE; `id` is then the number K of an issue criterion (`issue criterion K`) that you remove or change, with its written reason.',
       items: {
         type: 'object',
         required: ['id', 'reason'],
@@ -3972,6 +4070,7 @@ async function readFrozenList(label) {
       where = chunks.length === header.pages ? 'digest' : { page: chunks.length + 1, pages: header.pages }
     }
     const read = lines === null ? { list: null, unread: true, where, size: frozenListPageChars(round) } : latestFrozenList(lines)
+    if (lines !== null && !read.unread) read.criteria = criteriaRowOf(lines)
     if (read.unread) trace.push('frozen-list-unread')
     return read
   }
@@ -4768,6 +4867,8 @@ if (after('plan', entryStage)) {
   if (frozenRead.unread) return finish(STATUS['plan-died'], { ...frozenListUnread(frozenRead), issue, planPath, trace })
   const frozenPrevious = frozenRead.list
   if (frozenPrevious) publishedListInherited = true
+  // #725: the criteria of the issue, only when no list is published (a published list is never re-checked here)
+  const issueCriteria = frozenPrevious ? [] : (frozenRead.criteria || [])
   // #809: Sam is shown, and owes reasons for, her own boxes only; the engine's fixture box is not hers. The version number,
   // the `unchanged` comparison and the published diff keep the full list.
   const planFixtureScope = r2ScopeOf(config)
@@ -4793,7 +4894,7 @@ if (after('plan', entryStage)) {
 
       sam = await callAgentSafe(
         'sam',
-        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenOwnBoxes) }),
+        samScoutPrompt({ fixBlock, auditFixBlock, frozenBlock: frozenListPromptBlock(frozenOwnBoxes) + issueCriteriaPromptBlock(issueCriteria) }),
         { agentType: 'Sam', phase: planPhase, schema: SAM, label: `scout-issue-${issue}-${planPass}`, model: scoutModel },
         planPass,
       )
@@ -4840,12 +4941,14 @@ if (after('plan', entryStage)) {
       const proofIssues = samAcceptanceItems ? await checkProofLines(samAcceptanceItems, sam.plan) : []
       // #753: a box of the published list that this plan removes or modifies owes a written reason (no model call, same loop).
       const listIssues = samAcceptanceItems && frozenPrevious ? frozenListIssues(frozenOwnBoxes, samAcceptanceItems, sam.listChangeReasons) : []
+      // #725: a criterion of the issue that the first list neither covers nor explains (no model call, same loop).
+      const criteriaIssues = samAcceptanceItems && issueCriteria.length > 0 ? issueCriteriaIssues(issueCriteria, samAcceptanceItems, sam.listChangeReasons) : []
       // #804: the items data file against the returned items, from the third line of the artifact read above (no second probe)
       const fileIssues = itemEntries && artifactSeen && artifactSeen.itemsFile
         ? frozenItemsFileIssues({ issue, entries: itemEntries, reasons: sam.listChangeReasons, line: artifactSeen.itemsFile, hash: sha256Hex })
         : []
       const assumption = unverifiedAssumptionIssues(sam.plan, itemEntries)
-      const scriptIssues = itemsAbsentIssues.concat(itemIssues, targetIssues, documentIssues, proofIssues, listIssues, absentIssues, fileIssues, assumption.issues)
+      const scriptIssues = itemsAbsentIssues.concat(itemIssues, targetIssues, documentIssues, proofIssues, listIssues, criteriaIssues, absentIssues, fileIssues, assumption.issues)
       if (assumption.issues.length > 0) {
         trace.push(`plan-unverified-assumption-refused:${planPass}`)
         log('Plan-verification gate: an `unverified-assumption` line is not usable — refusing without a plan-check call')
@@ -4853,6 +4956,10 @@ if (after('plan', entryStage)) {
       if (fileIssues.length > 0) {
         trace.push(`plan-items-file-refused:${planPass}`)
         log(`Plan-verification gate: ${fileIssues.length} items data file problem(s) found by the script — refusing without a plan-check call`)
+      }
+      if (criteriaIssues.length > 0) {
+        trace.push(`plan-issue-criterion-dropped:${planPass}`)
+        log(`Plan-verification gate: ${criteriaIssues.length} issue criterion problem(s) found by the script — refusing without a plan-check call`)
       }
       if (listIssues.length > 0) {
         trace.push(`frozen-list-reasons-refused:${planPass}`)
