@@ -11,7 +11,7 @@
 #   bash pr-state.sh --pr N [--worktree DIR] [--repo OWNER/REPO] [--since ISO] [--mint-nonce 1] [--nonce HEX]
 #
 # -> {"now":"<ISO>","headRefName":..,"headRefOid":..,"bodyDigest":"<12 hex>","acceptanceChecked":[N,..]|null,"acceptanceOpen":N|null,
-#     "decisionLog":["- round N — ..",..]|null,"mergeable":..,"mergeStateStatus":..,"lastCommitDate":..,"commitCount":N,"ciState":"green|failing|pending|none"|null,"ciChecks":{"<check name>":"green|failing|pending"}|null,"reviewCommentIds":["<id>",..],"reviewMarker":"none"|"<40 hex>"|null,"files":["<path>",..]|null,
+#     "decisionLog":["- round N — ..",..]|null,"mergeable":..,"mergeStateStatus":..,"lastCommitDate":..,"commitCount":N,"ciState":"green|failing|pending|none"|null,"ciChecks":{"<check name>":"green|failing|pending"}|null,"reviewCommentIds":["<id>",..],"reviewMarker":"none"|"<40 hex>"|null,
 #     "openIssues":[{"number":N,"createdAt":..,"url":..}]|null,"openIssuesTruncated":false}
 # "now" comes from `date -u` HERE: the workflow script itself may not read the wall clock (harness ban on
 # argless new Date(), claude-agent-pipeline#144/#135), and no LLM interprets it any more (incident #14).
@@ -35,9 +35,9 @@
 # `comments` of the same `gh pr view` call by scripts/lib/review-check.sh review_verdict_state (the reader the replay and the merge script use; no new
 # call, the command line is unchanged): "none" when no comment carries that marker, null when it could not be read (gh, jq, python3 or the
 # reader failed, or the sha is not 40 lowercase hex). The engine escalates an LGTM whose marker is absent, on another head or unreadable.
-# files (#229): the repo-relative paths the PR changes, from the `files` field of the same `gh pr view` call (no new call, the command
-# line is unchanged). gh caps that field at 100 entries, so a list of 100 or more may be truncated and is reported null (the engine
-# then keeps its previous behaviour); null too when gh failed. The engine cross-checks a reviewer's committedInPr claim against it.
+# files (#229, #990): the changed paths of the PR are NOT in this line any more: an unbounded list of similar paths is what a probe model
+# miscopies (one dropped path and the line no longer hashes to its digest, #973). The engine reads them with templates/pr-files.cjs
+# (the paged read of the frozen list, whole checked by a digest), only when a reviewer declares a committedInPr proof (#229).
 # decisionLog (#164): the round lines (`- round ...`, trimmed) of the real decision-log block of the body (scripts/runtime/pr-body-splice.cjs,
 # op entries); [] when the body holds no block; null when the body or node could not be read. The engine seeds its log from it,
 # so a relaunch at entryStage review keeps the rounds of the earlier runs in the ONE block.
@@ -220,7 +220,7 @@ main() {
   now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   extra="$(review_extra_json)"
 
-  pr_json='{"headRefName":null,"headRefOid":null,"bodyDigest":null,"acceptanceChecked":null,"acceptanceOpen":null,"decisionLog":null,"mergeable":null,"mergeStateStatus":null,"lastCommitDate":null,"commitCount":null,"ciState":null,"ciChecks":null,"reviewCommentIds":null,"reviewMarker":null,"files":null}'
+  pr_json='{"headRefName":null,"headRefOid":null,"bodyDigest":null,"acceptanceChecked":null,"acceptanceOpen":null,"decisionLog":null,"mergeable":null,"mergeStateStatus":null,"lastCommitDate":null,"commitCount":null,"ciState":null,"ciChecks":null,"reviewCommentIds":null,"reviewMarker":null}'
 
   if [ -n "$WORKTREE" ] && ! cd "$WORKTREE"; then
     jq -nc --arg now "$now" --argjson pr "$pr_json" --argjson extra "$extra" '{now:$now} + $pr + {openIssues:null, openIssuesTruncated:false, bodyFirstLine:null, bodyHasAcceptance:null, strayFiles:null} + $extra'
@@ -231,9 +231,9 @@ main() {
 
   if [ -n "$PR" ]; then
     if [ -n "$REPO" ]; then
-      view="$(gh pr view "$PR" -R "$REPO" --json headRefName,headRefOid,body,mergeable,mergeStateStatus,commits,comments,statusCheckRollup,files 2>/dev/null)"
+      view="$(gh pr view "$PR" -R "$REPO" --json headRefName,headRefOid,body,mergeable,mergeStateStatus,commits,comments,statusCheckRollup 2>/dev/null)"
     else
-      view="$(gh pr view "$PR" --json headRefName,headRefOid,body,mergeable,mergeStateStatus,commits,comments,statusCheckRollup,files 2>/dev/null)"
+      view="$(gh pr view "$PR" --json headRefName,headRefOid,body,mergeable,mergeStateStatus,commits,comments,statusCheckRollup 2>/dev/null)"
     fi
     if [ -n "$view" ] && printf '%s' "$view" | jq -e 'type == "object"' >/dev/null 2>&1; then
       body="$(printf '%s' "$view" | jq -r '.body // ""')"
@@ -270,10 +270,9 @@ main() {
         ciState: (if .statusCheckRollup == null then null elif (.statusCheckRollup | ci_entries | length) == 0 then "none" else (.statusCheckRollup | ci_entries | latest_entries | map(entry_state)) as $s | if any($s[]; IN("SUCCESS","NEUTRAL","SKIPPED","PENDING","EXPECTED") | not) then "failing" elif any($s[]; IN("PENDING","EXPECTED")) then "pending" else "green" end end),
         ciChecks: (if .statusCheckRollup == null then null else (.statusCheckRollup | ci_entries | latest_entries | map({k: (if .__typename == "StatusContext" then .context else .name end), v: (entry_state | entry_class)}) | map(select(.k | type == "string")) | group_by(.k) | map({key: .[0].k, value: (if any(.[]; .v == "failing") then "failing" elif any(.[]; .v == "pending") then "pending" else "green" end)}) | from_entries) end),
         reviewCommentIds: (if .comments == null then null else [.comments[] | select(.isMinimized == false) | select((.body // "") | startswith("<!-- pipeline-review-round")) | .id] end),
-        reviewMarker: $rm,
-        files: (if .files == null then null elif (.files | length) >= 100 then null else [.files[] | .path] end)
+        reviewMarker: $rm
       }' 2>/dev/null)"
-      [ -n "$pr_json" ] || pr_json='{"headRefName":null,"headRefOid":null,"bodyDigest":null,"acceptanceChecked":null,"acceptanceOpen":null,"decisionLog":null,"mergeable":null,"mergeStateStatus":null,"lastCommitDate":null,"commitCount":null,"ciState":null,"ciChecks":null,"reviewCommentIds":null,"reviewMarker":null,"files":null}'
+      [ -n "$pr_json" ] || pr_json='{"headRefName":null,"headRefOid":null,"bodyDigest":null,"acceptanceChecked":null,"acceptanceOpen":null,"decisionLog":null,"mergeable":null,"mergeStateStatus":null,"lastCommitDate":null,"commitCount":null,"ciState":null,"ciChecks":null,"reviewCommentIds":null,"reviewMarker":null}'
     fi
   fi
 

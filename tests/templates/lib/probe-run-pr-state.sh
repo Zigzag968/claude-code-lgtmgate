@@ -147,17 +147,18 @@ GHEOF
   [ "$out_marker" = "OK" ] && ok=1
   check "[965] pr-state parser keeps reviewMarker (none or 40 lowercase hex), null for any other value, absent when absent" "$ok"
 
-  # [229] files: the PR's changed paths from the same gh call; 100 or more (gh's cap) -> null; failing gh -> null
+  # [229, 990] files: the changed paths are no longer in the line (templates/pr-files.cjs reads them, tests/scripts/test-pr-files.sh); with
+  # 100 files from gh or a failing gh the key stays absent
   ok=0
-  [ "$(printf '%s' "$OUT" | jq -c '.files')" = '["a.md","dir/b.md"]' ] && ok=1
-  check "pr-state.sh: files lists the changed paths (one gh call)" "$ok"
+  [ "$(printf '%s' "$OUT" | jq -c 'has("files")')" = 'false' ] && ok=1
+  check "pr-state.sh: the line carries no files key (the changed paths travel by pr-files.cjs)" "$ok"
   OUT9="$(GH_FILES=many PATH="$PSD/bin:$PATH" bash "$PS" --pr 7 --worktree "$PSD/wt" --repo o/r)"
   ok=0
-  [ "$(printf '%s' "$OUT9" | jq -c '.files')" = 'null' ] && ok=1
-  check "pr-state.sh: 100 files (the gh cap) -> files null" "$ok"
+  [ "$(printf '%s' "$OUT9" | jq -c 'has("files")')" = 'false' ] && ok=1
+  check "pr-state.sh: 100 files from gh -> still no files key" "$ok"
   ok=0
-  [ "$(printf '%s' "$OUT4" | jq -c '.files')" = 'null' ] && ok=1
-  check "pr-state.sh: failing gh -> files null" "$ok"
+  [ "$(printf '%s' "$OUT4" | jq -c 'has("files")')" = 'false' ] && ok=1
+  check "pr-state.sh: failing gh -> no files key" "$ok"
   ok=0
   out_files="$(node -e '
     const { PARSERS } = require(process.argv[1])
@@ -168,7 +169,7 @@ GHEOF
     process.stdout.write(JSON.stringify(kept.files) === "[\"a.md\",\"b/c.md\"]" && dropped.every((v) => !v.error && !has(v)) ? "OK" : "BAD")
   ' "$PR")"
   [ "$out_files" = "OK" ] && ok=1
-  check "pr-state parser keeps files (a list of strings), drops it otherwise" "$ok"
+  check "pr-state parser keeps files of an old recorded line (a list of strings), drops it otherwise" "$ok"
 
   # [183] acceptanceChecked: the ids ticked in the body's acceptance block (the fence-aware reader of the tick), [] without a block
   ok=0
