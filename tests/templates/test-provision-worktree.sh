@@ -244,7 +244,8 @@ assert_case "#814 lead-merge merges a worktree whose only untracked entry is the
 
 d11="$(link_setup cleanup)"
 RUN_FLAGS="--cleanup"
-link_merge "$d11"
+# launched from the main checkout: a launch from inside the worktree refuses the removal (#633)
+RUN_CWD="$d11/work" LGTMGATE_WORKTREE_ROOT="$d11/wtroot" run "$d11" "$BASE/good.md"
 exit11=$?
 RUN_FLAGS=""
 gone11="$(bool test ! -e "$d11/wtroot/wt")"

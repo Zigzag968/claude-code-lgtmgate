@@ -10,6 +10,8 @@ for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)"
 SCRIPT="$SCRIPT_DIR/cleanup-worktree.sh"
+# shellcheck source=lib/harness.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/harness.sh" # case_verdict: with case names as arguments the run is judged on those cases only (#633)
 
 TMP_BASE="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
 WORK="$(mktemp -d "$TMP_BASE/cleanup-wt-test.XXXXXX")"
@@ -35,6 +37,14 @@ while [ $# -gt 0 ]; do if [ "$1" = "--jq" ]; then expr="$2"; fi; shift; done
 printf '%s' "$json" | jq -r "$expr"
 STUB
 chmod +x "$BIN/gh"
+# Stub lsof (#633): prints $LSOF_OUT (empty by default = no process seen)
+cat >"$BIN/lsof" <<'STUB'
+#!/usr/bin/env bash
+printf '%s' "${LSOF_OUT:-}"
+[ -z "${LSOF_SELF_DIR:-}" ] || printf 'p%s\nclsof\nn%s\n' "$$" "$LSOF_SELF_DIR"
+[ -z "${LSOF_ANC_DIR:-}" ] || printf 'p%s\nczsh\nn%s\n' "$LSOF_ANC_PID" "$LSOF_ANC_DIR" # an ancestor of the script with its cwd inside
+STUB
+chmod +x "$BIN/lsof"
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export LGTMGATE_WORKTREE_ROOT="$ROOT"
@@ -63,7 +73,7 @@ total=0
 check() {
   local name="$1" ok="$2"
   total=$((total + 1))
-  if [ "$ok" -eq 1 ]; then echo "PASS - $name"; pass_count=$((pass_count + 1))
+  if [ "$ok" -eq 1 ]; then echo "PASS - $name"; pass_count=$((pass_count + 1)); OK_LIST="$OK_LIST$name"$'\n'
   else echo "FAIL - $name"; fail_count=$((fail_count + 1)); fi
 }
 
@@ -220,6 +230,168 @@ FAKE_PULLS="$(pulls_json none)" run_script "$MAIN" "$AGENT_DIR/agent-a-b"
 check "agent exemption is narrow: agent-a-b (non-alphanumeric id) is refused and stays" \
   "$([ "$RC" -eq 1 ] && [ -d "$AGENT_DIR/agent-a-b" ] && printf '%s' "$OUT" | grep -q 'not under the worktree root' && echo 1 || echo 0)"
 
+# --- #633: open PR with local work, terminal state files, friction log, live process ------------------
+
+mkwt wt-op-tracked
+echo a >"$ROOT/wt-op-tracked/tracked.txt"; git -C "$ROOT/wt-op-tracked" add tracked.txt; git -C "$ROOT/wt-op-tracked" commit -q -m "tracked"
+echo b >>"$ROOT/wt-op-tracked/tracked.txt"
+FAKE_PULLS="$(pulls_json open)" run_script "$MAIN" "$ROOT/wt-op-tracked"
+check "open-pr: tracked change REFUSED class dirty" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-op-tracked" ] && printf '%s' "$OUT" | grep -q 'class dirty' && echo 1 || echo 0)"
+
+mkwt wt-op-untracked
+: >"$ROOT/wt-op-untracked/new.txt"
+FAKE_PULLS="$(pulls_json open)" run_script "$MAIN" "$ROOT/wt-op-untracked"
+check "open-pr: untracked file REFUSED class dirty" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-op-untracked" ] && printf '%s' "$OUT" | grep -q 'class dirty' && echo 1 || echo 0)"
+
+mkwt wt-op-ahead
+commit_in "$ROOT/wt-op-ahead"
+FAKE_PULLS="$(pulls_json open)" run_script "$MAIN" "$ROOT/wt-op-ahead"
+check "open-pr: unpushed commits REFUSED class open-pr" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-op-ahead" ] && printf '%s' "$OUT" | grep -q 'class open-pr' && echo 1 || echo 0)"
+
+# the .pipeline folder and the friction log of a worktree are git-ignored in real runs; mirror that so they do not make it dirty
+printf '.pipeline/\nFRICTION.md\n' >>"$MAIN/.git/info/exclude"
+
+git -C "$MAIN" worktree add -q -b feat/issue-91 "$ROOT/wt-s91" main
+mkdir -p "$ROOT/wt-s91/.pipeline"
+printf '{"status":"merged"}\n' >"$ROOT/wt-s91/.pipeline/issue-91.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-s91"
+check "state: terminal in the worktree is finished though fresh" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-s91" ] && printf '%s' "$OUT" | grep -q '^REMOVED ' && echo 1 || echo 0)"
+
+git -C "$MAIN" worktree add -q -b feat/issue-92 "$ROOT/wt-s92" main
+mkdir -p "$ROOT/wt-s92/.pipeline"
+printf '{"status":"dev"}\n' >"$ROOT/wt-s92/.pipeline/issue-92.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-s92"
+check "state: non-terminal in the worktree refuses" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-s92" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
+
+mkwt wt-fl
+printf -- '- [x] done\n- [ ] still to treat\n' >"$ROOT/wt-fl/FRICTION.md"
+mkdir -p "$MAIN/.claude"
+printf '{"frictionLog":"FRICTION.md"}\n' >"$MAIN/.claude/pipeline.config.local.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-fl"
+check "friction log: untreated entry REFUSED naming the file" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-fl" ] && printf '%s' "$OUT" | grep -q 'FRICTION.md' && printf '%s' "$OUT" | grep -q 'untreated entry' && echo 1 || echo 0)"
+rm -f "$MAIN/.claude/pipeline.config.local.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-fl"
+check "friction log: no key, no check" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-fl" ] && echo 1 || echo 0)"
+
+mkwt wt-lsof
+FAKE_PULLS="$(pulls_json merged)" LSOF_OUT="$(printf 'p1\nn%s/sub' "$ROOT/wt-lsof")" run_script "$MAIN" "$ROOT/wt-lsof"
+lsof_pos_rc="$RC"; lsof_pos_out="$OUT"; lsof_pos_dir=0; [ -d "$ROOT/wt-lsof" ] && lsof_pos_dir=1
+FAKE_PULLS="$(pulls_json merged)" LSOF_OUT="" run_script "$MAIN" "$ROOT/wt-lsof"
+check "lsof: positive hit REFUSED" \
+  "$([ "$lsof_pos_rc" -eq 1 ] && [ "$lsof_pos_dir" -eq 1 ] && printf '%s' "$lsof_pos_out" | grep -q 'live process' && [ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-lsof" ] && echo 1 || echo 0)"
+
+mkwt wt-lsof-self
+FAKE_PULLS="$(pulls_json merged)" LSOF_SELF_DIR="$ROOT/wt-lsof-self" run_script "$MAIN" "$ROOT/wt-lsof-self"
+check "lsof: the caller's own process chain is no live process" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-lsof-self" ] && echo 1 || echo 0)"
+
+# D1: the post-merge call counts an ancestor with its cwd inside as live; the hook and a manual call skip their own chain
+mkwt wt-anc-merge
+FAKE_PULLS="$(pulls_json merged)" LSOF_ANC_PID=$$ LSOF_ANC_DIR="$ROOT/wt-anc-merge" LM_POST_MERGE_CALL=1 run_script "$MAIN" "$ROOT/wt-anc-merge"
+check "lsof: post-merge call, an ancestor with its cwd inside is a live process, REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-anc-merge" ] && printf '%s' "$OUT" | grep -q 'live process' && echo 1 || echo 0)"
+mkwt wt-anc-hook
+OUT="$(cd "$ROOT/wt-anc-hook" && printf '{"worktree_path":"%s"}' "$ROOT/wt-anc-hook" | FAKE_PULLS="$(pulls_json merged)" LSOF_ANC_PID=$$ LSOF_ANC_DIR="$ROOT/wt-anc-hook" bash "$SCRIPT_DIR/../hooks/worktree-remove.sh" 2>&1)"; RC=$?
+# a sandbox that denies ps leaves the ancestor chain unknown (nothing skipped, so the hook is refused): the case then proves nothing
+_ps_ok=0; ps -o ppid= -p $$ >/dev/null 2>&1 && _ps_ok=1
+check "lsof: WorktreeRemove hook call keeps skipping its own ancestors, REMOVED" \
+  "$([ "$_ps_ok" -eq 0 ] || { [ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-anc-hook" ]; } && echo 1 || echo 0)"
+
+# D1: a repository with many worktrees (porcelain list over the 64 KB pipe buffer) is read whole: no SIGPIPE on an early awk exit
+MAINX="$WORK/mainx"
+git -C "$MAINX" init -q -b main 2>/dev/null || { mkdir -p "$MAINX"; git -C "$MAINX" init -q -b main; }
+git -C "$MAINX" commit -q --allow-empty -m init
+_long="$(printf 'x%.0s' $(seq 1 90))"
+for _i in $(seq 1 700); do
+  _d="$MAINX/.git/worktrees/ghost-$_i"; mkdir -p "$_d"
+  printf '%s/gone/%s-%s/.git\n' "$WORK" "$_long" "$_i" >"$_d/gitdir"
+  printf 'ref: refs/heads/main\n' >"$_d/HEAD"; printf '../..\n' >"$_d/commondir"
+done
+git -C "$MAINX" worktree add -q -b feat/many "$ROOT/wt-many" main
+_plen="$(git -C "$MAINX" worktree list --porcelain | wc -c)"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAINX" "$ROOT/wt-many"
+check "many worktrees: the porcelain list over 64 KB is read whole, merged worktree REMOVED" \
+  "$([ "$_plen" -gt 70000 ] && [ "$RC" -eq 0 ] && [ ! -d "$ROOT/wt-many" ] && printf '%s' "$OUT" | grep -q '^REMOVED ' && echo 1 || echo 0)"
+
+# the reads of the worktree list keep a zero status under pipefail on a list over the pipe buffer: no awk that exits early
+_rd_rc="$(set -o pipefail; . "$SCRIPT_DIR/lib/worktree-state.sh"; wt_main_tree "$MAINX" >/dev/null; echo $?)"
+_early_exit="$(grep -hvE '^[[:space:]]*#' "$SCRIPT" "$SCRIPT_DIR/lib/worktree-state.sh" "$SCRIPT_DIR/lib/post-merge-cleanup.sh" "$SCRIPT_DIR/lib/post-merge-install.sh" | grep -cE "awk .*[;{ ]exit[ }']")"
+check "many worktrees: wt_main_tree exits 0 under pipefail and no read of the list uses an awk that exits early" \
+  "$([ "$_plen" -gt 70000 ] && [ "$_rd_rc" = 0 ] && [ "$_early_exit" = 0 ] && echo 1 || echo 0)"
+
+# --- #633 review round 2: untracked files hidden by config, unreadable state files, friction log checks that cannot run ------
+
+git -C "$MAIN" config status.showUntrackedFiles no
+mkwt wt-hidden
+: >"$ROOT/wt-hidden/new-untracked.txt"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-hidden"
+check "status.showUntrackedFiles=no does not hide an untracked file: REFUSED class dirty" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-hidden" ] && printf '%s' "$OUT" | grep -q 'class dirty' && echo 1 || echo 0)"
+git -C "$MAIN" config --unset status.showUntrackedFiles
+
+# a state file that is empty, truncated, unreadable or without a status is no proof of a finished run
+n=93
+for form in empty truncated unreadable nostatus; do
+  git -C "$MAIN" worktree add -q -b "feat/issue-$n" "$ROOT/wt-form-$form" main
+  mkdir -p "$ROOT/wt-form-$form/.pipeline"
+  : >"$ROOT/wt-form-$form/.pipeline/activity.json"
+  case "$form" in
+    empty) : >"$ROOT/wt-form-$form/.pipeline/issue-$n.json" ;;
+    truncated) printf '{"status":"merg' >"$ROOT/wt-form-$form/.pipeline/issue-$n.json" ;;
+    unreadable) printf '{"status":"merged"}\n' >"$ROOT/wt-form-$form/.pipeline/issue-$n.json"; chmod 000 "$ROOT/wt-form-$form/.pipeline/issue-$n.json" ;;
+    nostatus) printf '{"issue":%s}\n' "$n" >"$ROOT/wt-form-$form/.pipeline/issue-$n.json" ;;
+  esac
+  FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-form-$form"
+  check "state: $form state file with a fresh activity file is not finished, REFUSED in-flight" \
+    "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-form-$form" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
+  n=$((n + 1))
+done
+
+# friction log: a configured key whose check cannot run keeps the worktree with a stated reason
+mkwt wt-flx
+printf -- '- [ ] still to treat\n' >"$ROOT/wt-flx/FRICTION.md"
+mkdir -p "$MAIN/.claude"
+printf '{"frictionLog":' >"$MAIN/.claude/pipeline.config.local.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-flx"
+check "friction log: unparsable config REFUSED, the reason says so" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-flx" ] && printf '%s' "$OUT" | grep -q 'cannot be parsed' && echo 1 || echo 0)"
+rm -f "$MAIN/.claude/pipeline.config.local.json"
+
+printf '{"frictionLog":"FRICTION.md"}\n' >"$MAIN/.claude/pipeline.config.local.json"
+rm -f "$ROOT/wt-flx/FRICTION.md"; : >"$ROOT/wt-flx/FRICTION.md"; chmod 000 "$ROOT/wt-flx/FRICTION.md"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-flx"
+check "friction log: unreadable log REFUSED, the reason says so" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-flx" ] && printf '%s' "$OUT" | grep -q 'FRICTION.md cannot be read' && echo 1 || echo 0)"
+chmod 600 "$ROOT/wt-flx/FRICTION.md"
+
+printf -- '- [ ] still to treat\n' >"$ROOT/wt-flx/my  log.md"
+printf '.pipeline/\nFRICTION.md\nmy  log.md\n' >"$MAIN/.git/info/exclude"
+printf '{"frictionLog":"my  log.md"}\n' >"$MAIN/.claude/pipeline.config.local.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/wt-flx"
+check "friction log: a path with two spaces is read as written, untreated entry REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-flx" ] && printf '%s' "$OUT" | grep -q 'untreated entry' && echo 1 || echo 0)"
+
+# jq absent: a PATH with the needed tools but no jq (the gh stub answers MERGED without jq)
+NOJQ="$WORK/nojq"; mkdir -p "$NOJQ"
+for t in git awk sed tr grep find head cat ps dirname basename bash sh env rm mkdir sort lsof cut wc date; do
+  [ "$t" = lsof ] && { ln -sf "$BIN/lsof" "$NOJQ/lsof"; continue; }
+  tp="$(command -v "$t" 2>/dev/null || true)"; [ -z "$tp" ] || ln -sf "$tp" "$NOJQ/$t"
+done
+printf '#!/usr/bin/env bash\necho MERGED\n' >"$NOJQ/gh"; chmod +x "$NOJQ/gh"
+printf '{"frictionLog":"FRICTION.md"}\n' >"$MAIN/.claude/pipeline.config.local.json"
+OUT="$(cd "$MAIN" && PATH="$NOJQ" bash "$SCRIPT" "$ROOT/wt-flx" 2>&1)"; RC=$?
+check "friction log: jq absent REFUSED, the reason says so" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/wt-flx" ] && printf '%s' "$OUT" | grep -q 'jq is not installed' && echo 1 || echo 0)"
+rm -f "$MAIN/.claude/pipeline.config.local.json"
+printf '.pipeline/\nFRICTION.md\n' >"$MAIN/.git/info/exclude"
+
 # --- --class mode (own repo and root: only the worktrees built here) ------------------
 
 MAIN2="$WORK/main2"
@@ -275,6 +447,65 @@ printf '%s\n' "$OUT"
 check "consumer layout: script called from the plugin folder removes a merged clean worktree" \
   "$([ "$RC" -eq 0 ] && [ ! -e "$CONSUMER/scripts/cleanup-worktree.sh" ] && [ ! -d "$ROOT/wt-consumer" ] && printf '%s' "$OUT" | grep -q '^REMOVED ' && echo 1 || echo 0)"
 
+# --- #734: no lgtmgate configuration, the default layout <main>/.claude/worktrees/<name> only ----------
+
+MAIN3="$WORK/main3"
+mkdir -p "$MAIN3/.claude/worktrees"
+git -C "$MAIN3" init -q -b main
+git -C "$MAIN3" commit -q --allow-empty -m init
+saved_root="$LGTMGATE_WORKTREE_ROOT"
+unset LGTMGATE_WORKTREE_ROOT
+dwt() { git -C "$MAIN3" worktree add -q -b "worktree-$1" "$MAIN3/.claude/worktrees/$1" main; }
+DW="$MAIN3/.claude/worktrees"
+
+dwt foo
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN3" "$DW/foo"
+check "default layout: merged clean non-agent REMOVED, branch -d" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$DW/foo" ] && printf '%s' "$OUT" | grep -q '^BRANCH-DELETED worktree-foo' && ! git -C "$MAIN3" show-ref --verify --quiet refs/heads/worktree-foo && echo 1 || echo 0)"
+
+dwt dirty
+: >"$DW/dirty/x.txt"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN3" "$DW/dirty"
+check "default layout: dirty REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$DW/dirty" ] && printf '%s' "$OUT" | grep -q 'class dirty' && echo 1 || echo 0)"
+
+dwt ahead
+commit_in "$DW/ahead"
+FAKE_PULLS="$(pulls_json none)" run_script "$MAIN3" "$DW/ahead"
+check "default layout: unpushed commits REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$DW/ahead" ] && printf '%s' "$OUT" | grep -q 'class ahead' && echo 1 || echo 0)"
+
+dwt flight
+mkdir -p "$DW/flight/.pipeline"
+: >"$DW/flight/.pipeline/activity.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN3" "$DW/flight"
+check "default layout: run in flight REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$DW/flight" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
+
+git -C "$MAIN3" worktree add -q -b elsewhere "$WORK/elsewhere" main
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN3" "$WORK/elsewhere"
+check "default layout: path outside .claude/worktrees REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$WORK/elsewhere" ] && printf '%s' "$OUT" | grep -q 'not under the default layout' && echo 1 || echo 0)"
+
+HOOK="$SCRIPT_DIR/../hooks/worktree-remove.sh"
+check "default layout: WorktreeRemove hook only calls the script" \
+  "$(grep -q 'exec bash' "$HOOK" && grep -q 'cleanup-worktree.sh' "$HOOK" && ! grep -vE '^[[:space:]]*#' "$HOOK" | grep -qE 'git worktree remove|rm -r' && echo 1 || echo 0)"
+# a RELATIVE worktreeRoot (the init default) is resolved from the main checkout; #734 default layout applies only with no root
+MAIN4="$WORK/main4"
+mkdir -p "$MAIN4/.claude"
+git -C "$MAIN4" init -q -b main
+git -C "$MAIN4" commit -q --allow-empty -m init
+printf '{"worktreeRoot":"wts"}\n' >"$MAIN4/.claude/pipeline.config.json"
+git -C "$MAIN4" worktree add -q -b feat/rel "$MAIN4/wts/rel" main
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN4" "$MAIN4/wts/rel"
+check "relative worktreeRoot: a worktree under it is accepted and REMOVED" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$MAIN4/wts/rel" ] && ! printf '%s' "$OUT" | grep -q 'no worktreeRoot configured' && echo 1 || echo 0)"
+git -C "$MAIN4" worktree add -q -b feat/rel-out "$WORK/elsewhere4" main
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN4" "$WORK/elsewhere4"
+check "relative worktreeRoot: a worktree outside it is REFUSED naming the root, not the default layout" \
+  "$([ "$RC" -eq 1 ] && [ -d "$WORK/elsewhere4" ] && printf '%s' "$OUT" | grep -q 'not under the worktree root' && ! printf '%s' "$OUT" | grep -q 'no worktreeRoot configured' && echo 1 || echo 0)"
+export LGTMGATE_WORKTREE_ROOT="$saved_root"
+
 # --- static guards: never --force, never branch -D, no GraphQL ------------------------
 
 check "script never passes --force to worktree remove" \
@@ -285,5 +516,6 @@ for f in cleanup-worktree.sh worktree-inventory.sh lib/worktree-state.sh lib/pos
 done
 
 echo "${pass_count}/${total} PASS"
+if [ $# -gt 0 ]; then case_verdict "$@"; exit $?; fi # named cases: judged on those cases only (#633)
 [ "$fail_count" -eq 0 ] || exit 1
 exit 0
