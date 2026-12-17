@@ -72,15 +72,16 @@ wt_issue_of() {
 # wt_inflight <main> <worktree> <issue>: rc 0 when a run is in flight on that worktree.
 # State file issue-<N>.json, read in <main>/.pipeline and in <worktree>/.pipeline: status in-progress|plan|dev|review = in flight
 # (rc 0); at least one state file whose status could be read and none non-terminal = finished (rc 1) whatever its age or the
-# freshness of the files around it (#633); a file that is empty, truncated, unreadable or without a status counts for nothing;
+# freshness of the files around it (#633); a file that is empty, truncated or without a status counts for nothing, one that is there and cannot be read counts as a run in flight;
 # no readable state file, or no issue number: any file under <worktree>/.pipeline touched within
 # supervision.staleMinutes (default 30).
 wt_inflight() {
-  local sf st mins=30 cfg v hit found=0 d
+  local sf st mins=30 cfg v hit found=0 d out
   if [ -n "$3" ]; then
     for d in "$1" "$2"; do
       sf="$d/.pipeline/issue-$3.json"
       [ -f "$sf" ] || continue
+      [ -r "$sf" ] || return 0 # a state file that is there and cannot be read may be a run in flight: kept
       st="$(tr '\n' ' ' < "$sf" 2>/dev/null | grep -o '"status"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/')" || st=""
       case "$st" in in-progress|plan|dev|review) return 0 ;; esac
       [ -z "$st" ] || found=1
@@ -93,7 +94,11 @@ wt_inflight() {
     if [ -n "${v:-}" ]; then mins="$v"; fi
   fi
   if [ -d "$2/.pipeline" ]; then
-    hit="$(find "$2/.pipeline" -type f -mmin "-$mins" 2>/dev/null | head -1)" || hit=""
+    # a find in error proves nothing about the files: it counts as a run in flight (kept), never as "no recent file"
+    out="$(find "$2/.pipeline" -type f -mmin "-$mins" 2>/dev/null; echo "rc=$?")"
+    case "${out##*rc=}" in 0) ;; *) return 0 ;; esac
+    hit="${out%%$'\n'*}"
+    case "$hit" in rc=*) hit="" ;; esac
     if [ -n "$hit" ]; then return 0; fi
   fi
   return 1
@@ -131,6 +136,7 @@ wt_run_state() {
   local f st
   for f in "$1"/.pipeline/issue-*.json; do
     [ -f "$f" ] || continue
+    if [ ! -r "$f" ]; then WT_WHY="a pipeline run may be in flight (${f##*/} cannot be read)"; return 0; fi
     st="$(tr '\n' ' ' < "$f" 2>/dev/null | grep -o '"status"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/')" || st=""
     case "$st" in in-progress|plan|dev|review) WT_WHY="a pipeline run is in flight (${f##*/}: status $st)"; return 0 ;; esac
   done
@@ -150,13 +156,27 @@ wt_git_op() {
 # wt_reflog_ok <worktree> [<branch>]: rc 0 when every commit of the worktree's HEAD reflog is in a branch, a tag or a remote ref (a commit seen only
 # there is lost with the directory); rc 1 with WT_WHY otherwise. With a <branch>, the commits that ALSO appear in the reflog of that branch
 # (an amend, a reset) were deliberately replaced on it and are ignored; a commit made while detached is not in that reflog and still refuses;
-# an unreadable or absent branch reflog changes nothing (refuse). Limit written: an absent reflog (core.logAllRefUpdates=false) proves nothing.
+# an unreadable or absent branch reflog changes nothing (refuse); an error while filtering refuses (only grep's exit 1 means none left). Limit written: an absent reflog (core.logAllRefUpdates=false) proves nothing.
 wt_reflog_ok() {
-  local shas sha out reflog bshas
+  local shas sha out reflog bshas rc gd lf
+  # git log -g answers rc 0 and nothing when logs/HEAD cannot be opened: look at the file first (a present file that cannot be read is a failed read)
+  gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || { WT_WHY="the HEAD reflog cannot be read"; return 1; }
+  lf="$gd/logs/HEAD"
+  # a logs directory that is there and cannot be read or crossed hides logs/HEAD itself (the -e test below would be false)
+  if [ -e "$gd/logs" ] && { [ ! -d "$gd/logs" ] || [ ! -r "$gd/logs" ] || [ ! -x "$gd/logs" ]; }; then WT_WHY="the HEAD reflog cannot be read"; return 1; fi
+  if [ -e "$lf" ] && { [ ! -f "$lf" ] || [ ! -r "$lf" ]; }; then WT_WHY="the HEAD reflog cannot be read"; return 1; fi
   shas="$(git -C "$1" log -g --format=%H HEAD 2>/dev/null)" || { WT_WHY="the HEAD reflog cannot be read"; return 1; }
+  # a present, non-empty reflog file that yields no commit (corrupt lines) is a failed read, never "nothing to lose"
+  if [ -z "$shas" ] && [ -s "$lf" ]; then WT_WHY="the HEAD reflog cannot be read (no entry could be taken from it)"; return 1; fi
   if [ -n "${2:-}" ] && [ -n "$shas" ]; then
     if bshas="$(git -C "$1" log -g --format=%H "refs/heads/$2" 2>/dev/null)" && [ -n "$bshas" ]; then
-      shas="$(printf '%s\n' "$shas" | grep -vxF -f <(printf '%s\n' "$bshas"))" || shas=""
+      shas="$(printf '%s\n' "$shas" | grep -vxF -f <(printf '%s\n' "$bshas") 2>/dev/null)"; rc=$?
+      # grep: 0 = commits left, 1 = none left (all replaced on the branch), anything else = the filter failed (never "none left")
+      case "$rc" in
+        0) ;;
+        1) shas="" ;;
+        *) WT_WHY="the HEAD reflog cannot be filtered against the reflog of branch $2"; return 1 ;;
+      esac
     fi
   fi
   if [ -n "$shas" ]; then
@@ -257,7 +277,7 @@ EOF_WT_LINES
   fi
   if wt_inflight "$main" "$wt" "$WT_ISSUE"; then WT_RUN=yes; fi
   base="$(wt_base_ref "$main")"
-  WT_AHEAD="$(git -C "$main" rev-list --count "$base..$branch" 2>/dev/null)" || WT_AHEAD="?"
+  WT_AHEAD="$(git -C "$main" rev-list --count "$base..refs/heads/$branch" 2>/dev/null)" || WT_AHEAD="?"
   case "$WT_AHEAD" in ''|*[!0-9]*) WT_AHEAD="?" ;; esac
   st="$(wt_pr_state "$main" "$branch")"
   case "$st" in
