@@ -217,20 +217,14 @@
       "line": "_",
       "verify": "_"
     },
-    "preflight-257-206-0": {
-      "pass": false,
-      "testCommandRun": "cd \"/Volumes/<disk>/Dev/Worktrees/claude-code-lgtmgate/issue-257\" && bash templates/test-canonical-guards.sh && node scripts/run-flow-suite.cjs",
-      "issues": [
-        "_",
-        "_"
-      ],
-      "failedChecks": []
+    "probe-257-preflight-review-206-r0": {
+      "line": "PROBE name=preflight exit=0 sha=48ccb948b257663b2f3bdc4629758faabcff452276396646f719b7a5a507edc5 cmd=5c2497601d1017ef7e3974855a216f56dc660fac66f081e97380d07fe81377a2 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":false,\"issues\":[\"_\",\"_\"],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=6dad1066dbb8a885937f8c14e17a8c3494125be7239df839aa20a1259e2bc1b0"
     },
     "nick-preflight-fix-257-206": "_",
-    "preflight-257-206-1": {
-      "pass": true,
-      "issues": [],
-      "testCommandRun": "cd \"/Volumes/<disk>/Dev/Worktrees/claude-code-lgtmgate/issue-257\" && bash templates/test-canonical-guards.sh && node scripts/run-flow-suite.cjs"
+    "probe-257-preflight-review-206-r1": {
+      "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=5c2497601d1017ef7e3974855a216f56dc660fac66f081e97380d07fe81377a2 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=e45aaebf2fd8a9ebbee5212ea9c6f32d168207a486ebe3dbcc6b115ffbdef091"
     },
     "probe-257-pr-state-window-start-r0": {
       "line": "PROBE name=pr-state exit=0 sha=ce2e8943f842dd7d2bed076a624f8e9c732727557397ee99985a198c021b587d cmd=116a8fb9693c348e67bd837fe9fd719196d385e176259a98379e31688ed2b057 json={\"now\":\"2026-10-03T17:39:56Z\",\"headRefName\":\"feat/issue-257\",\"headRefOid\":\"a996535df7d4c4b7b66f0ffa37c7a503c78b5990\",\"bodyDigest\":\"5a0fdef5ceaa\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-03T17:29:04Z\",\"commitCount\":2,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false,\"nonce\":\"a1b2c3d4e5f60718\",\"forgeable\":false}",
@@ -374,6 +368,8 @@
       "probe:pr-write:haiku",
       "probe:git-rev-list-count:haiku",
       "probe:git-rev-list-count:haiku",
+      "probe:preflight:haiku",
+      "probe:preflight:haiku",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "acceptance-open-lgtm:0",
@@ -404,9 +400,9 @@
       "probe-257-pr-write-run-state-review-r0",
       "probe-257-git-rev-list-count-worktree-behind-206-r0",
       "probe-257-git-rev-list-count-worktree-behind-206-r0",
-      "preflight-257-206-0",
+      "probe-257-preflight-review-206-r0",
       "nick-preflight-fix-257-206",
-      "preflight-257-206-1",
+      "probe-257-preflight-review-206-r1",
       "probe-257-pr-state-window-start-r0",
       "morgan-pr-257-206-r0",
       "probe-257-pr-state-window-end-r0",

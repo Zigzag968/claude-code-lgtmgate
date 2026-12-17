@@ -45,14 +45,9 @@
       "line": "PROBE name=git-rev-list-count exit=0 sha=b2a3f297f6c0e5cffebeb9ce3c42f49e905d537abd4f7225609db8864c78ce1b cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}",
       "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=b2a3f297f6c0e5cffebeb9ce3c42f49e905d537abd4f7225609db8864c78ce1b cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
     },
-    "preflight-123-42-0": {
-      "pass": true,
-      "issues": [
-        "pre-existing failure: tests.test_a::test_old_1",
-        "pre-existing failure: tests.test_a::test_old_2"
-      ],
-      "failedChecks": [],
-      "testCommandRun": "_"
+    "probe-123-preflight-review-42-r0": {
+      "line": "PROBE name=preflight exit=0 sha=ff6906228448539ef3e2ee2d14f96c1f2cf37f9b5b69d7714e1d175205cbfa09 cmd=6e90c1fcdcae758c607305f7e9aff9db5453de9d205dcb56663beaef88c6d9f1 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[\"pre-existing failure: tests.test_a::test_old_1\",\"pre-existing failure: tests.test_a::test_old_2\"],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=13bc6a2c35829a64ee94b764066d212eeab911f498722e9d6605710cd5e526c5"
     },
     "probe-123-pr-state-window-start-r0": {
       "line": "PROBE name=pr-state exit=0 sha=06729375f3252fc4c279f09d67b138e60c0cb104bf8194e051813b7f0f8056a6 cmd=135ceb5cc0710f635277c8f5f27694718403cdcb6c3cc0d6f68511529e9556fa json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"feat/issue-123\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":1,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false,\"files\":[\"report.txt\"]}",
@@ -124,6 +119,7 @@
       "probe:git-rev-list-count:haiku",
       "probe:pr-write:haiku",
       "acceptance-synced:0",
+      "probe:preflight:haiku",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "probe:pr-write:haiku",
@@ -143,7 +139,7 @@
       "probe-123-preflight-branch-r0",
       "probe-123-git-rev-list-count-worktree-behind-42-r0",
       "probe-123-pr-write-list-sync-r0",
-      "preflight-123-42-0",
+      "probe-123-preflight-review-42-r0",
       "probe-123-pr-state-window-start-r0",
       "morgan-pr-123-42-r0",
       "probe-123-pr-state-window-end-r0",
@@ -151,29 +147,6 @@
       "probe-123-pr-state-merge-r0",
       "probe-123-lines-ready-replay-r1",
       "probe-123-pr-write-run-state-ready-r0"
-    ],
-    "promptIncludes": [
-      {
-        "label": "preflight-123-42-0",
-        "nth": 0,
-        "includes": [
-          "Judge check 3 by test NAME, not by raw exit status",
-          "Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log",
-          "otherwise testCommandRun is report-only and never changes the verdict",
-          "run-configured.cjs' baseline --worktree"
-        ]
-      }
-    ],
-    "promptExcludes": [
-      {
-        "label": "preflight-123-42-0",
-        "nth": 0,
-        "excludes": [
-          "exit status only",
-          "forensics only",
-          "bash scripts/baseline.sh"
-        ]
-      }
     ]
   }
 }

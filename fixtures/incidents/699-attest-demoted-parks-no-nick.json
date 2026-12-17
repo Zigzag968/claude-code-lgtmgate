@@ -192,17 +192,9 @@
         "verify": ""
       }
     ],
-    "preflight-624-693-0": {
-      "pass": true,
-      "issues": [
-        "_",
-        "_",
-        "_",
-        "_",
-        "_"
-      ],
-      "testCommandRun": "_",
-      "failedChecks": []
+    "probe-624-preflight-review-693-r0": {
+      "line": "PROBE name=preflight exit=0 sha=af41c31d77ae8afca88250efb994e3f7f4e8119670d1d32d0f200db9097244c6 cmd=3721a70fc8d7e9d711cb4c3c77b6f70b798a62ce3e6e4c5438204d84b26c3c27 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[\"_\",\"_\",\"_\",\"_\",\"_\"],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=67012253f55ce8e34063e6aecf74d32c2029efbc5656d43e700697d30b6f97fb"
     },
     "probe-624-pr-state-window-start-r0": [
       {
@@ -308,6 +300,7 @@
       "probe:pr-write:haiku",
       "probe:git-rev-list-count:haiku",
       "probe:git-rev-list-count:haiku",
+      "probe:preflight:haiku",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
@@ -345,7 +338,7 @@
       "probe-624-pr-write-run-state-review-r0",
       "probe-624-git-rev-list-count-worktree-behind-693-r0",
       "probe-624-git-rev-list-count-worktree-behind-693-r0",
-      "preflight-624-693-0",
+      "probe-624-preflight-review-693-r0",
       "probe-624-pr-state-window-start-r0",
       "probe-624-pr-state-window-start-r0",
       "morgan-pr-624-693-r0",

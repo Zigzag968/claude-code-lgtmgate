@@ -307,7 +307,7 @@ review() {
   elif grep -qF -e 'OSStatus -26276' -e 'problem confirming the ssl certificate' -e 'tls: failed to verify certificate' -e 'x509' -e 'SSLCertVerificationError' "$tout" "$terr" 2>/dev/null \
     && grep -qF -e 'ModuleNotFoundError' -e 'No module named' -e 'Cannot find module' -e 'ImportError' "$tout" "$terr" 2>/dev/null; then
     hard_ok=0; check3="tls-deps"
-    add_issue "sandbox-tls-deps-missing: the suite fails on a missing module (ModuleNotFoundError, No module named, Cannot find module or ImportError) and its output carries a sandbox TLS signature (OSStatus -26276, x509, certificate verify failed): the dependency install was blocked by the sandbox, so the dependencies are missing. Nothing to fix in the code; the Lead decides about the environment. See docs/consumer-reference.md, entry sandbox-tls-deps-missing."
+    add_issue "sandbox-tls-deps-missing: the suite fails on a missing module (ModuleNotFoundError, No module named, Cannot find module or ImportError) and its output carries a sandbox TLS signature (OSStatus -26276, problem confirming the ssl certificate, tls: failed to verify certificate, x509 or SSLCertVerificationError): the dependency install was blocked by the sandbox, so the dependencies are missing. Nothing to fix in the code; the Lead decides about the environment. See docs/consumer-reference.md, entry sandbox-tls-deps-missing."
   else
     # a red suite: no baseline -> fail; baseline -> the conservative match of the failure lines
     local suite_rc="$RC" baseline_cmd="" config="$wt/.claude/pipeline.config.json" tail20

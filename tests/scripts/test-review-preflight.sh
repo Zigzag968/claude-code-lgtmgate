@@ -163,7 +163,7 @@ FIXTURE="$REPO_DIR/fixtures/incidents/613-review-preflight-sandbox-tls.json"
 suite 1 $'pip install failed: SSLCertVerificationError(OSStatus -26276)\nModuleNotFoundError: No module named \'ci_no_such_module\'\n'
 want="$(run | jq -c '.check3Seconds = 0')"
 if [ -f "$FIXTURE" ]; then
-  got="$(node -e 'const f=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=Object.values(f.calls).find(v=>v&&v.line);const m=c.line.match(/^PROBE [^ ]+ [^ ]+ (.*)$/);process.stdout.write(m?m[1]:"no-match")' "$FIXTURE" 2>/dev/null)"
+  got="$(node -e 'const f=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=f.calls[Object.keys(f.calls).find(k=>k.includes("-preflight-review-"))];const i=c.line.indexOf(" json=");process.stdout.write(i<0?"no-match":c.line.slice(i+6))' "$FIXTURE" 2>/dev/null)"
   check "fixture-613-answer-equals-the-script-answer" "$want" "$got"
 else
   check "fixture-613-present" "present" "absent"

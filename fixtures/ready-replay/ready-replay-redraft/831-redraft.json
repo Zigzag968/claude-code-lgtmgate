@@ -103,13 +103,9 @@
         "prNumber": 42
       },
       "calls": {
-        "preflight-123-42-0": {
-          "pass": false,
-          "issues": [
-            "_"
-          ],
-          "failedChecks": [],
-          "testCommandRun": "_"
+        "probe-123-preflight-review-42-r0": {
+          "line": "PROBE name=preflight exit=0 sha=3eb88c52bd5647a6caab985ab6a68b836e02928b1d56ca3ba47a0e922b3c7e07 cmd=6e90c1fcdcae758c607305f7e9aff9db5453de9d205dcb56663beaef88c6d9f1 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":false,\"issues\":[\"_\"],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+          "verify": "VERIFY ok linesha=0639786fb6a344805f3a8ae32fb183e02cbcde052fd701e827bcbc88ebbc66f6"
         },
         "morgan-pr-123-42-r0": {
           "verdict": "LGTM",
@@ -134,10 +130,9 @@
           ]
         },
         "nick-preflight-fix-123-42": "_",
-        "preflight-123-42-1": {
-          "pass": true,
-          "issues": [],
-          "testCommandRun": "_"
+        "probe-123-preflight-review-42-r1": {
+          "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=6e90c1fcdcae758c607305f7e9aff9db5453de9d205dcb56663beaef88c6d9f1 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+          "verify": "VERIFY ok linesha=8619cfd55073cf612370712f19d91a44d8a0c8d00fdddb788e7bbd7d933998c0"
         },
         "probe-123-lines-plugin-version-r0": {
           "line": "PROBE name=lines exit=0 sha=4404d1779f84640da8cc12956741b1f3dc822de119714dc10643cb25f55649a5 cmd=4ecc52a6072c98feaf1a76e8937f1ee538d8dcf775794e2cca42c443ee2a2818 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
@@ -216,10 +211,10 @@
           "probe-123-preflight-branch-r0",
           "probe-123-git-rev-list-count-worktree-behind-42-r0",
           "probe-123-pr-write-list-sync-r0",
-          "preflight-123-42-0",
+          "probe-123-preflight-review-42-r0",
           "probe-123-pr-write-redraft-r0",
           "nick-preflight-fix-123-42",
-          "preflight-123-42-1",
+          "probe-123-preflight-review-42-r1",
           "probe-123-pr-state-window-start-r0",
           "morgan-pr-123-42-r0",
           "probe-123-pr-state-window-end-r0",
