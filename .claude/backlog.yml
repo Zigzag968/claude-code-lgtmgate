@@ -2,6 +2,8 @@
 # apply GitHub-label writes for proposals already accepted by triage-check).
 contract: 1
 mode: write-supervised
+# Intake and ready are read from the native issue status; rollback is `status_source: labels`.
+status_source: native
 # v1 refactor (2026-09-30, decision by the maintainer): scripted promotion to exec:agent is allowed
 # for issues already triaged in the plan; the triage-check still validates every proposal.
 promotion: checked
@@ -11,7 +13,7 @@ exec_gating: triage
 repo: Zigzag968/claude-code-lgtmgate
 labels:
   type: [bug, feature, tech-debt, docs, epic]
-  status: [inbox, needs-info, ready]
+  status: [inbox, needs-info, ready, needs-decision, run-failed]
   priority: ["0", "1", "2"]
   exec: [agent, human]
   size: [S, M, L]
@@ -23,9 +25,7 @@ label_colors:
   exec: "0e8a16"
   size: "fbca04"
 roles:
-  intake: inbox
   waiting: needs-info
-  ready: ready
   epic: epic
   bug: bug
   split: [L]
