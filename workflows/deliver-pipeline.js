@@ -43,7 +43,7 @@ export const meta = {
 // | `maxAuditRoundsOverrideReason` | required non-empty string whenever maxAuditRounds > 2; ignored (trimmed to '') otherwise. See "HARD CEILING" above. |
 // | `architectureDecisionApproved` | asserts the design-step-trigger's architecture-only pass (see Theo's design-step signals below) already happened and was approved, so the design-step gate does not require proceedThrough:'plan' on this launch. Also required (#208) on an entryStage='dev'\|'review' launch whose `planText` announces a declared one-way-door kind: the entry answers design-step-required otherwise, and also when `planText` is blank on a repo that declares kinds or paths (the door cannot be read). The entry also stops (#221) on a `design-step: required` line and on a `targetFiles:` line matching `oneWayDoorPaths`. |
 // | `maxPlanAmendRounds` | optional, DEFAULT 0 (issue #97): dark-launch kill-switch for routing a Morgan-classified PLAN defect (as opposed to a code defect) back to Sam for a plan amendment instead of forever re-dispatching Nick against a frozen, unfixable plan. 0 (the shipped default) is SHADOW MODE — Morgan's itemOwners classification is still computed and traced (`plan-route-shadow:<round>`), but every item is still routed to Nick as a code defect, so the off-path behaviour is byte-for-bit identical to before #97. Must be a non-negative integer; a non-integer or negative value throws. Flipped by the human only after observing shadow-mode `trace` evidence that the classification is trustworthy. |
-// | `simulate` | test fixture object; the only key the engine reads is `simulate.probes`, a map keyed by seam name (agent mocks sam/mia/nick/morgan/theo/audit/planCheck/preflight, parsed-value probes such as alreadyDoneCheck (the already-done facts, no agent behind it)/headSha/prBody/mergeState/behindCount, agentTypeUnresolved, branchCheckRaw, ...). When set, no real agent is spawned and the trace is still recorded. The translation from the suite's flat keys to `probes` and every default live in run() of the flow suite (scripts/run-flow-suite.cjs runs it); the engine carries no `??` default on a seam. `simulate.probes[<role>] = 'DIE'` (the literal string) is the plain-death lever for a role, since `null` is nullish. An object value of `sam` is a per-attempt map of partial Sam returns (the plan-verification attempt, or the review round of a plan amendment), keyed like `planCheck`'s (#182). |
+// | `simulate` | test fixture object; the only key the engine reads is `simulate.probes`, a map keyed by seam name (agent mocks sam/mia/nick/morgan/theo/audit/planCheck, parsed-value probes such as alreadyDoneCheck (the already-done facts, no agent behind it)/preflight (the review preflight's parsed answer per call, #613)/headSha/prBody/mergeState/behindCount, agentTypeUnresolved, branchCheckRaw, ...). When set, no real agent is spawned and the trace is still recorded. The translation from the suite's flat keys to `probes` and every default live in run() of the flow suite (scripts/run-flow-suite.cjs runs it); the engine carries no `??` default on a seam. `simulate.probes[<role>] = 'DIE'` (the literal string) is the plain-death lever for a role, since `null` is nullish. An object value of `sam` is a per-attempt map of partial Sam returns (the plan-verification attempt, or the review round of a plan amendment), keyed like `planCheck`'s (#182). |
 // | `stamp` | optional epoch ms of the run (the harness bans an argless `new Date()`, which breaks resume): read by the already-done guard's future-merged check, the artifact-floor fallback and the preflight probes' `--stamp`; absent -> each degrades gracefully. It also seeds the nonce of the fenced brief and plan blocks (fenceText); absent -> the nonce is bound to the text alone. |
 // | `title` | optional string, at most 80 bytes, no newline (#545): the issue title shortened by the Lead. Read by the expansion hook for the launch file name and description (scripts/lib/launch-file.cjs); the engine only validates it (`launch-argument-invalid`). |
 // | `parallel` | optional array of at most 10 distinct positive integers, never the run's own issue (#545): the launches in flight next to this one. Rendered as `parallel:` in the Theo, Sam and Nick prompts; the hook compares it with the active runs as an advisory. Shape only: a pull request number cannot be told from an issue offline. |
@@ -88,9 +88,9 @@ export const meta = {
 // mechanisms below. Agent-death guard: every callAgent site that can throw
 // or return null/undefined is wrapped in `callAgentSafe`, which routes the death through the
 // pure `agentDeathRouting()` — retry once for side-effect-free roles (provision, theo, mia,
-// sam, planCheck, audit, preflight), else return a terminal, resumable
+// sam, planCheck, audit), else return a terminal, resumable
 // `{ status: '<stage>-died', resumable: true }` outcome (`provision-died`, `diagnose-died`,
-// `plan-died`, `plan-check-died`, `plan-audit-died`, `dev-died`, `preflight-died`). `nick` is
+// `plan-died`, `plan-check-died`, `plan-audit-died`, `dev-died`). `preflight-died` is no longer an agent death: the review preflight is a script probe (#613). `nick` is
 // NEVER retried — it commits, pushes and opens the pull request, so a respawn after a
 // schema-only failure risks a duplicate PR; `morgan` keeps its own pre-existing `null`-result contract via
 // `callMorganGuarded` (a thrown Morgan death is caught there and folded into the same `null` →
@@ -142,7 +142,7 @@ log(BUILD_STAMP)
 // templates/test-deliver-pipeline.js (and in every consumer's copied suite), so prepending to
 // it would be a breaking return-shape contract change. `buildStamp` is a new field no
 // assertion reads (every eq() in the suite is field-level; none deep-equals the return).
-// nickPromptPreview (#61) — simulate-only, same idiom as preflightPromptPreview/prBodyPreview
+// nickPromptPreview (#61) — simulate-only, same idiom as preflightFixPromptPreview/prBodyPreview
 // below: lets the flow tests assert the composed Nick brief (notably the resolved worktree root)
 // without exposing prompt text outside simulate runs.
 let nickPromptPreview = null
@@ -389,9 +389,9 @@ if (auditBudgetOverridden && !auditBudgetOverrideReason) {
     `round(s) (plan-audit.md: "Audit budget is 2 rounds, never extended" / "Escalation is decided ` +
     `by RISK CLASS, not by count"). An escalation is a routing event, not a signal to keep looping.`)
 }
-// #70 — gates HARD preflight check 1 (see preflightPrompt below). ENUM, never interpolated:
+// #70 — gates HARD preflight check 1 (see reviewPreflightArgv below). ENUM, never interpolated:
 // the value only SELECTS a fixed literal check line, so it is NOT part of the
-// TRUSTED-OPERATOR raw-interpolation surface that preflight.envNote belongs to.
+// operator-text surface that preflight.envNote belongs to.
 const environmentSymlink = config.preflight?.envSymlink ?? 'required'
 if (!['required', 'forbidden', 'ignore'].includes(environmentSymlink)) {
   throw new Error(`Invalid preflight.envSymlink: ${JSON.stringify(environmentSymlink)} (must be 'required' | 'forbidden' | 'ignore')`)
@@ -519,18 +519,18 @@ const provisionLinks = config.provision?.extraLinks || []
 const canonicalStringBan = config.preflight?.canonicalStringBan || []
 // preflight.envNote: free-form, run-specific environment constraints from the Lead (e.g. "the browser
 // binary is not installed on this machine — the browser-driven suite is expected to skip").
-// Injected VERBATIM at the head of the preflight prompt so it applies to every check, notably the
-// HARD test-command check 3. Absent -> the prompt is byte-identical to the pre-existing baseline (the
-// HARD/ADVISORY split is informed, never weakened).
-// TRUSTED-OPERATOR input, injected unescaped ahead of the hard checks — same exposure class as
-// `commands.test` / `regressionGuard.baselineCmd`: a config value that reaches an agent as
-// authoritative instruction text, never sanitized or escaped by this file. See README.md
-// "How it stays generic" and MAINTAINING.md for the full consumer-facing trust warning.
+// A HINT, never an instruction (#613): no script reads it and no check is decided by it. It is appended, as an
+// ENVIRONMENT HINT, to the prompts of the agents that still run commands (the Nick preflight fix and the Morgan
+// regression guard), never to a script argv. Every command runs as written and its real result is reported.
+// TRUSTED-OPERATOR input, interpolated unescaped into those two prompts — same exposure class as
+// `commands.test` / `regressionGuard.baselineCmd`: a config value that reaches an agent as text, never sanitized or
+// escaped by this file. See docs/consumer-reference.md (preflight.envNote), README.md "How it stays generic" and MAINTAINING.md.
 const environmentNote = (config.preflight?.envNote || '').trim()
-// Detection, never a control: this changes nothing about whether envNote reaches the agent — it
-// is a forensics trail only, truncated so it cannot duplicate a secret into the run journal or
-// flood it (no hashing primitive is reachable here without a module import, which this slice forbids).
-if (environmentNote) log(`Preflight: operator ENVIRONMENT NOTE injected (${environmentNote.length} chars): ${environmentNote.slice(0, 120)}${environmentNote.length > 120 ? '…[truncated]' : ''}`)
+const environmentHint = environmentNote
+  ? `ENVIRONMENT HINT (from the Lead, advisory only: it never makes a check pass or be skipped; run every command as written and report the real result): ${environmentNote}\n`
+  : ''
+// Forensics trail only, truncated so it cannot duplicate a secret into the run journal or flood it.
+if (environmentNote) log(`Preflight: operator ENVIRONMENT HINT passed to the Nick fix and the regression guard (${environmentNote.length} chars): ${environmentNote.slice(0, 120)}${environmentNote.length > 120 ? '…[truncated]' : ''}`)
 // Stack is a property of the repo, not of a run — no per-run arg. Absent -> the audit
 // prompt tells the auditor to infer it from the worktree.
 const auditStack = config.stack || ''
@@ -2099,28 +2099,6 @@ const PLAN_AUDIT = {
   },
 }
 
-const PREFLIGHT = {
-  type: 'object',
-  required: ['pass'],
-  properties: {
-    pass: { type: 'boolean' },
-    issues: { type: 'array', items: { type: 'string' } },
-    testCommandRun: { type: 'string', description: 'Check-3 test command as actually executed, verbatim (drift forensics)' },
-    failedChecks: {
-      type: 'array',
-      description: 'Check 5: one entry per required check in FAILURE state (#132); the engine folds it into issues',
-      items: {
-        type: 'object',
-        properties: {
-          name: { type: 'string' },
-          step: { type: 'string', description: 'Failing step name as printed by gh run view --log-failed' },
-          logTail: { type: 'string', description: 'last failing lines of the check log, verbatim' },
-        },
-      },
-    },
-  },
-}
-
 const DIAGNOSIS = {
   type: 'object',
   required: ['confirmed', 'evidence'],
@@ -3080,7 +3058,7 @@ function auditConvergenceNote(auditTrace) {
 // next reader.
 function agentDeathRouting(role, attempt, maxAttempts = 2) {
   const RETRY_SAFE = new Set([
-    'provision', 'theo', 'mia', 'sam', 'planCheck', 'audit', 'preflight', 'probe',
+    'provision', 'theo', 'mia', 'sam', 'planCheck', 'audit', 'probe',
   ])
   // probe is RETRY_SAFE: side-effect free, probe-run.cjs reuses the stored record on a retry (#82)
   const statusTable = {
@@ -3090,7 +3068,6 @@ function agentDeathRouting(role, attempt, maxAttempts = 2) {
     planCheck: 'plan-check-died',
     audit: 'plan-audit-died',
     nick: 'dev-died',
-    preflight: 'preflight-died',
     morgan: 'review-died',
   }
   const a = Number.isInteger(attempt) ? attempt : 1
@@ -3136,10 +3113,6 @@ function simFixture(role, round = 0, pullRequestNumber = null) {
       testsPass: nickFx.testsPass ?? true,
       summary: nickFx.summary ?? '(sim)',
     }
-  }
-  if (role === 'preflight') {
-    const f = simulate.probes?.preflight?.[round]
-    return f ?? { pass: true, issues: [] }
   }
   if (role === 'morgan') {
     const m = simulate.probes?.morgan?.[round]
@@ -3870,7 +3843,7 @@ function replayBoxLines(items, codes) {
 // --- readyReplay:end ---
 
 // `lead` (#823): one bare command the agent runs before the two probe-run commands, on the first attempt only.
-async function probe(name, command, { label, round = 0, onFail, noReuse = false, gateCmd: gateCommand = false, b64 = false, lead } = {}) {
+async function probe(name, command, { label, round = 0, onFail, noReuse = false, gateCmd: gateCommand = false, b64 = false, lead, bashTimeoutMs } = {}) {
   if (!isSafeProbeToken(name) || !isSafeProbeToken(label)) {
     throw new Error(`probe: unsafe name/label (${JSON.stringify(name)} / ${JSON.stringify(label)})`)
   }
@@ -3888,9 +3861,12 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined, call })
   const typedAsGiven = 'without editing or re-quoting them. Each command is one line and nothing follows its last character'
   const asGiven = `from the worktree "${worktreePath}", ${typedAsGiven}`
+  // #613: the review preflight runs the suite behind command 1, so that call needs the Bash timeout of its own (the default is 120 s)
+  const runTimeout = bashTimeoutMs === undefined ? '' : `Run command 1 with the Bash timeout set to ${Number(bashTimeoutMs)}. `
   const promptFor = (pair) =>
     `Run EXACTLY these two commands once each, in this order, ${asGiven}:\n\n` +
     `1. ${pair.run}\n2. ${pair.verify}\n\n` +
+    `${runTimeout}` +
     `The first prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
     `The second prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
     `Never judge or retry; if a command printed no such line, answer "" for that field.`
@@ -3901,6 +3877,7 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
       `Command 0 is typed exactly as written, with no \`cd\`; commands 1 and 2 run from the worktree "${worktreePath}". ` +
       `Run command 0 with the Bash timeout set to 600000; run commands 1 and 2 even if command 0 fails or is refused:\n\n` +
       `0. ${lead}\n1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
+      `${runTimeout}` +
       `Command 1 prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
       `Command 2 prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
       `Never judge or retry; if a command printed no such line, answer "" for that field.`
@@ -4072,27 +4049,37 @@ async function planReferenceFor(textInHand) {
 }
 
 // preflightProbe (#83): the pre-Dev / branch-guard reads as ONE probe (scripts/runtime/preflight.sh, parser
-// `preflight`). mode 'dev' | 'branch'; returns the parsed object, or null on any failure (fail-open,
-// like the reads it replaces); a failure after the probe's one retry leaves a `probe-failed:preflight:<mode>:<reason>`
-// trace entry (#701), the fail-open itself is unchanged. The script sits next to probe-run.cjs.
+// `preflight`). mode 'dev' | 'branch' | 'already-done' | 'review'; returns the parsed object, or null on any failure
+// (fail-open for dev, branch and already-done, like the reads they replace); a failure after the probe's one retry leaves a
+// `probe-failed:preflight:<mode>:<reason>` trace entry (#701). The mode `review` (#613) is the review gate and fails CLOSED: the
+// caller ends `preflight-died` on a null, and a script answer `checkFailed:true` leaves `probe-failed:preflight:review:<class>`.
+// `options` ({ bashTimeoutMs, round }) goes to probe(). The script sits next to probe-run.cjs.
 const probeScriptPath = (file) => {
   const runPath = config.probeRunPath ?? (pluginRoot ? pluginRoot + '/scripts/runtime/probe-run.cjs' : worktreePath + '/scripts/runtime/probe-run.cjs')
   return runPath.slice(0, runPath.lastIndexOf('/') + 1) + file
 }
 
-async function preflightProbe(modeName, label, argv) {
+async function preflightProbe(modeName, label, argv, options = {}) {
+  const closed = modeName === 'review'
+  const outcome = closed ? 'the review gate fails closed' : 'fail-open'
   try {
     const script = probeScriptPath('preflight.sh')
     const command = 'bash ' + shellSingleQuote(script) + ' ' + modeName + ' ' + argv.map(shellSingleQuote).join(' ')
     const r = await probe('preflight', command, {
       label,
       noReuse: true,   // live state: a stored record from an earlier launch must never answer (#83)
-      onFail: (reason) => { trace.push(`probe-failed:preflight:${modeName}:${reason}`); log(`preflight probe (${modeName}): ${reason} — fail-open`); return null },
+      ...options,
+      onFail: (reason) => { trace.push(`probe-failed:preflight:${modeName}:${reason}`); log(`preflight probe (${modeName}): ${reason} — ${outcome}`); return null },
     })
+    if (closed && r && r.json && r.json.mode === 'review' && r.json.checkFailed === true) {
+      trace.push(`probe-failed:preflight:review:${r.json.error || 'check-failed'}`)
+      log(`preflight probe (review): the script could not judge (${r.json.error || 'check-failed'}) — ${outcome}`)
+      return null
+    }
     return r && r.json && !r.json.error && r.json.mode === modeName ? r.json : null
   } catch (error) {
     trace.push(`probe-failed:preflight:${modeName}:threw`)
-    log(`preflight probe (${modeName}) failed (${error.message}) — fail-open`)
+    log(`preflight probe (${modeName}) failed (${error.message}) — ${outcome}`)
     return null
   }
 }
@@ -4107,6 +4094,37 @@ async function alreadyDoneGuard() {
     return fixture === 'DIE' || fixture == null ? null : fixture
   }
   return await preflightProbe('already-done', 'already-done', ['--worktree', worktreePath, '--issue', String(issue), '--branch', expectedBranchName, '--repo', repository || ''])
+}
+
+// reviewPreflight (#613): the checks before Morgan (env symlink, staged files, the unit suite, banned strings, CI checks) as ONE
+// preflight probe in mode `review`, run by scripts/runtime/preflight.sh; no agent judges anything. Returns the parsed answer
+// ({pass, issues, failedChecks, check3, check3Seconds}) or null when the probe failed or the script could not judge: the caller
+// ends `preflight-died` on a null (fail-closed, unlike the other modes). Under simulate, `simulate.probes.preflight[<call>]` is the
+// parsed value itself ('DIE', or the whole key 'DIE', -> null; absent -> a pass).
+// The suite runs behind command 1 of the probe, so the probe asks for the Bash timeout below; the script holds the suite and the
+// baseline to one shared deadline under it.
+const REVIEW_PROBE_BASH_TIMEOUT_MS = 600000
+const REVIEW_DEADLINE_SECONDS = 540
+// --- reviewPreflight:start --- (pure & self-contained — keep extractable by the flow suite)
+// The argv of `preflight.sh review`. The environment note is never part of it (a hint, not an input of any check).
+function reviewPreflightArgv({ worktreePath: worktree, pr: prNumber, issue: issueNumber, baseBranch: base, repository: repo, environmentSymlink: symlink, canonicalStringBan: bans, deadline, stamp: launchStamp }) {
+  const argv = ['--worktree', worktree, '--pr', String(prNumber), '--issue', String(issueNumber), '--base', base, '--repo', repo || '', '--env-symlink', symlink]
+  for (const literal of Array.isArray(bans) ? bans : []) {
+    if (typeof literal === 'string' && literal !== '') argv.push('--ban', literal)
+  }
+  argv.push('--deadline', String(deadline), '--stamp', String(launchStamp ?? ''))
+  return argv
+}
+// --- reviewPreflight:end ---
+async function reviewPreflight(prNumber, callCount) {
+  if (simulate) {
+    const fixtures = simulate.probes?.preflight
+    if (fixtures === 'DIE') return null
+    const fixture = fixtures?.[callCount]
+    return fixture === 'DIE' || fixture === null ? null : (fixture ?? { pass: true, issues: [] })
+  }
+  const argv = reviewPreflightArgv({ worktreePath, pr: prNumber, issue, baseBranch, repository, environmentSymlink, canonicalStringBan, deadline: REVIEW_DEADLINE_SECONDS, stamp })
+  return await preflightProbe('review', `review-${prNumber}`, argv, { bashTimeoutMs: REVIEW_PROBE_BASH_TIMEOUT_MS, round: callCount })
 }
 
 // prWrite (E2.6a, #85): every PR/issue/project WRITE of the review phase as ONE probe (scripts/runtime/pr-write.sh,
@@ -5992,7 +6010,7 @@ if (after('review', entryStage)) {
   const guardTestRun = commands.test ? `the line \`${configuredLine('test', pr)}\`` : `\`${testCommand}\``
   const guardNotRunRule =
     ` NOT-RUN RULE (regression guard): if the session refuses a script line (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, the guard did NOT run: verdict REQUIRED_CHANGES, the FIRST items entry \`regression-guard-not-run: <the refusal text, verbatim>\`, and try no other form (never a silent pass).${instructionRefusalRule} `
-  const regressionGuardStep = baselineCommand
+  const regressionGuardCore = baselineCommand
     ? `run the REGRESSION GUARD as a baseline SET-DIFF (no checkout/stash beyond what the command does):\n` +
       `  1) capture the ${baseBranch} baseline by running this exact line (the script exports WORKTREE and BASE_BRANCH itself and runs the configured command that writes the baseline test log; the command it shows on stderr is information only, never run it yourself):\n     ${configuredLine('baseline', pr)}\n` +
       `  2) list the files the PR adds, which survive the baseline overlay: \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`\n` +
@@ -6001,22 +6019,8 @@ if (after('review', entryStage)) {
       `  BRANCH-ONLY-FILES RULE (mandatory): \`git checkout origin/${baseBranch} -- .\` overlays baseline content but does NOT delete files the PR adds, so a brand-new test file ALSO executes during baseline capture and its failures land in the baseline log. A failing/erroring test whose SOURCE FILE appears in the step-2 added-files list is NEW, regardless of whether its name appears in the baseline log.\n` +
       `  A failure/error may be dismissed as 'pre-existing' ONLY if BOTH hold: its EXACT fully-qualified test name appears in the baseline log AND its source file is NOT in the step-2 added-files list — and you MUST cite both the baseline line and the added-files check. You MUST actually run both suites; do NOT grep test-function counts as a substitute.${guardNotRunRule}`
     : `run the unit suite via ${guardTestRun} and treat ANY failing or erroring test as REQUIRED_CHANGES (no regression baseline configured; do NOT grep test-function counts as a substitute).${commands.test ? guardNotRunRule : ' '}`
-
-  // Preflight check 3 — same set-diff rule as the regression guard, stated once (#617): a red whose
-  // failing names are all in the baseline log is pre-existing and must not park every PR.
-  // #867: check 3 runs the configured commands through scripts/runtime/run-configured.cjs, which reads them from the
-  // worktree configuration; the model types one short line and never the configured command text.
-  const check3NotRunRule =
-    `NOT-RUN RULE (either script line of check 3, test or baseline): if the session refuses that Bash call (a message such as \`Refusing to run\` or \`too complex to verify\`) or the first stderr line of the script starts with \`run-configured: refused\`, check 3 did NOT run: set pass:false, make the FIRST issues[] entry \`${CHECK3_NOT_RUN} <the refusal text, verbatim>\` (never a test name), and try no other form.${instructionRefusalRule}\n`
-  const check3BaselineRule = baselineCommand
-    ? `BASELINE RULE: run the baseline capture line below (the script exports WORKTREE and BASE_BRANCH itself). ` +
-      `The baseline log is that line's output, or the file written by the command that the script shows on stderr ` +
-      `(the line starting \`run-configured: baseline command\`: information only, never run it yourself); ` +
-      `then DIFF the failing-name SET of the test command against that baseline log. Check 3 FAILS only if a failing or erroring test name is ABSENT from the baseline log, ` +
-      `or its source file is in \`git -C "${worktreePath}" diff --name-only --diff-filter=ACR origin/${baseBranch}...HEAD\`. ` +
-      `Failures whose exact name is in the baseline log (and not in that list) are PRE-EXISTING: check 3 PASSES and each is listed in issues[] as advisory \`pre-existing failure: <name>\`.\n` +
-      `${configuredLine('baseline', pr)}\n`
-    : `BASELINE RULE: no regression baseline is configured (regressionGuard.baselineCmd is empty), so any failing or erroring test fails check 3.\n`
+  // #613: the operator's environment note reaches the regression guard as a hint only (it never excuses a failing test)
+  const regressionGuardStep = regressionGuardCore + (environmentHint ? ` ${environmentHint.trim()}` : '')
 
   // Artifact-proof gate — lane-agnostic, shared by both Morgan prompts below (initial +
   // loop). Post-mortem (real incident): only a PREVIOUS-day report was on disk while the box claimed a
@@ -6077,93 +6081,6 @@ if (after('review', entryStage)) {
   // Pre-Morgan preflight gate (item 4) — runs before each Morgan call.
   // Returns true when checks pass; returns { status: 'preflight-stuck', ... } after 2 failures.
   let preflightCallCount = 0
-  let preflightPromptPreview = null   // simulate-only: lets the flow tests assert the composed preflight prompt
-  // Report-only forensics: logs what check-3 actually ran, never feeds pass/issues.
-  const logTestCommandRun = (p) => {
-    const ran = String(p?.testCommandRun ?? '').trim()
-    if (!ran) {
-      log('Preflight: no testCommandRun reported — check-3 drift undetectable')
-      return
-    }
-    log(`Preflight check-3 command as run: ${ran}`)
-    if (commands.test) {
-      if (!ran.includes(configuredLine('test', pr))) log('WARNING: preflight check-3 drift — reported command does not contain the script line')
-      return
-    }
-    const head = String(testCommand).split(';')[0].trim()
-    if (head && !ran.includes(head)) log(`WARNING: preflight check-3 drift — reported command does not contain the configured head "${head}"`)
-  }
-  const preflightPrompt = () => {
-    const banPattern = canonicalStringBan.length > 0
-      ? canonicalStringBan.map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
-      : null
-    const hardRange = environmentSymlink === 'ignore' ? '2-3' : '1-3'
-    const p = (
-      // envNote is TRUSTED-OPERATOR input, injected unescaped ahead of the hard checks — this is
-      // detection/documentation, never a control (see the const's own comment above). The note
-      // outranks HARD check 3's own "opaque command" hardening below by wording and by position;
-      // that widening of an existing trust assumption is accepted, not silently shipped.
-      (environmentNote
-        ? `ENVIRONMENT NOTE (from the Lead, authoritative — apply to every command below): ${environmentNote}\n`
-        : '') +
-      `Run pre-Morgan preflight checks on worktree "${worktreePath}" and PR #${pr} ` +
-      `(best-effort; aggregate results into pass/issues):\n` +
-      `HARD checks (local, always enforced):\n` +
-      (environmentSymlink === 'ignore'
-        ? ''
-        : environmentSymlink === 'forbidden'
-          ? `1. test ! -e "${worktreePath}/.env" — env file/symlink MUST be ABSENT (this project runs envless by contract)\n`
-          : `1. test -L "${worktreePath}/.env" — env symlink present\n`) +
-      `2. git -C "${worktreePath}" diff --cached --name-only | head -5 — no stray staged files\n` +
-      (commands.test
-        ? `3. Unit suite still green. Run EXACTLY the one line below, ONCE, with the Bash timeout set to 600000. ` +
-          `The script reads the configured test command and runs it as written: its output and exit code are the suite's own. ` +
-          `Do NOT run the configured test command yourself, nor any other command for this check; do NOT substitute, simplify, split, re-quote or improvise another runner. ` +
-          `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
-          `Report in \`testCommandRun\` the line you ran, verbatim: a line that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
-          `--- BEGIN CHECK-3 COMMAND (run verbatim) ---\n` +
-          `${configuredLine('test', pr)}\n` +
-          `--- END CHECK-3 COMMAND ---\n`
-        : `3. Unit suite still green. Run EXACTLY the configured test command below, ONCE, in ONE shell ` +
-          `whose cwd is "${worktreePath}". The command is OPAQUE to you: do NOT substitute, simplify, split, ` +
-          `re-quote or improvise another runner — a bare \`pytest\` is NOT this command. ` +
-          `Judge check 3 by test NAME, not by raw exit status: exit 0 passes; on a non-zero exit collect the failing and erroring tests by fully-qualified NAME and apply the baseline rule below. ` +
-          `Report in \`testCommandRun\` the command you actually ran, verbatim: a command that is not the block below makes check 3 FAIL, otherwise testCommandRun is report-only and never changes the verdict.\n` +
-          `--- BEGIN TEST COMMAND (run verbatim) ---\n` +
-          `cd "${worktreePath}"\n` +
-          `${testCommand}\n` +
-          `--- END TEST COMMAND ---\n`) +
-      `${check3BaselineRule}` +
-      (commands.test || baselineCommand ? check3NotRunRule : '') +
-      `ADVISORY checks (require live GitHub/gh access):\n` +
-      (banPattern
-        ? `4. gh pr view ${pr}${prFlag} --json body -q .body | grep -iE "${banPattern}" — no banned strings in PR body (fail if match found)\n`
-        : '') +
-      `5. gh pr checks ${pr}${prFlag} --json name,state,link — no required-check FAILURES (PENDING is OK). ` +
-      `For each check in FAILURE state: list \`check '<name>' is in FAILURE state\` in issues, take the run id ` +
-      `from its link (the number after /actions/runs/), run \`gh run view <id> --log-failed\`, and report in ` +
-      `failedChecks one entry { name, step, logTail } (step = the failing step name as printed by gh; logTail = ` +
-      `the last ~40 lines of that output, verbatim). If the log command ITSELF fails (tls/x509/auth/no run id), ` +
-      `keep the name in issues, leave logTail empty, and do NOT set pass:false for that tool failure.\n` +
-      `Checks 4-5 use gh and require live GitHub/TLS access. If the gh command ITSELF fails ` +
-      `(e.g. "tls: failed to verify certificate", "x509", "OSStatus", a network error, an auth error, ` +
-      `or any non-zero exit that is NOT a check result), that is a TOOL failure, not a check failure: ` +
-      `log it in issues as advisory and SKIP the check — do NOT set pass:false for it. ` +
-      `Only set pass:false for checks 4-5 if the gh command SUCCEEDS and returns a real banned string (4) ` +
-      `or a check name in FAILURE state (5).\n` +
-      `Check 3 stays a HARD check: if the suite fails on import/module-not-found errors AND the install or ` +
-      `setup.sh failed earlier with a sandbox TLS signature (see hint below), name the cause explicitly in ` +
-      `issues[] (e.g. "sandbox TLS blocked the dependency install — deps missing") — pass:false is still ` +
-      `correct, skipping the install would not install anything.\n` +
-      `${SANDBOX_INSTALL_HINT}\n` +
-      `Return { pass: bool, issues: string[], failedChecks } where pass=true if HARD checks ${hardRange} all pass AND no ADVISORY ` +
-      `check (4-5) that actually ran found a positive result; an advisory check skipped due to a tool ` +
-      `failure does NOT set pass:false. ` +
-      `Also include testCommandRun, as defined in check 3.`
-    )
-    if (simulate) preflightPromptPreview = p
-    return p
-  }
   // #132 — fold the probe's failedChecks data into issues (deterministic, string ops only).
   // guards:parser-begin
   const FAILED_LOG_TAIL_LINES = 40
@@ -6179,19 +6096,24 @@ if (after('review', entryStage)) {
     return [...base, ...extra]
   }
   // guards:parser-end
+  // #867/#613: a refused call, a suite over the limit and a blocked install are not defects Nick can fix: no Nick call, the run ends preflight-stuck with the label.
+  const NO_FIX_PREFIXES = [CHECK3_NOT_RUN, 'check-3-timeout:', 'sandbox-tls-deps-missing:']
   const runPreflight = async (currentRound) => {
-    const pf = await callAgentSafe(
-      'preflight',
-      preflightPrompt(),
-      { schema: PREFLIGHT, label: `preflight-${issue}-${pr}-${preflightCallCount}`, model: 'haiku' },
-      preflightCallCount,
-    )
-    preflightCallCount++
-    logTestCommandRun(pf)
-    if (isAgentDeath(pf)) {
+    const readReview = async () => {
+      const answer = await reviewPreflight(pr, preflightCallCount)
+      preflightCallCount++
+      if (answer && typeof answer.check3Seconds === 'number') {
+        trace.push(`check3-seconds:${answer.check3Seconds}`)
+        log(`Preflight check 3 took ${answer.check3Seconds}s`)
+      }
+      return answer
+    }
+    const pf = await readReview()
+    // fail-closed: a review probe that could not be read is never a pass
+    if (!pf || pf.checkFailed === true) {
       return finish(STATUS['preflight-died'], { pr, issue, round: currentRound, trace })
     }
-    if (pf?.pass !== false) return true
+    if (pf.pass === true) return true
 
     // Preflight failed — ask Nick to fix mechanical issues, then retry once
     const foldedIssues = foldFailedChecks(pf)
@@ -6207,13 +6129,13 @@ if (after('review', entryStage)) {
       `literally what this PR's diff changes (self-reference-preflight — the running pipeline is the ` +
       `DISPATCH-time snapshot, so it enforces pre-PR gate logic), do not mutate the worktree to satisfy ` +
       `it and do not revert the PR's own change; stop and report it as blocked in your return, so the ` +
-      `second preflight fails and the workflow escalates for the Lead/human.`
+      `second preflight fails and the workflow escalates for the Lead/human.` +
+      (environmentHint ? `\n${environmentHint.trim()}` : '')
     )
     if (simulate) preflightFixPromptPreview = nickFixPrompt
-    // #867: a refused script call is not a defect Nick can fix: no Nick call, the run ends preflight-stuck with the label
-    const notRun = foldedIssues.some((entry) => String(entry).startsWith(CHECK3_NOT_RUN))
-    if (notRun) {
-      log('Preflight check 3 did not run (session guard refusal): skipping the Nick fix, ending preflight-stuck')
+    const noFix = foldedIssues.some((entry) => NO_FIX_PREFIXES.some((prefix) => String(entry).startsWith(prefix)))
+    if (noFix) {
+      log('Preflight check 3 did not judge the suite (refused call, suite over the limit, or a blocked install): skipping the Nick fix, ending preflight-stuck')
       return finish(STATUS['preflight-stuck'], { pr, issue, round: currentRound, issues: foldedIssues, relaunch: { entryStage: 'review', prNumber: pr, planPath }, trace })
     }
     const redraftStop = await redraftBeforeNick({ pr, round: currentRound })
@@ -6228,18 +6150,11 @@ if (after('review', entryStage)) {
       return finish(STATUS['dev-died'], { pr, issue, round: currentRound, trace })
     }
 
-    const pf2 = await callAgentSafe(
-      'preflight',
-      preflightPrompt(),
-      { schema: PREFLIGHT, label: `preflight-${issue}-${pr}-${preflightCallCount}`, model: 'haiku' },
-      preflightCallCount,
-    )
-    preflightCallCount++
-    logTestCommandRun(pf2)
-    if (isAgentDeath(pf2)) {
+    const pf2 = await readReview()
+    if (!pf2 || pf2.checkFailed === true) {
       return finish(STATUS['preflight-died'], { pr, issue, round: currentRound, trace })
     }
-    if (pf2?.pass !== false) return true
+    if (pf2.pass === true) return true
 
     log(`Preflight still failing after retry — escalating as preflight-stuck`)
     return finish(STATUS['preflight-stuck'], { pr, issue, round: currentRound, issues: foldFailedChecks(pf2), relaunch: { entryStage: 'review', prNumber: pr, planPath }, trace })
@@ -6673,7 +6588,6 @@ if (after('review', entryStage)) {
       prBodyPreview,
       guardProbeResult,
       acceptanceSpliceProbe,
-      preflightPromptPreview,
       preflightFixPromptPreview,
       ...(boxesOpen ? { boxesOpen } : {}),
       ...(replayed ? { replay: replayed.replay } : {}),
