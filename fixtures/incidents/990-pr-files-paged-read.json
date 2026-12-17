@@ -1,0 +1,163 @@
+{
+  "name": "990-pr-files-paged-read",
+  "blocks": [
+    "sha256Hex",
+    "frozenList",
+    "prFiles"
+  ],
+  "cases": [
+    {
+      "fn": "prFilesReadCommand",
+      "args": [
+        973,
+        null,
+        0
+      ],
+      "expect": {
+        "returns": "node \"$LGTMGATE_TEMPLATES/pr-files.cjs\" read 973 - 0"
+      }
+    },
+    {
+      "fn": "prFilesReadCommand",
+      "args": [
+        973,
+        2,
+        1,
+        "Zigzag968/claude-code-lgtmgate"
+      ],
+      "expect": {
+        "returns": "node \"$LGTMGATE_TEMPLATES/pr-files.cjs\" read 973 2 1 Zigzag968/claude-code-lgtmgate"
+      }
+    },
+    {
+      "fn": "prFilesReadCommand",
+      "args": [
+        973,
+        1,
+        0,
+        "a b;c"
+      ],
+      "expect": {
+        "returns": "node \"$LGTMGATE_TEMPLATES/pr-files.cjs\" read 973 1 0"
+      }
+    },
+    {
+      "fn": "frozenListPagesHeader",
+      "args": [
+        [
+          "{\"pages\":3,\"digest\":\"308bfe4ca176d9e4006f998d3a66a9d570eadd61823e24db3d5ede559eef69c0\"}"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "pages": 3,
+          "digest": "308bfe4ca176d9e4006f998d3a66a9d570eadd61823e24db3d5ede559eef69c0"
+        }
+      }
+    },
+    {
+      "fn": "prFilesOfPages",
+      "args": [
+        [
+          "[~qdocs/configuration.md~q,~qdocs/consumer-reference.md~q,~qscripts/cleanup-worktree.sh~q,~qscripts/lib/consumer-reference.cjs~q,~qscripts/lib/worktree-state.s",
+          "h~q,~qscripts/worktree-inventory.sh~q,~qskills/deliver/SKILL.md~q,~qtests/scripts/lib/cleanup-worktree-973.sh~q,~qtests/scripts/lib/readme-contract-cases.sh~q,",
+          "~qtests/scripts/test-cleanup-worktree.sh~q,~qtests/scripts/test-consumer-reference.sh~q,~qtests/scripts/test-worktree-inventory.sh~q]"
+        ],
+        "308bfe4ca176d9e4006f998d3a66a9d570eadd61823e24db3d5ede559eef69c0"
+      ],
+      "expect": {
+        "returns": "[\"docs/configuration.md\",\"docs/consumer-reference.md\",\"scripts/cleanup-worktree.sh\",\"scripts/lib/consumer-reference.cjs\",\"scripts/lib/worktree-state.sh\",\"scripts/worktree-inventory.sh\",\"skills/deliver/SKILL.md\",\"tests/scripts/lib/cleanup-worktree-973.sh\",\"tests/scripts/lib/readme-contract-cases.sh\",\"tests/scripts/test-cleanup-worktree.sh\",\"tests/scripts/test-consumer-reference.sh\",\"tests/scripts/test-worktree-inventory.sh\"]"
+      }
+    },
+    {
+      "fn": "prFilesOfLine",
+      "args": [
+        "[\"docs/configuration.md\",\"docs/consumer-reference.md\",\"scripts/cleanup-worktree.sh\",\"scripts/lib/consumer-reference.cjs\",\"scripts/lib/worktree-state.sh\",\"scripts/worktree-inventory.sh\",\"skills/deliver/SKILL.md\",\"tests/scripts/lib/cleanup-worktree-973.sh\",\"tests/scripts/lib/readme-contract-cases.sh\",\"tests/scripts/test-cleanup-worktree.sh\",\"tests/scripts/test-consumer-reference.sh\",\"tests/scripts/test-worktree-inventory.sh\"]"
+      ],
+      "expect": {
+        "returns": [
+          "docs/configuration.md",
+          "docs/consumer-reference.md",
+          "scripts/cleanup-worktree.sh",
+          "scripts/lib/consumer-reference.cjs",
+          "scripts/lib/worktree-state.sh",
+          "scripts/worktree-inventory.sh",
+          "skills/deliver/SKILL.md",
+          "tests/scripts/lib/cleanup-worktree-973.sh",
+          "tests/scripts/lib/readme-contract-cases.sh",
+          "tests/scripts/test-cleanup-worktree.sh",
+          "tests/scripts/test-consumer-reference.sh",
+          "tests/scripts/test-worktree-inventory.sh"
+        ]
+      }
+    },
+    {
+      "fn": "prFilesOfPages",
+      "args": [
+        [
+          "[~qdocs/configuration.md~q,~qdocs/consumer-reference.md~q,~qscripts/cleanup-worktree.sh~q,~qscripts/lib/consumer-reference.cjs~q,~qscripts/lib/worktree-state.s",
+          "h~q,~qscripts/worktree-inventory.sh~q,~qskills/deliver/SKILL.md~q,~qtests/scripts/lib/cleanup-worktree-973.sh~q,~qtests/scripts/test-cleanup-worktree.sh~q,~qtes",
+          "ts/scripts/test-consumer-reference.sh~q,~qtests/scripts/test-worktree-inventory.sh~q]"
+        ],
+        "308bfe4ca176d9e4006f998d3a66a9d570eadd61823e24db3d5ede559eef69c0"
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "prFilesOfPages",
+      "args": [
+        [
+          "[~qdocs/configuration.md~q,~qdocs/consumer-reference.md~q,~qscripts/cleanup-worktree.sh~q,~qscripts/lib/consumer-reference.cjs~q,~qscripts/lib/worktree-state.s",
+          "h~q,~qscripts/worktree-inventory.sh~q,~qskills/deliver/SKILL.md~q,~qtests/scripts/lib/cleanup-worktree-973.sh~q,~qtests/scripts/lib/readme-contract-cases.sh~q,"
+        ],
+        "308bfe4ca176d9e4006f998d3a66a9d570eadd61823e24db3d5ede559eef69c0"
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "prFilesOfPages",
+      "args": [
+        [
+          "[~qdocs/configuration.md~q,~qdocs/consumer-reference.md~q,~qscripts/cleanup-worktree.sh~q,~qscripts/lib/consumer-reference.cjs~q,~qscripts/lib/worktree-state.s~x",
+          "h~q,~qscripts/worktree-inventory.sh~q,~qskills/deliver/SKILL.md~q,~qtests/scripts/lib/cleanup-worktree-973.sh~q,~qtests/scripts/lib/readme-contract-cases.sh~q,",
+          "~qtests/scripts/test-cleanup-worktree.sh~q,~qtests/scripts/test-consumer-reference.sh~q,~qtests/scripts/test-worktree-inventory.sh~q]"
+        ],
+        "308bfe4ca176d9e4006f998d3a66a9d570eadd61823e24db3d5ede559eef69c0"
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "prFilesOfLine",
+      "args": [
+        "{\"files\":[]}"
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "prFilesOfLine",
+      "args": [
+        "[\"a.md\",\"\"]"
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "prFilesOfLine",
+      "args": [
+        "PR-FILES-UNKNOWN"
+      ],
+      "expect": {
+        "returns": null
+      }
+    }
+  ]
+}
