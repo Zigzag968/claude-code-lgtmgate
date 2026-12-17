@@ -162,7 +162,9 @@ wt_reflog_ok() {
   # git log -g answers rc 0 and nothing when logs/HEAD cannot be opened: look at the file first (a present file that cannot be read is a failed read)
   gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || { WT_WHY="the HEAD reflog cannot be read"; return 1; }
   lf="$gd/logs/HEAD"
-  if [ -e "$lf" ] && { [ ! -f "$lf" ] || [ ! -r "$lf" ] || [ ! -x "$gd/logs" ]; }; then WT_WHY="the HEAD reflog cannot be read"; return 1; fi
+  # a logs directory that is there and cannot be read or crossed hides logs/HEAD itself (the -e test below would be false)
+  if [ -e "$gd/logs" ] && { [ ! -d "$gd/logs" ] || [ ! -r "$gd/logs" ] || [ ! -x "$gd/logs" ]; }; then WT_WHY="the HEAD reflog cannot be read"; return 1; fi
+  if [ -e "$lf" ] && { [ ! -f "$lf" ] || [ ! -r "$lf" ]; }; then WT_WHY="the HEAD reflog cannot be read"; return 1; fi
   shas="$(git -C "$1" log -g --format=%H HEAD 2>/dev/null)" || { WT_WHY="the HEAD reflog cannot be read"; return 1; }
   # a present, non-empty reflog file that yields no commit (corrupt lines) is a failed read, never "nothing to lose"
   if [ -z "$shas" ] && [ -s "$lf" ]; then WT_WHY="the HEAD reflog cannot be read (no entry could be taken from it)"; return 1; fi

@@ -363,6 +363,17 @@ else
   check "reflog: a HEAD reflog file that cannot be read keeps the worktree and names the failed read" \
     "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-unread" ] && printf '%s' "$OUT" | grep -q 'HEAD reflog cannot be read' && echo 1 || echo 0)"
 
+  mkwt rl-nodir
+  git -C "$ROOT/rl-nodir" checkout -q --detach
+  commit_in "$ROOT/rl-nodir"
+  git -C "$ROOT/rl-nodir" checkout -q feat/rl-nodir
+  RL_GD="$(git -C "$ROOT/rl-nodir" rev-parse --absolute-git-dir)"
+  chmod 000 "$RL_GD/logs"
+  FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-nodir"
+  chmod 755 "$RL_GD/logs"
+  check "reflog: a logs directory that cannot be read keeps the worktree and names the failed read" \
+    "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-nodir" ] && printf '%s' "$OUT" | grep -q 'HEAD reflog cannot be read' && echo 1 || echo 0)"
+
   git -C "$MAIN" worktree add -q -b "feat/issue-971" "$ROOT/sf-unread" main
   mkdir -p "$ROOT/sf-unread/.pipeline"
   printf '{"status":"merged"}\n' >"$ROOT/sf-unread/.pipeline/issue-971.json"; chmod 000 "$ROOT/sf-unread/.pipeline/issue-971.json"; touch -t 202001010000 "$ROOT/sf-unread/.pipeline/issue-971.json" # old, so no fresh file proves a run
