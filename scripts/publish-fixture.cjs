@@ -60,7 +60,7 @@ const USAGE = 'usage: node scripts/publish-fixture.cjs <raw capture> [<out name>
 const MAX_REPLAYS = 50000
 const MAX_PASSES = 3
 const BASELINE_REPLAYS = 3
-const MAX_REHASH = 8
+const MAX_REHASH = 12 // one pass per coupled probe the replay reaches in turn; the review preflight probe (#613) lengthened the chain past 8
 
 // Args the engine validates or branches on as an enum or a switch. The oracle cannot always see them (a `_` in
 // `proceedThrough` or `issueType` leaves a nominal run identical), so they are never neutralized. A new enum or
