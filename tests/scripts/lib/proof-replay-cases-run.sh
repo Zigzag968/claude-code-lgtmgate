@@ -124,7 +124,7 @@ case_path() {
 
 case_path_slices() {
   local reduced prep="mkdir -p tools/bin && printf '#!/bin/sh\\necho ok\\n' > tools/bin/faketool && chmod +x tools/bin/faketool"
-  local settings='{"replayPath": ["tools/bin"], "replayEnv": ["SLICE_CUT"]}'
+  local settings='{"replayPrepare": "true", "replayPath": ["tools/bin"], "replayEnv": ["SLICE_CUT"]}'
   reduced="$(dirname "$(command -v node)"):/usr/bin:/bin"
   rsetup path-slices; rbranch .gitignore 'tools/'
   DIRECT_MORE=$'test -z "${SLICE_CUT:-}" || sleep 30\nfaketool' DIRECT_PATH="$reduced" direct "$settings" "$prep"
@@ -142,6 +142,12 @@ case_path_old_version() {
   rsetup path-old-version
   DIRECT_TYPE=change DIRECT_PATH="$reduced" direct "{\"replayPrepare\": \"$prep\", \"replayPath\": [\"tools/bin\"]}" faketool
   check_that "path-old-version: a declared folder removed on the old version refuses a change box, exit 3" test "$rc" -eq 3 -a "$(cut -f1 "$D/direct.out")" = replay-config
+  check_that "path-old-version: the message is neutral and names the remedy" grep -qF 'is missing on the old version; ignore it on the base branch through an unrelated pull request' "$D/direct.out" "$D/out"
+  rsetup path-old-tracked; rcfg '{"replayPath": ["tools/bin"]}'
+  rbranch tools/bin/faketool "$(printf '#!/bin/sh\necho ok')"
+  ( cd "$D/work" && chmod +x tools/bin/faketool && git add -A -f && git commit -qm "branch: adds the declared folder" && git push -q origin "$LM_BRANCH" ) >/dev/null 2>&1
+  rlist 'change|0|faketool'; rbody; rrun
+  expect_merge "path-old-version: a folder the pull request adds and git tracks is no refusal"
 }
 
 case_path_shell() {
@@ -152,6 +158,8 @@ case_path_shell() {
   ( cd "$D/work" && chmod +x tools/bin/bash && git add -A -f && git commit -qm "branch: fake shell mode" && git push -q origin "$LM_BRANCH" ) >/dev/null 2>&1
   DIRECT_PATH="$reduced" direct '{"replayPath": ["tools/bin"]}' 'exit 3'
   check_that "path-shell: a fake bash in a declared folder does not run the boxes" test "$rc" -eq 1 -a "$(cut -f1 "$D/direct.out")" = replay-red
+  DIRECT_PATH="tools/bin:$reduced" direct '{}' 'exit 3'
+  check_that "path-shell: a relative folder in the launcher's PATH is not taken for the shell" test "$rc" -eq 1 -a "$(cut -f1 "$D/direct.out")" = replay-red
 }
 
 case_sandbox() {

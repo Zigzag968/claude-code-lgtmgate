@@ -163,9 +163,6 @@ function resetTree(run, tree, step) {
   gitOrRefuse(tree, ['clean', '--quiet', step === 'prepare' ? '-fdx' : '-fd'], 'replay-clone', 'the tree cannot be cleaned')
 }
 
-// The folder of a sliced run: claimed, then its clone reused when the key still matches, else cleared and cloned again. The key holds
-// the tree and the parents of the commit, not its SHA: the merge commit is made again at each call. It also holds whether the call is
-// in a sandbox: a step passed in one never counts for a record made outside it, nor the reverse (#823).
 // #974: the bash that runs the boxes, found on the launcher's PATH before a declared folder is put first on the boxes' PATH.
 function shellOf() {
   for (const folder of (process.env.PATH || '').split(path.delimiter)) {
@@ -176,6 +173,9 @@ function shellOf() {
   throw environmentRefusal('replay-config', 'bash is not on the PATH of the launcher')
 }
 
+// The folder of a sliced run: claimed, then its clone reused when the key still matches, else cleared and cloned again. The key holds
+// the tree and the parents of the commit, not its SHA: the merge commit is made again at each call. It also holds whether the call is
+// in a sandbox: a step passed in one never counts for a record made outside it, nor the reverse (#823).
 function resumeClone(run, items) {
   const folder = run.flags.resume
   const holder = claim(folder)
@@ -193,7 +193,6 @@ function resumeClone(run, items) {
     if (progress.running) resetTree(run, folders.tree, progress.running)
     if (progress.running && progress.running !== 'prepare' && progress.done.prepare) {
       delete progress.done.prepare
-      delete progress.tools // a redone prepare recomputes the folders
       redo = 'prepare'
     }
   } else {
@@ -321,8 +320,9 @@ function checkOutOldVersion(run) {
     .map((entry) => (entry.endsWith('/') ? entry.slice(0, -1) : entry))
     .filter((entry) => git(run.shell.cwd, ['cat-file', '-e', `${run.sha}:${entry}`]).status === 0)
   if (present.length > 0) gitOrRefuse(run.shell.cwd, ['checkout', '--quiet', run.sha, '--', ...present], 'replay-clone', 'the test files cannot be overlaid')
-  const gone = run.toolFolders.find((folder) => !fs.existsSync(folder))
-  if (gone) throw environmentRefusal('replay-config', `replayPath folder ${path.relative(fs.realpathSync(run.shell.cwd), gone)} is removed on the old version (git does not ignore it), so a change box cannot be judged there`)
+  const root = fs.realpathSync(run.shell.cwd)
+  const gone = run.toolFolders.map((folder) => path.relative(root, folder)).find((entry) => !fs.existsSync(path.join(root, entry)) && git(root, ['cat-file', '-e', `${run.sha}:${entry}`]).status !== 0)
+  if (gone) throw environmentRefusal('replay-config', `replayPath folder ${gone} is missing on the old version; ignore it on the base branch through an unrelated pull request, or drop the key for the time of this merge`)
 }
 
 async function proveOld(run, item) {
