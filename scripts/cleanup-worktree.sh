@@ -21,6 +21,8 @@
 #      (the fetch writes remote-tracking refs only; a failed fetch or no origin keeps the worktree). A merged worktree whose only
 #      change is a tracked, modified file of the regenerated list (key worktreeRegenerated) is restored (git checkout HEAD -- <file>)
 #      just before the removal, after every guard; the same change on an unmerged branch stays dirty.
+#      A locked worktree is refused (reason locked) before any file is restored. Just before the removal HEAD and the status are read again:
+#      a commit or a change made since the class was read keeps the worktree (reason changed); a commit made after that read is a written limit.
 #   6. the optional frictionLog file (config key, path relative to the worktree) has no untreated entry (a `- [ ]` line);
 #      a configured key whose check cannot run (jq absent, config or log unreadable or unparsable) refuses too
 #   7. no live process has its working directory inside (lsof; an empty answer proves nothing under a sandbox, so it is no refusal)
@@ -30,10 +32,10 @@
 #
 # --class: every worktree of that class under the root of <dir>'s repository (default: the current directory) goes through
 # the single-path run above, so every guard re-runs per path; `all` = the four removable classes. Only the sweep keeps a worktree
-# younger than the minimal age (key worktreeMinAgeHours, whole hours, 24 by default; an invalid value warns and uses 24; age = mtime of
+# younger than the minimal age (key worktreeMinAgeHours, whole hours of at most 6 digits, 24 by default; an invalid value, null, false or "" warns and uses 24; age = mtime of
 # <git dir>/gitdir); the single-path call (lead-merge, the hook) has no age. --dry-run removes nothing: each candidate runs the
 # guards with CLEANUP_CHECK=1 and prints `WOULD-REMOVE <path>` or `WOULD-REFUSE <path> reason=<code>: <text>` (code: class-<name>,
-# friction-log, live-process, min-age, refused); exit 1 when one is refused. The live-process reason is a snapshot of the process list
+# locked, friction-log, live-process, min-age, changed, refused); exit 1 when one is refused. The live-process reason is a snapshot of the process list
 # at that moment, the real removal reads it again. The last line of a real run is `REMOVED n, REFUSED m`.
 # Limits: a change hidden by skip-worktree or assume-unchanged is not seen by git status and goes with the directory.
 #
@@ -78,11 +80,12 @@ if [ -n "$CLASS" ]; then
   for f in "$main/.claude/pipeline.config.local.json" "$main/.claude/pipeline.config.json"; do
     [ -f "$f" ] || continue
     grep -q -F '"worktreeMinAgeHours"' "$f" || continue
-    if v="$(jq -r '.worktreeMinAgeHours // empty' "$f" 2>/dev/null)"; then
-      [ -n "$v" ] || continue
+    if v="$(jq -r 'if has("worktreeMinAgeHours") then "V:" + (.worktreeMinAgeHours | if type == "number" or type == "string" then tostring else "invalid" end) else "ABSENT" end' "$f" 2>/dev/null)"; then
+      [ "$v" != ABSENT ] || continue
+      v="${v#V:}"
       case "$v" in
-        *[!0-9]*) echo "cleanup-worktree: worktreeMinAgeHours in $f is not a whole number of hours, using 24" >&2 ;;
-        *) min_age="$v" ;;
+        ''|*[!0-9]*) echo "cleanup-worktree: worktreeMinAgeHours in $f is not a whole number of hours, using 24" >&2 ;;
+        *) if [ "${#v}" -gt 6 ]; then echo "cleanup-worktree: worktreeMinAgeHours in $f has more than 6 digits, using 24" >&2; else min_age=$((10#$v)); fi ;;
       esac
     else
       echo "cleanup-worktree: worktreeMinAgeHours in $f cannot be read (jq absent or config unparsable), using 24" >&2
@@ -125,7 +128,7 @@ if [ -n "$CLASS" ]; then
       fi
       continue
     fi
-    if out="$(bash "$0" "$path" 2>&1)"; then
+    if out="$(env -u CLEANUP_CHECK bash "$0" "$path" 2>&1)"; then # a CLEANUP_CHECK of the caller's environment must never turn a real removal into a check
       removed=$((removed + 1)); printf '%s\n' "$out"
     else
       refused=$((refused + 1)); printf '%s\n' "$out" >&2
@@ -186,6 +189,7 @@ fi
 branch=""
 found=0
 cur_match=0
+locked=0
 while IFS= read -r line; do
   case "$line" in
     "worktree "*)
@@ -195,6 +199,9 @@ while IFS= read -r line; do
       ;;
     "branch "*)
       [ "$cur_match" -eq 1 ] && branch="${line#branch refs/heads/}"
+      ;;
+    locked|"locked "*)
+      [ "$cur_match" -eq 1 ] && locked=1
       ;;
   esac
 done <<EOF_PORCELAIN
@@ -221,6 +228,9 @@ case "$WT_CLASS" in
   ahead) refuse "class ahead: branch $branch has $WT_AHEAD commit(s) ahead of the base and no PR" "class-ahead" ;;
   *) refuse "class $WT_CLASS: the PR state of branch $branch could not be read" "class-$WT_CLASS" ;;
 esac
+
+# A locked worktree is never removed: refused here, before the dry-run point and before any file is restored
+[ "$locked" -eq 0 ] || refuse "$target is locked (git worktree unlock it first), so it cannot be removed" "locked"
 
 # Friction log (#633): the optional frictionLog key (a path relative to the worktree); an unchecked box line is an untreated entry.
 # A configured key whose check is impossible (jq absent, a config or the log unreadable) keeps the worktree with that reason.
@@ -298,6 +308,13 @@ EOF_REGEN
   [ -z "$(git -C "$target" status --porcelain --untracked-files=normal 2>/dev/null)" ] \
     || refuse "cannot restore the regenerated files of $target (the tree is still not clean)"
 fi
+
+# the check is not the removal: a commit or a change made since the class was read (the window of the guards above) keeps the worktree.
+# Limit written: a commit made between this read and the removal itself is not seen.
+head_now="$(git -C "$target" rev-parse HEAD 2>/dev/null)" || head_now=""
+[ -n "$head_now" ] && [ "$head_now" = "$WT_HEAD" ] || refuse "HEAD of $target changed since it was checked, so it is kept" "changed"
+st_now="$(git -C "$target" status --porcelain --untracked-files=normal 2>/dev/null; echo "rc=$?")"
+[ "$st_now" = "rc=0" ] || refuse "the tree of $target changed since it was checked (or cannot be read), so it is kept" "changed"
 
 git -C "$main_phys" worktree remove "$target" || refuse "git worktree remove failed for $target"
 git -C "$main_phys" worktree prune

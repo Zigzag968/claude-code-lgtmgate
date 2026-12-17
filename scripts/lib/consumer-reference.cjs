@@ -74,7 +74,10 @@ function extractConfig(root) {
   // the worktree cleanup keys (#633): `"worktreeCleanup" in d` (python, post-merge-cleanup.sh), `jq -r '.frictionLog // empty'` (cleanup-worktree.sh)
   for (const match of readText(root, 'scripts/lib/post-merge-cleanup.sh').matchAll(/"([A-Za-z]+)" in d\b/g)) names.add(match[1])
   for (const file of ['scripts/cleanup-worktree.sh', 'scripts/lib/worktree-state.sh']) {
-    for (const match of readText(root, file).matchAll(/jq -r '\.([A-Za-z]+) \/\/ empty\b/g)) names.add(match[1])
+    // every key a `jq -r '<program>'` reads (`.key // empty`, `has("key")` programs, `.key | type`)
+    for (const program of readText(root, file).matchAll(/jq -r '([^']*)'/g)) {
+      for (const match of program[1].matchAll(/(?<![\w"\]])\.([A-Za-z][A-Za-z]*)\b/g)) names.add(match[1])
+    }
   }
   return sorted(names)
 }

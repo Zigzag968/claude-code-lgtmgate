@@ -136,4 +136,123 @@ setpr issue-5 merged
 run_script "$MAIN6" "$ROOT6/scratch"
 check "scratch: files under .pipeline/ leave a merged worktree removable" \
   "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/scratch" ] && printf '%s' "$OUT" | grep -q '^REMOVED ' && echo 1 || echo 0)"
+
+# --- #973 review round: a detached worktree is removable only if nothing is lost; any doubt keeps it --------------------------
+export LGTMGATE_WORKTREE_ROOT="$ROOT5"
+mkdet() { git -C "$MAIN5" worktree add -q --detach "$ROOT5/$1" main; }
+run_in() { OUT="$(cd "$1" && shift && "$@" 2>&1)"; RC=$?; } # run_in <cwd> <command...>
+
+mkdet b1; mkdir -p "$ROOT5/b1/.pipeline"
+printf '{"status":"dev"}\n' >"$ROOT5/b1/.pipeline/issue-9.json"; touch -t 202001010000 "$ROOT5/b1/.pipeline/issue-9.json" "$ROOT5/b1/.pipeline"
+run_script "$MAIN5" "$ROOT5/b1"
+check "detached: a run in flight in a detached worktree (state file status dev) keeps it" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/b1" ] && printf '%s' "$OUT" | grep -q 'in flight' && echo 1 || echo 0)"
+
+mkdet b2; git -C "$ROOT5/b2" bisect start >/dev/null 2>&1
+run_script "$MAIN5" "$ROOT5/b2"
+check "detached: a git operation in progress (bisect) on a clean tree keeps it" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/b2" ] && printf '%s' "$OUT" | grep -q 'git operation is in progress' && echo 1 || echo 0)"
+
+mkdet b3; commit_in "$ROOT5/b3"; git -C "$ROOT5/b3" checkout -q --detach main
+run_script "$MAIN5" "$ROOT5/b3"
+check "detached: a commit seen only in the HEAD reflog keeps it" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/b3" ] && printf '%s' "$OUT" | grep -q 'reflog' && echo 1 || echo 0)"
+
+mkdet b4
+LSOF_COMMIT_DIR="$ROOT5/b4" run_script "$MAIN5" "$ROOT5/b4"
+check "race: a commit made between the check and the removal keeps the worktree" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/b4" ] && printf '%s' "$OUT" | grep -q 'changed since it was checked' && echo 1 || echo 0)"
+
+git -C "$MAIN5" config remote.origin.fetch '+refs/heads/main:refs/remotes/origin/main'
+mkdet i1; commit_in "$ROOT5/i1"
+git -C "$MAIN5" update-ref refs/remotes/origin/ghost "$(git -C "$ROOT5/i1" rev-parse HEAD)"
+run_script "$MAIN5" "$ROOT5/i1"
+check "detached: a stale remote-tracking ref whose branch origin no longer has is not pushed" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/i1" ] && printf '%s' "$OUT" | grep -q 'no remote branch' && echo 1 || echo 0)"
+git -C "$MAIN5" update-ref -d refs/remotes/origin/ghost
+git -C "$MAIN5" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+
+mkdet i2; commit_in "$ROOT5/i2"
+git -C "$MAIN5" update-ref refs/remotes/origin/ghost2 "$(git -C "$ROOT5/i2" rev-parse HEAD)"
+_WT_FETCHED=1 run_script "$MAIN5" "$ROOT5/i2"
+check "detached: an inherited _WT_FETCHED=1 does not skip the fetch (the stale ref is pruned, the worktree stays)" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/i2" ] && ! git -C "$MAIN5" show-ref --verify --quiet refs/remotes/origin/ghost2 && echo 1 || echo 0)"
+
+git -C "$MAIN5" config fetch.pruneTags true
+git -C "$MAIN5" tag localonly main
+mkdet i5
+run_in "$MAIN5" bash "$INV" -C "$MAIN5"
+check "fetch: a plain inventory deletes no local tag even with fetch.pruneTags=true" \
+  "$(git -C "$MAIN5" show-ref --verify --quiet refs/tags/localonly && echo 1 || echo 0)"
+git -C "$MAIN5" config --unset fetch.pruneTags
+git -C "$MAIN5" tag -d localonly >/dev/null
+
+mkwt5 lk; printf 'regenerated\n' >>"$ROOT5/lk/Package.resolved"
+git -C "$MAIN5" worktree lock "$ROOT5/lk"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/lk"
+lk_rc="$RC"; lk_out="$OUT"
+printf '{"worktreeMinAgeHours":0}\n' >"$MAIN5/.claude/pipeline.config.json"
+DRY_OUT="$(cd "$MAIN5" && FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" --class merged --dry-run 2>&1)"
+rm -f "$MAIN5/.claude/pipeline.config.json"
+check "locked: a locked worktree is refused before the file is restored, the dry-run names reason=locked" \
+  "$([ "$lk_rc" -eq 1 ] && [ -d "$ROOT5/lk" ] && printf '%s' "$lk_out" | grep -q 'locked' && grep -q regenerated "$ROOT5/lk/Package.resolved" && printf '%s' "$DRY_OUT" | grep -q "^WOULD-REFUSE $ROOT5/lk reason=locked: " && echo 1 || echo 0)"
+git -C "$MAIN5" worktree unlock "$ROOT5/lk"
+
+mkwt5 rg5; printf 'regenerated\n' >>"$ROOT5/rg5/Package.resolved"
+printf '{"worktreeRegenerated":"Other.lock"}\n' >"$MAIN5/.claude/pipeline.config.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/rg5"
+rg5_rc="$RC"; rg5_dir=0; [ -d "$ROOT5/rg5" ] && rg5_dir=1
+mkwt5 rg6; printf 'regenerated\n' >>"$ROOT5/rg6/Package.resolved"
+printf '{ not json\n' >"$MAIN5/.claude/pipeline.config.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/rg6"
+rm -f "$MAIN5/.claude/pipeline.config.json"
+check "regenerated: a worktreeRegenerated that is not an array, or an unparsable config, falls back to the default list" \
+  "$([ "$rg5_rc" -eq 0 ] && [ "$rg5_dir" -eq 0 ] && [ "$RC" -eq 0 ] && [ ! -d "$ROOT5/rg6" ] && echo 1 || echo 0)"
+
+mkwt5 sp
+mkdir "$ROOT5/sp/sub dir"; printf 'v1\n' >"$ROOT5/sp/sub dir/my lock.resolved"
+git -C "$ROOT5/sp" add . ; git -C "$ROOT5/sp" commit -q -m "add"
+printf 'regenerated\n' >>"$ROOT5/sp/sub dir/my lock.resolved"
+printf '{"worktreeRegenerated":["my lock.resolved"]}\n' >"$MAIN5/.claude/pipeline.config.json"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/sp"
+rm -f "$MAIN5/.claude/pipeline.config.json"
+check "regenerated: a regenerated file whose path holds a space is restored and the worktree REMOVED" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT5/sp" ] && echo 1 || echo 0)"
+
+mkwt5 rt
+LGTMGATE_WORKTREE_ROOT=/ FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/rt"
+check "ownership: a worktree root of / owns nothing, the removal is refused" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/rt" ] && printf '%s' "$OUT" | grep -q 'not under the worktree root' && echo 1 || echo 0)"
+
+# minimal age and environment, own repo MAIN6
+export LGTMGATE_WORKTREE_ROOT="$ROOT6"
+mkwt6 i3
+printf '{"worktreeMinAgeHours":"99999999999999999999"}\n' >"$MAIN6/.claude/pipeline.config.json"
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+check "min age: a value of more than 6 digits warns and keeps 24 h, the young worktree stays" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/i3" ] && printf '%s' "$OUT" | grep -q 'using 24' && echo 1 || echo 0)"
+nw_ok=1
+for v in null false '""'; do
+  printf '{"worktreeMinAgeHours":%s}\n' "$v" >"$MAIN6/.claude/pipeline.config.json"
+  OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+  if [ "$RC" -ne 1 ] || [ ! -d "$ROOT6/i3" ] || ! printf '%s' "$OUT" | grep -q 'using 24'; then nw_ok=0; fi
+done
+check "min age: null, false and an empty string warn and keep 24 h" "$nw_ok"
+age_old i3
+printf '{"worktreeMinAgeHours":"08"}\n' >"$MAIN6/.claude/pipeline.config.json"
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+check "min age: 08 is eight hours (not an octal error) and does not stop the sweep" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/i3" ] && printf '%s' "$OUT" | grep -q '^REMOVED 1, REFUSED 0$' && echo 1 || echo 0)"
+rm -f "$MAIN6/.claude/pipeline.config.json"
+
+mkwt6 i6; age_old i6
+OUT="$(cd "$MAIN6" && CLEANUP_CHECK=1 bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+check "environment: an inherited CLEANUP_CHECK=1 does not turn a real sweep into a check" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/i6" ] && printf '%s' "$OUT" | grep -q '^REMOVED ' && echo 1 || echo 0)"
+
+mkwt6 se
+printf 'garbage' >"$(git -C "$ROOT6/se" rev-parse --absolute-git-dir)/index"
+run_script "$MAIN6" "$ROOT6/se"
+check "status: a git status in error keeps the worktree (class dirty), it is never read as clean" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/se" ] && printf '%s' "$OUT" | grep -q 'class dirty' && echo 1 || echo 0)"
 export LGTMGATE_WORKTREE_ROOT="$ROOT"
