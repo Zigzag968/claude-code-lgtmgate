@@ -38,7 +38,7 @@ tests/scripts/test-eval-isolation.sh	scripts/run-probe-evals-docker.sh
 tests/scripts/test-eval-preflight.sh	scripts/eval-preflight.sh
 tests/scripts/test-frozen-list.sh	scripts/runtime/pr-write.sh
 tests/scripts/test-issue-criteria-read.sh	templates/frozen-list.cjs
-tests/scripts/test-downgrade-list.sh	docs/acceptance-downgrades.md
+tests/scripts/test-downgrade-list.sh	tests/scripts/lib/downgrade-check.cjs
 tests/scripts/test-gate-check.sh	scripts/gate-check.sh
 tests/scripts/test-git-env-scrub.sh	scripts/lib/git-scrub.cjs
 tests/scripts/test-guards.sh	scripts/guards.cjs
