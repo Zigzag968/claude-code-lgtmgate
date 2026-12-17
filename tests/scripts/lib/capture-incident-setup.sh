@@ -72,6 +72,13 @@ if (live) {
       fe.line = fe.line.replace(/cmd=[0-9a-f]{64}/, 'cmd=' + sha(padForBase64(FROZEN)))
       fe.verify = fe.verify.replace(/linesha=[0-9a-f]{64}/, 'linesha=' + sha(fe.line))
     }
+    // #613: the review preflight is a probe too; its command names the plugin's script, so its cmd= digest follows the root
+    const RPF = smoke.calls['probe-123-preflight-review-42-r0']
+    if (RPF) {
+      const rpfCmd = "bash '" + root + "/scripts/runtime/preflight.sh' review '--worktree' '" + smoke.args.worktreePath + "' '--pr' '42' '--issue' '123' '--base' 'develop' '--repo' '' '--env-symlink' 'required' '--deadline' '540' '--stamp' ''"
+      RPF.line = RPF.line.replace(/cmd=[0-9a-f]{64}/, 'cmd=' + sha(rpfCmd))
+      RPF.verify = RPF.verify.replace(/linesha=[0-9a-f]{64}/, 'linesha=' + sha(RPF.line))
+    }
     // #763: the ready replay now runs, and it reads the clock from the merge-state probe, whose command names the root as well
     const PRS = { 'probe-123-pr-state-window-start-r0': " '--mint-nonce' '1'", 'probe-123-pr-state-window-end-r0': " '--since' '2026-01-01T00:00:00Z'", 'probe-123-pr-state-merge-r0': '' }
     for (const [label, tail] of Object.entries(PRS)) {

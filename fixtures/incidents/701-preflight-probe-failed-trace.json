@@ -77,31 +77,13 @@
       "line": "PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=52a874824e2461a957512d8528b0770f33995362b433810b5e48db6c3916c94a json={\"count\":0}",
       "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=52a874824e2461a957512d8528b0770f33995362b433810b5e48db6c3916c94a json={\"count\":0}"
     },
-    "preflight-32-42-0": {
-      "pass": false,
-      "issues": [
-        "PR #42 required check 'guards' is in FAILURE state on GitHub"
-      ],
-      "failedChecks": [
-        {
-          "name": "guards",
-          "step": "Run scripts/test-run-offline.sh",
-          "logTail": "guards\tRun scripts/test-run-offline.sh\tTraceback (most recent call last):\nguards\tRun scripts/test-run-offline.sh\tKeyError: 'merge-state-42-0'"
-        }
-      ]
+    "probe-32-preflight-review-42-r0": {
+      "line": "PROBE name=preflight exit=0 sha=342eb4d5708795147b5b3bfa5d1eb7c756f864b6ea83336646563f45d482bea8 cmd=00509bbdd3635422bcb7d7fd05fe4c4e1689662ad4ee8e29b0d746ae061a05ab json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":false,\"issues\":[\"PR #42 required check 'guards' is in FAILURE state on GitHub\"],\"failedChecks\":[{\"name\":\"guards\",\"step\":\"Run scripts/test-run-offline.sh\",\"logTail\":\"guards\\tRun scripts/test-run-offline.sh\\tTraceback (most recent call last):\\nguards\\tRun scripts/test-run-offline.sh\\tKeyError: 'merge-state-42-0'\"}],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=eed2ec3e5cf06094eb013526517959e5996039ba17179b871f4ccdb9c246b704"
     },
-    "preflight-32-42-1": {
-      "pass": false,
-      "issues": [
-        "PR #42 required check 'guards' is in FAILURE state on GitHub"
-      ],
-      "failedChecks": [
-        {
-          "name": "guards",
-          "step": "Run scripts/test-run-offline.sh",
-          "logTail": "guards\tRun scripts/test-run-offline.sh\tTraceback (most recent call last):\nguards\tRun scripts/test-run-offline.sh\tKeyError: 'merge-state-42-0'"
-        }
-      ]
+    "probe-32-preflight-review-42-r1": {
+      "line": "PROBE name=preflight exit=0 sha=342eb4d5708795147b5b3bfa5d1eb7c756f864b6ea83336646563f45d482bea8 cmd=00509bbdd3635422bcb7d7fd05fe4c4e1689662ad4ee8e29b0d746ae061a05ab json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":false,\"issues\":[\"PR #42 required check 'guards' is in FAILURE state on GitHub\"],\"failedChecks\":[{\"name\":\"guards\",\"step\":\"Run scripts/test-run-offline.sh\",\"logTail\":\"guards\\tRun scripts/test-run-offline.sh\\tTraceback (most recent call last):\\nguards\\tRun scripts/test-run-offline.sh\\tKeyError: 'merge-state-42-0'\"}],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=eed2ec3e5cf06094eb013526517959e5996039ba17179b871f4ccdb9c246b704"
     },
     "nick-preflight-fix-32-42": {
       "prNumber": 42,
@@ -160,6 +142,8 @@
       "probe:preflight:haiku",
       "probe:pr-write:haiku",
       "probe:git-rev-list-count:haiku",
+      "probe:preflight:haiku",
+      "probe:preflight:haiku",
       "probe:pr-write:haiku"
     ],
     "logsInclude": [

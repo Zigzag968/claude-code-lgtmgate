@@ -182,6 +182,6 @@ Declared limits:
 ## Honesty note on `smoke/`
 
 `smoke/auto-lgtm.json` is **synthetic-raw**: the strings are the exact shapes the engine's
-prompts request (`PROBE` / `VERIFY ok` line pairs built with `probeLine()` from `templates/probe-run.cjs`, `preflight` probe pairs (`probe-<issue>-preflight-dev-r0` / `-branch-r0`), `<sha> <digest>`, JSON arrays), not a
+prompts request (`PROBE` / `VERIFY ok` line pairs built with `probeLine()` from `templates/probe-run.cjs`, `preflight` probe pairs (`probe-<issue>-preflight-dev-r0` / `-branch-r0` / `-review-<pr>-r<n>`, the review preflight since #613; the old agent label `preflight-<issue>-<pr>-<n>` was converted by `scripts/convert-review-preflight-fixtures.cjs`), `<sha> <digest>`, JSON arrays), not a
 captured transcript. It exercises the real parsers on the nominal path; it does not prove the
 model returns those shapes. The first canary run replaces it with a captured one.

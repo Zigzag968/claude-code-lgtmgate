@@ -259,10 +259,9 @@
       "line": "PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}",
       "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
     },
-    "preflight-123-42-0": {
-      "pass": true,
-      "issues": [],
-      "testCommandRun": "run the unit tests"
+    "probe-123-preflight-review-42-r0": {
+      "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=8a826415a4dd993bcdc07ec9c1b8602f762e423898e7006ec2051fbb8d71579a json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=26b8883be89443d71e23264bc92ef90aa71142f7db75702720b796693e0288da"
     },
     "probe-123-pr-state-window-start-r0": {
       "line": "PROBE name=pr-state exit=0 sha=78ea5b8c8917cc65e85b7d5064a6e4b891db27b64d23a351685667badcfa26ce cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":null,\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
@@ -391,6 +390,7 @@
       "probe:preflight:haiku",
       "probe:pr-write:haiku",
       "probe:git-rev-list-count:haiku",
+      "probe:preflight:haiku",
       "probe:pr-state:haiku",
       "review-nonce-unavailable:0",
       "probe:pr-state:haiku",

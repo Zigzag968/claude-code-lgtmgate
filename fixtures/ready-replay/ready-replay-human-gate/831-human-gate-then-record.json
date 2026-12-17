@@ -20,11 +20,9 @@
         "prNumber": 42
       },
       "calls": {
-        "preflight-123-42-0": {
-          "pass": true,
-          "issues": [],
-          "failedChecks": [],
-          "testCommandRun": "_"
+        "probe-123-preflight-review-42-r0": {
+          "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=6e90c1fcdcae758c607305f7e9aff9db5453de9d205dcb56663beaef88c6d9f1 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+          "verify": "VERIFY ok linesha=8619cfd55073cf612370712f19d91a44d8a0c8d00fdddb788e7bbd7d933998c0"
         },
         "morgan-pr-123-42-r0": {
           "verdict": "REQUIRED_CHANGES",
@@ -147,11 +145,9 @@
         "prNumber": 42
       },
       "calls": {
-        "preflight-123-42-0": {
-          "pass": true,
-          "issues": [],
-          "failedChecks": [],
-          "testCommandRun": "_"
+        "probe-123-preflight-review-42-r0": {
+          "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=6e90c1fcdcae758c607305f7e9aff9db5453de9d205dcb56663beaef88c6d9f1 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+          "verify": "VERIFY ok linesha=8619cfd55073cf612370712f19d91a44d8a0c8d00fdddb788e7bbd7d933998c0"
         },
         "morgan-pr-123-42-r0": {
           "verdict": "LGTM",

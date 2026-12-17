@@ -96,7 +96,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 | `docsPaths` | optional list of the repository's own documents that matter (default empty: nothing is asked); with a list, Sam's plan needs a `docs-touched:` line (`<path> <section>; ...` or `none — <reason>`), refused by the script as `plan-docs-touched-refused`, and Morgan checks it against the diff; an unusable value throws |
 | `models` | per-role model override `{ scout?, planAudit?, morgan? }`, default `sonnet` for all three; resolution is `arg > config.models > 'sonnet'` (same precedence as `planAudit`); Theo/Nick are not overridable |
 | `stack` | target stack string handed to the plan auditor; empty → inferred from the worktree |
-| `preflight.envNote` | free-form operator note injected verbatim ahead of every preflight check, notably the HARD test-command check (see the trust warning below) |
+| `preflight.envNote` | free-form operator note about the machine, a hint only: no script reads it and it never makes a check pass or be skipped; it reaches the Nick preflight fix and Morgan's regression guard step as an `ENVIRONMENT HINT` line (contract and remedy: `docs/consumer-reference.md`, entry `preflight.envNote`; see the trust warning below) |
 | `preflight.envSymlink` | `required` (default, current behavior) / `forbidden` (envless-by-contract projects: preflight asserts `.env` is ABSENT) / `ignore` (check omitted; the template written by init ships `ignore`, and init sets `required` when a `.env`/`.env.example` exists); enum-validated, the value is never interpolated into agent text |
 | `provision.extraLinks` | `[{ "src": "<path>", "dst": "<path>" }]`: links from the main checkout into the worktree. `src` and `dst` are relative paths made of `[A-Za-z0-9._/-]` only, with no leading `-` or `/` and no empty, `.` or `..` segment; an entry that breaks this throws `Invalid provision.extraLinks entry` before anything runs; a link that no ignore rule matches gets `/<dst>` in the clone's `info/exclude`, shared by all its worktrees |
 | `provision.extraLinks[].optional` | marks a configured link as soft: it reaches the script after a `--soft` marker; absent at provision time it is skipped with a warning (`WARN optional src missing:`) instead of a hard `provision-failed` escalate, present it is linked; a config with only optional links and no script skips loudly. A run with a plugin root uses the plugin's own script, so there is nothing to refresh; a worktree copy of `scripts/provision-worktree.sh` is read only on a run without one (an older copy fails with a usage error when an optional link is configured) |
@@ -104,8 +104,8 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 A dependency install blocked by sandbox TLS is reported as a blocker, never bypassed. The two
 levers that make the install unnecessary in the first place are (a) pre-linking the project's
 `.venv`/`node_modules` into the worktree via `provision.extraLinks` (consumed by the
-plugin's `templates/provision-worktree.sh`) and (b) `preflight.envNote` for run-specific environment
-constraints.
+plugin's `templates/provision-worktree.sh`) and (b) `preflight.envNote` to tell the agents about run-specific
+environment constraints (a hint: it does not excuse a failing check).
 
 ## Regression guard
 
@@ -114,10 +114,10 @@ constraints.
 ## Trust warning: trusted-operator input
 
 Every value in `.claude/pipeline.config.json` reaches an
-agent as command text or as authoritative instruction: `commands.build`, `commands.test`,
+agent as command text or as instruction text: `commands.build`, `commands.test`,
 `commands.format`, `regressionGuard.baselineCmd`, `baseBranch`, `branchPrefix`,
 `preflight.envNote`, `stack`, `repo`, `replayPrepare` (a shell command the replay runs), `replayEnv` (names of variables the replay exposes to the commands), `worktreeRoot` (its only check is that it is absolute) and the `ciChecks` names are all interpolated raw into strings an agent is instructed to run or
-treat as authoritative, with no quoting or validation. `provision.extraLinks`, by contrast, has
+follow (`preflight.envNote` only as a hint line), with no quoting or validation. `provision.extraLinks`, by contrast, has
 a path and metacharacter guard in code (`safeLinkPath` in
 `workflows/deliver-pipeline.js`). A pull request touching only `pipeline.config.json` is therefore
 a **code-review surface, not data**: review it with the same scrutiny as a change to the workflow
