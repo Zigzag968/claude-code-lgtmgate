@@ -203,8 +203,14 @@ jobs:
         run: bash scripts/test-run-metrics.sh
       - name: headless run self-test
         run: bash scripts/test-headless-run.sh
-      - name: lead-merge script regression test
-        run: bash tests/scripts/test-lead-merge.sh
+      - name: lead-merge script regression test, gate part
+        run: bash tests/scripts/test-lead-merge.sh --part gate
+      - name: lead-merge script regression test, release part
+        run: bash tests/scripts/test-lead-merge.sh --part release
+      - name: lead-merge script regression test, rest part
+        run: bash tests/scripts/test-lead-merge.sh --part rest
+      - name: lead-merge script regression test, wiring part
+        run: bash tests/scripts/test-lead-merge.sh --part wiring
       - name: lead-merge self-reference scope test
         run: bash tests/scripts/test-self-reference-scope.sh
       - name: lead-merge verdict, link and frozen list test
