@@ -43,6 +43,7 @@ cat >"$BIN/lsof" <<'STUB'
 printf '%s' "${LSOF_OUT:-}"
 [ -z "${LSOF_SELF_DIR:-}" ] || printf 'p%s\nclsof\nn%s\n' "$$" "$LSOF_SELF_DIR"
 [ -z "${LSOF_ANC_DIR:-}" ] || printf 'p%s\nczsh\nn%s\n' "$LSOF_ANC_PID" "$LSOF_ANC_DIR" # an ancestor of the script with its cwd inside
+[ -z "${LSOF_COMMIT_DIR:-}" ] || git -C "$LSOF_COMMIT_DIR" commit -q --allow-empty -m race # a commit made between the guards and the removal
 STUB
 chmod +x "$BIN/lsof"
 
@@ -404,6 +405,7 @@ mkwt2() { git -C "$MAIN2" worktree add -q -b "feat/$1" "$ROOT2/$1" main; }
 setpr() { pulls_json "$2" >"$PULLS_DIR/feat_$1"; } # setpr <name> <kind>
 unset FAKE_PULLS
 rm -f "$PULLS_DIR"/*
+mkdir -p "$MAIN2/.claude"; printf '{"worktreeMinAgeHours": 0}\n' >"$MAIN2/.claude/pipeline.config.json" # the sweep keeps young worktrees by default (#973)
 
 mkwt2 k-merged; setpr k-merged merged
 mkwt2 k-closed; setpr k-closed closed; commit_in "$ROOT2/k-closed"
@@ -426,6 +428,9 @@ OUT="$(cd "$ROOT2/k-cwd" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
 check "class merged: --class counts a refused candidate (exit 1) and still removes the others" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT2/k-cwd" ] && [ ! -d "$ROOT2/k-other" ] && printf '%s' "$OUT" | grep -q '^REMOVED 1, REFUSED 1$' && echo 1 || echo 0)"
 export LGTMGATE_WORKTREE_ROOT="$ROOT"
+
+# shellcheck source=lib/cleanup-worktree-973.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/cleanup-worktree-973.sh" # #973 cases: detached-pushed, regenerated files, nested roots, minimal age, dry-run reasons
 
 # --- consumer layout: script called from a plugin folder, repo has no scripts/ ------
 
@@ -505,6 +510,26 @@ FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN4" "$WORK/elsewhere4"
 check "relative worktreeRoot: a worktree outside it is REFUSED naming the root, not the default layout" \
   "$([ "$RC" -eq 1 ] && [ -d "$WORK/elsewhere4" ] && printf '%s' "$OUT" | grep -q 'not under the worktree root' && ! printf '%s' "$OUT" | grep -q 'no worktreeRoot configured' && echo 1 || echo 0)"
 export LGTMGATE_WORKTREE_ROOT="$saved_root"
+
+# --- reflog of a branch worktree: a commit replaced on the branch is not lost (#973 round 3) ----------
+
+mkwt rl-amend; commit_in "$ROOT/rl-amend"; git -C "$ROOT/rl-amend" commit -q --amend --allow-empty -m "work amended"
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-amend"
+check "reflog: a merged branch whose commit was amended is REMOVED" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/rl-amend" ] && echo 1 || echo 0)"
+
+mkwt rl-reset; commit_in "$ROOT/rl-reset"; git -C "$ROOT/rl-reset" reset -q --hard HEAD~1
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-reset"
+check "reflog: a merged branch whose commit was reset away is REMOVED" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT/rl-reset" ] && echo 1 || echo 0)"
+
+mkwt rl-detached
+git -C "$ROOT/rl-detached" checkout -q --detach
+commit_in "$ROOT/rl-detached"
+git -C "$ROOT/rl-detached" checkout -q feat/rl-detached
+FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-detached"
+check "reflog: a commit made while detached, then back on the branch, is REFUSED" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-detached" ] && printf '%s' "$OUT" | grep -q 'HEAD reflog' && echo 1 || echo 0)"
 
 # --- static guards: never --force, never branch -D, no GraphQL ------------------------
 
