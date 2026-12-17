@@ -96,7 +96,7 @@ function convertExpect(expect, report) {
     if (expect[key] === undefined) continue
     const entries = Array.isArray(expect[key]) ? expect[key] : [expect[key]]
     const kept = entries.filter((entry) => !(isObject(entry) && OLD_LABEL.test(String(entry.label))))
-    if (kept.length !== entries.length) report.push(`R3 ${key}: dropped ${entries.length - kept.length} entr${entries.length - kept.length === 1 ? 'y' : 'ies'} of the removed preflight prompt (labels ${entries.filter((e) => isObject(e) && OLD_LABEL.test(String(e.label))).map((e) => e.label).join(', ')})`)
+    if (kept.length !== entries.length) report.push(`R3 ${key}: dropped ${entries.length - kept.length} entr${entries.length - kept.length === 1 ? 'y' : 'ies'} of the removed preflight prompt (labels ${entries.filter((entry) => isObject(entry) && OLD_LABEL.test(String(entry.label))).map((entry) => entry.label).join(', ')})`)
     if (kept.length === 0) delete expect[key]
     else expect[key] = Array.isArray(expect[key]) ? kept : kept[0]
   }
@@ -111,9 +111,9 @@ function convertExpect(expect, report) {
 }
 
 // Replays the working copy with the engine, rewriting the digests of the converted keys until none changes.
-async function settle(label, args, calls, keys, run) {
+async function settle(label, arguments_, calls, keys, run) {
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const replay = await replayFixture({ name: label, args, calls }, run, { prompts: true })
+    const replay = await replayFixture({ name: label, args: arguments_, calls }, run, { prompts: true })
     let changed = false
     const counts = new Map()
     for (const call of replay.calls) {
@@ -175,9 +175,9 @@ async function convertFile(file, run, summary) {
   for (let index = 0; index < units.length; index++) {
     const unit = units[index]
     const label = units.length > 1 ? `${path.basename(file, '.json')}#${index + 1}` : path.basename(file, '.json')
-    const args = clone(unit.args || {})
-    if (isObject(unit.carry) && previous) for (const [name, field] of Object.entries(unit.carry)) if (previous[field] !== undefined) args[name] = clone(previous[field])
-    const replay = await settle(label, args, unit.calls, unit.keys || [], run)
+    const arguments_ = clone(unit.args || {})
+    if (isObject(unit.carry) && previous) for (const [name, field] of Object.entries(unit.carry)) if (previous[field] !== undefined) arguments_[name] = clone(previous[field])
+    const replay = await settle(label, arguments_, unit.calls, unit.keys || [], run)
     delete unit.keys
     fixTrace(unit.expect, replay.result, report)
     previous = replay.result

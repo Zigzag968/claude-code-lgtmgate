@@ -3843,6 +3843,7 @@ function replayBoxLines(items, codes) {
 // --- readyReplay:end ---
 
 // `lead` (#823): one bare command the agent runs before the two probe-run commands, on the first attempt only.
+// #613: bashTimeoutMs asks for the Bash timeout of command 1 (the review preflight runs the suite behind it; the default is 120 s)
 async function probe(name, command, { label, round = 0, onFail, noReuse = false, gateCmd: gateCommand = false, b64 = false, lead, bashTimeoutMs } = {}) {
   if (!isSafeProbeToken(name) || !isSafeProbeToken(label)) {
     throw new Error(`probe: unsafe name/label (${JSON.stringify(name)} / ${JSON.stringify(label)})`)
@@ -3860,14 +3861,11 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
   // b64 (#338) reads and gateCmd writes (#846): the command travels as one bare base64 token (digest-gated), never as nested quoting a model must re-type
   const cmds = probeCommands({ worktreePath, issue, pluginRoot, probeRunPath: config.probeRunPath, name, cmd: sent, label, round, noReuse, expectCmd: gateCommand || b64 ? want : undefined, cmdB64: b64 || gateCommand ? base64Utf8(sent) : undefined, call })
   const typedAsGiven = 'without editing or re-quoting them. Each command is one line and nothing follows its last character'
-  const asGiven = `from the worktree "${worktreePath}", ${typedAsGiven}`
-  // #613: the review preflight runs the suite behind command 1, so that call needs the Bash timeout of its own (the default is 120 s)
   const runTimeout = bashTimeoutMs === undefined ? '' : `Run command 1 with the Bash timeout set to ${Number(bashTimeoutMs)}. `
   const promptFor = (pair) =>
-    `Run EXACTLY these two commands once each, in this order, ${asGiven}:\n\n` +
+    `Run EXACTLY these two commands once each, in this order, from the worktree "${worktreePath}", ${typedAsGiven}:\n\n` +
     `1. ${pair.run}\n2. ${pair.verify}\n\n` +
-    `${runTimeout}` +
-    `The first prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
+    `${runTimeout}The first prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
     `The second prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
     `Never judge or retry; if a command printed no such line, answer "" for that field.`
   let prompt = promptFor(cmds)
@@ -3877,8 +3875,7 @@ async function probe(name, command, { label, round = 0, onFail, noReuse = false,
       `Command 0 is typed exactly as written, with no \`cd\`; commands 1 and 2 run from the worktree "${worktreePath}". ` +
       `Run command 0 with the Bash timeout set to 600000; run commands 1 and 2 even if command 0 fails or is refused:\n\n` +
       `0. ${lead}\n1. ${cmds.run}\n2. ${cmds.verify}\n\n` +
-      `${runTimeout}` +
-      `Command 1 prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
+      `${runTimeout}Command 1 prints exactly one line starting with "PROBE ": answer it verbatim as "line". ` +
       `Command 2 prints exactly one line starting with "VERIFY ": answer it verbatim as "verify". ` +
       `Never judge or retry; if a command printed no such line, answer "" for that field.`
   let first = leadPrompt
@@ -4107,8 +4104,8 @@ const REVIEW_PROBE_BASH_TIMEOUT_MS = 600000
 const REVIEW_DEADLINE_SECONDS = 540
 // --- reviewPreflight:start --- (pure & self-contained — keep extractable by the flow suite)
 // The argv of `preflight.sh review`. The environment note is never part of it (a hint, not an input of any check).
-function reviewPreflightArgv({ worktreePath: worktree, pr: prNumber, issue: issueNumber, baseBranch: base, repository: repo, environmentSymlink: symlink, canonicalStringBan: bans, deadline, stamp: launchStamp }) {
-  const argv = ['--worktree', worktree, '--pr', String(prNumber), '--issue', String(issueNumber), '--base', base, '--repo', repo || '', '--env-symlink', symlink]
+function reviewPreflightArgv({ worktreePath: worktree, pr: pullNumber, issue: issueNumber, baseBranch: base, repository: repositoryName, environmentSymlink: symlink, canonicalStringBan: bans, deadline, stamp: launchStamp }) {
+  const argv = ['--worktree', worktree, '--pr', String(pullNumber), '--issue', String(issueNumber), '--base', base, '--repo', repositoryName || '', '--env-symlink', symlink]
   for (const literal of Array.isArray(bans) ? bans : []) {
     if (typeof literal === 'string' && literal !== '') argv.push('--ban', literal)
   }
@@ -4116,15 +4113,15 @@ function reviewPreflightArgv({ worktreePath: worktree, pr: prNumber, issue: issu
   return argv
 }
 // --- reviewPreflight:end ---
-async function reviewPreflight(prNumber, callCount) {
+async function reviewPreflight(pullNumber, callCount) {
   if (simulate) {
     const fixtures = simulate.probes?.preflight
     if (fixtures === 'DIE') return null
     const fixture = fixtures?.[callCount]
     return fixture === 'DIE' || fixture === null ? null : (fixture ?? { pass: true, issues: [] })
   }
-  const argv = reviewPreflightArgv({ worktreePath, pr: prNumber, issue, baseBranch, repository, environmentSymlink, canonicalStringBan, deadline: REVIEW_DEADLINE_SECONDS, stamp })
-  return await preflightProbe('review', `review-${prNumber}`, argv, { bashTimeoutMs: REVIEW_PROBE_BASH_TIMEOUT_MS, round: callCount })
+  const argv = reviewPreflightArgv({ worktreePath, pr: pullNumber, issue, baseBranch, repository, environmentSymlink, canonicalStringBan, deadline: REVIEW_DEADLINE_SECONDS, stamp })
+  return await preflightProbe('review', `review-${pullNumber}`, argv, { bashTimeoutMs: REVIEW_PROBE_BASH_TIMEOUT_MS, round: callCount })
 }
 
 // prWrite (E2.6a, #85): every PR/issue/project WRITE of the review phase as ONE probe (scripts/runtime/pr-write.sh,

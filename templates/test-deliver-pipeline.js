@@ -3668,13 +3668,13 @@ const reviewArgvBlock = () => {
   if (!block) throw new Error('reviewPreflight:start/:end markers not found in the pipeline source')
   return new Function(block + '\nreturn reviewPreflightArgv')()
 }
-const reviewArgs = (overrides) => ({ worktreePath: '/tmp/lgtmgate-test', pr: 957, issue: 613, baseBranch: 'main', repository: 'o/r', environmentSymlink: 'required', canonicalStringBan: [], deadline: 540, stamp: 1, ...overrides })
-const argAfter = (argv, flag) => argv[argv.indexOf(flag) + 1]
+const reviewArguments = (overrides) => ({ worktreePath: '/tmp/lgtmgate-test', pr: 957, issue: 613, baseBranch: 'main', repository: 'o/r', environmentSymlink: 'required', canonicalStringBan: [], deadline: 540, stamp: 1, ...overrides })
+const argumentAfter = (argv, flag) => argv[argv.indexOf(flag) + 1]
 await testCase('T70a preflight.envSymlink default (unset) -> required, passed as --env-symlink to the review script', async () => {
   const build = reviewArgvBlock()
   if (!build) return t182Skip('T70a')
   const source = SUITE_ARGS.fpSource
-  const error1 = eq('--env-symlink', argAfter(build(reviewArgs({})), '--env-symlink'), 'required')
+  const error1 = eq('--env-symlink', argumentAfter(build(reviewArguments({})), '--env-symlink'), 'required')
   const error2 = source.includes("config.preflight?.envSymlink ?? 'required'") ? null : { ok: false, msg: "the default of preflight.envSymlink is no longer 'required'" }
   const r = await run({ mode: 'auto', config: { ...CONFIG }, simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
   const error3 = eq('status', r.status, 'ready')
@@ -3685,14 +3685,14 @@ await testCase('T70b preflight.envSymlink forbidden -> --env-symlink forbidden',
   const build = reviewArgvBlock()
   if (!build) return t182Skip('T70b')
   const r = await run({ mode: 'auto', config: { ...CONFIG, preflight: { envSymlink: 'forbidden' } }, simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
-  return eq('--env-symlink', argAfter(build(reviewArgs({ environmentSymlink: 'forbidden' })), '--env-symlink'), 'forbidden') || eq('status', r.status, 'ready') || { ok: true }
+  return eq('--env-symlink', argumentAfter(build(reviewArguments({ environmentSymlink: 'forbidden' })), '--env-symlink'), 'forbidden') || eq('status', r.status, 'ready') || { ok: true }
 })
 
 await testCase('T70c preflight.envSymlink ignore -> --env-symlink ignore', async () => {
   const build = reviewArgvBlock()
   if (!build) return t182Skip('T70c')
   const r = await run({ mode: 'auto', config: { ...CONFIG, preflight: { envSymlink: 'ignore' } }, simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
-  return eq('--env-symlink', argAfter(build(reviewArgs({ environmentSymlink: 'ignore' })), '--env-symlink'), 'ignore') || eq('status', r.status, 'ready') || { ok: true }
+  return eq('--env-symlink', argumentAfter(build(reviewArguments({ environmentSymlink: 'ignore' })), '--env-symlink'), 'ignore') || eq('status', r.status, 'ready') || { ok: true }
 })
 
 // #879/#613: the review script runs the suite of the pull request's base ref (--pr); the engine hands it the PR, the base and the
@@ -3700,9 +3700,9 @@ await testCase('T70c preflight.envSymlink ignore -> --env-symlink ignore', async
 await testCase('review argv carries --pr, --base, the deadline and one --ban per literal, and never the environment note', async () => {
   const build = reviewArgvBlock()
   if (!build) return t182Skip('review argv')
-  const argv = build(reviewArgs({ canonicalStringBan: ['a.b', '', 'c|d'] }))
+  const argv = build(reviewArguments({ canonicalStringBan: ['a.b', '', 'c|d'] }))
   const bans = argv.filter((value, index) => argv[index - 1] === '--ban')
-  const error1 = eq('--pr', argAfter(argv, '--pr'), '957') || eq('--base', argAfter(argv, '--base'), 'main') || eq('--deadline', argAfter(argv, '--deadline'), '540')
+  const error1 = eq('--pr', argumentAfter(argv, '--pr'), '957') || eq('--base', argumentAfter(argv, '--base'), 'main') || eq('--deadline', argumentAfter(argv, '--deadline'), '540')
   const error2 = eq('bans', bans, ['a.b', 'c|d'])
   const error3 = argv.join(' ').includes('envNote') ? { ok: false, msg: 'the argv names envNote' } : null
   return error1 || error2 || error3 || { ok: true }
@@ -3713,7 +3713,7 @@ await testCase('review probe: the run command asks for the 600000 Bash timeout a
   if (!source) return t182Skip('review probe')
   const error1 = source.includes('const REVIEW_PROBE_BASH_TIMEOUT_MS = 600000') ? null : { ok: false, msg: 'REVIEW_PROBE_BASH_TIMEOUT_MS is not 600000' }
   const error2 = source.includes('Run command 1 with the Bash timeout set to ${Number(bashTimeoutMs)}') ? null : { ok: false, msg: 'the probe prompt does not carry the Bash timeout sentence' }
-  const error3 = source.includes("preflightProbe('review', `review-${prNumber}`") ? null : { ok: false, msg: 'the review probe call is missing' }
+  const error3 = source.includes("preflightProbe('review', `review-${pullNumber}`") ? null : { ok: false, msg: 'the review probe call is missing' }
   return error1 || error2 || error3 || { ok: true }
 })
 
