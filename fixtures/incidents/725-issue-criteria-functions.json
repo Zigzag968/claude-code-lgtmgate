@@ -1,0 +1,330 @@
+{
+  "name": "725-issue-criteria-functions",
+  "blocks": [
+    "frozenList"
+  ],
+  "cases": [
+    {
+      "fn": "issueCriteriaOf",
+      "args": [
+        "Agent note\n\n## Problem\ntext\n\n## Acceptance\n- [ ] Each downgraded criterion is listed with its original wording.\n- [x] A check fails when the first frozen list drops a criterion.\n\n## Acceptance\n\nAdded by an agent.\n\n- [ ] <!-- ac:3 --> **ac:3** The refusal has an entry in `docs/consumer-reference.md`\n- [ ] [human-gate] A person confirms the wording\n\n## Notes\n- [ ] not a criterion\n"
+      ],
+      "expect": {
+        "returns": [
+          "each downgraded criterion is listed with its original wordin",
+          "a check fails when the first frozen list drops a criterion.",
+          "the refusal has an entry in docs/consumer-reference.md",
+          "a person confirms the wording"
+        ]
+      }
+    },
+    {
+      "fn": "issueCriteriaOf",
+      "args": [
+        "## Acceptance\n- [ ] ignored: the body has the marker pair\n\n<!-- acceptance:start -->\n- [ ] First of the pair\n- [ ] Second of the pair\n<!-- acceptance:end -->\n"
+      ],
+      "expect": {
+        "returns": [
+          "first of the pair",
+          "second of the pair"
+        ]
+      }
+    },
+    {
+      "fn": "issueCriteriaOf",
+      "args": [
+        "## Acceptance\nOnly prose here, no checkbox line.\n"
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "issueCriteriaOf",
+      "args": [
+        42
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "issueCriteriaOf",
+      "args": [
+        ""
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "criterionHead",
+      "args": [
+        "<!-- ac:1 --> **ac:1** [human-gate] The `Refusal`   has\tan entry"
+      ],
+      "expect": {
+        "returns": "the refusal has an entry"
+      }
+    },
+    {
+      "fn": "issueCriteriaIssues",
+      "args": [
+        [
+          "first criterion",
+          "second criterion",
+          "third criterion"
+        ],
+        [
+          {
+            "text": "issue criterion 1"
+          },
+          {
+            "text": "issue criterion 2: ok"
+          },
+          {
+            "text": "issue criterion 3 holds"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "issueCriteriaIssues",
+      "args": [
+        [
+          "first criterion",
+          "second criterion",
+          "third criterion"
+        ],
+        [
+          {
+            "text": "covers the first criterion and more"
+          },
+          {
+            "text": "the Second Criterion, taken up"
+          },
+          {
+            "text": "third criterion"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "issueCriteriaIssues",
+      "args": [
+        [
+          "first criterion",
+          "second criterion",
+          "third criterion"
+        ],
+        [
+          {
+            "text": "issue criterion 1"
+          }
+        ],
+        [
+          {
+            "id": 2,
+            "reason": "moved into the unit test"
+          },
+          {
+            "id": 3,
+            "reason": "out of scope"
+          }
+        ]
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "issueCriteriaIssues",
+      "args": [
+        [
+          "first criterion",
+          "second criterion",
+          "third criterion"
+        ],
+        [
+          {
+            "text": "issue criterion 1"
+          },
+          {
+            "text": "issue criterion 2"
+          },
+          {
+            "text": "issue criterion 12"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": [
+          "criterion 3 of the issue is not covered by your first list: \"third criterion\"; cite it in the text of the box that proves it (\"issue criterion 3\"), or add { id: 3, reason } to listChangeReasons (on a first list the id is the number of the issue criterion); see docs/consumer-reference.md (plan-issue-criterion-dropped)"
+        ]
+      }
+    },
+    {
+      "fn": "issueCriteriaIssues",
+      "args": [
+        [
+          "first criterion",
+          "second criterion",
+          "third criterion"
+        ],
+        [
+          {
+            "text": "issue criterion 1"
+          },
+          {
+            "text": "issue criterion 3"
+          }
+        ],
+        [
+          {
+            "id": 2,
+            "reason": "  "
+          }
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "criterion 2 of the issue is not covered by your first list: \"second criterion\"; cite it in the text of the box that proves it (\"issue criterion 2\"), or add { id: 2, reason } to listChangeReasons (on a first list the id is the number of the issue criterion); see docs/consumer-reference.md (plan-issue-criterion-dropped)"
+        ]
+      }
+    },
+    {
+      "fn": "issueCriteriaIssues",
+      "args": [
+        [],
+        [
+          {
+            "text": "x"
+          }
+        ],
+        []
+      ],
+      "expect": {
+        "returns": []
+      }
+    },
+    {
+      "fn": "criteriaRowOf",
+      "args": [
+        [
+          "{\"version\":2,\"items\":[{\"id\":1,\"text\":\"one box\",\"humanGate\":false}]}",
+          "{\"criteria\":[\"a\",\"b\"]}"
+        ]
+      ],
+      "expect": {
+        "returns": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "fn": "criteriaRowOf",
+      "args": [
+        [
+          "{\"version\":2,\"items\":[{\"id\":1,\"text\":\"one box\",\"humanGate\":false}]}"
+        ]
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "criteriaRowOf",
+      "args": [
+        [
+          "{\"criteria\":[1]}"
+        ]
+      ],
+      "expect": {
+        "returns": null
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "{\"criteria\":[\"a\",\"b\"]}"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": null,
+          "unread": false
+        }
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "{\"criteria\":[\"a\",\"b\"]}",
+          "{\"version\":2,\"items\":[{\"id\":1,\"text\":\"one box\",\"humanGate\":false}]}"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": {
+            "version": 2,
+            "items": [
+              {
+                "id": 1,
+                "text": "one box",
+                "humanGate": false
+              }
+            ]
+          },
+          "unread": false
+        }
+      }
+    },
+    {
+      "fn": "latestFrozenList",
+      "args": [
+        [
+          "{\"criteria\":[\"a\",\"b\"]}",
+          "FROZEN-LIST-ERROR"
+        ]
+      ],
+      "expect": {
+        "returns": {
+          "list": null,
+          "unread": true
+        }
+      }
+    },
+    {
+      "fn": "issueCriteriaPromptBlock",
+      "args": [
+        []
+      ],
+      "expect": {
+        "returns": ""
+      }
+    },
+    {
+      "fn": "issueCriteriaPromptBlock",
+      "args": [
+        [
+          "first criterion",
+          "second criterion"
+        ]
+      ],
+      "expect": {
+        "returns": "\n\nCRITERIA OF THE ISSUE (no acceptance list is published yet; the script checks that each one is covered by your first list):\n- issue criterion 1: first criterion\n- issue criterion 2: second criterion\nCover each one in one of two ways: write \"issue criterion K\" in the text of the box that proves it (or take its wording up), or add { id: K, reason } to `listChangeReasons` with the written reason it is removed or changed (on a first list `id` is the number of the issue criterion)."
+      }
+    }
+  ]
+}
