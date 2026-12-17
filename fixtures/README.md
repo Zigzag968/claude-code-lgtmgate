@@ -154,6 +154,9 @@ refuses with its cause and writes nothing.
 - The `for` digests of `args.launchFacts` (a capture of a run the skill launched) that matched in the capture are
   recomputed from the redacted paths (`pluginRoot`, `sessionRoot`, `worktreePath`), the version in
   `launchFacts.pluginVersion.lines` becomes `@@ENGINE_VERSION@@`, and a fact that did not match stays unmatched.
+- The `reviewKeys` of a `pr-state` answer whose key matched `cd '<worktreePath>' && <command of a box>` in the capture
+  (the commands of the `acceptanceItems` answers) are recomputed from the redacted worktree path; a key that matched
+  nothing stays as it is, so a real `box-unattested` stays visible in the published trace.
 - `scripts/redact-fixture.cjs` runs next (it refuses on residue), then its `--check`, then a strict replay.
 - Entries of `calls` the final replay never consumed (a label never asked, the tail of an array) are dropped.
 - The published `expect` is rebuilt from the replay: `status`, `reason`, `trace` with `traceExact`, `callLabels`.
