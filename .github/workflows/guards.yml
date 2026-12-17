@@ -169,6 +169,8 @@ jobs:
         run: bash tests/scripts/test-run-state.sh
       - name: issue body list regression test
         run: bash tests/scripts/test-issue-body-list.sh
+      - name: issue status regression test
+        run: bash tests/scripts/test-issue-status.sh
       - name: cleanup-worktree script regression test
         run: bash tests/scripts/test-cleanup-worktree.sh
       - name: worktree-inventory script regression test
