@@ -40,12 +40,19 @@
 #   4-5 is an advisory skip, never pass:false. Check 3 is never a pass unless it ran: a refusal is `check-3-not-run:`, a
 #   suite over the SHARED --deadline (default 540 s for the test and the baseline together, under the 600 s Bash call) is
 #   `check-3-timeout:`, a red suite that is a missing module after a sandbox TLS signature is `sandbox-tls-deps-missing:`.
-#   A red suite passes only against a baseline: every failure-looking line of the suite output must have an identical
-#   digit-normalised line in the baseline output and none may name a file the PR adds; otherwise `check-3-red:` (it says the
-#   red could not be matched to the base, never that a test regressed). The exact by-name diff stays in Morgan's guard.
+#   A red suite passes only against a baseline: every failure-looking line of the suite output (fail, error, not ok or a cross
+#   mark, any case) must have an identical line in the baseline output, isolated numbers (durations, counters) normalised to N
+#   (a digit glued to a letter, _ or - or inside brackets is kept), and no line may appear more often in the suite output than in
+#   the baseline; the baseline output is what the command prints plus the *.log files it wrote under <wt>/.pipeline/ during its
+#   run. None may name a file the PR adds; otherwise `check-3-red:` (it says the red could not be matched to the base, never
+#   that a test regressed). Declared limit: a new crash that prints no line with fail or error, next to failures already on
+#   the base, is not seen here; Morgan's guard does the exact by-name diff.
+#   Past 570 s since the script started (env PREFLIGHT_REVIEW_CI_LOG_CUTOFF, for the test), check 5 downloads no CI log
+#   (the check name stays): the 600 s probe call must not be killed for an advisory check.
 #   The script reads no config key but regressionGuard.baselineCmd; preflight.envNote is a hint for agents, never read here.
 # Requires jq and git (gh for the sub-issue / head-ref / already-done / review reads). bash 3.2 compatible. Never uses rm.
 
+script_t0="$(date +%s)"
 MODE="${1:-}"
 [ $# -gt 0 ] && shift
 WORKTREE=""; ISSUE=""; BASE=""; REPO=""; TARGETS=""; PR=""; ENGINE=""; BRANCH=""; ENV_SYMLINK="required"; DEADLINE="540"
@@ -286,23 +293,36 @@ review_check3() {
       add_issue "check-3-red: the unit suite failed (exit $suite_rc) and no regression baseline is configured (regressionGuard.baselineCmd is empty). See docs/consumer-reference.md, entry check-3-red. last 20 lines:
 $tail20"
     else
+      local bmark="$errd/preflight-review-baseline.marker"
+      : > "$bmark"
       review_run_cfg baseline "$bout" "$berr" --base "$BASE" --pr "$PR"
       if [ -n "$REFUSED_MSG" ]; then hard_ok=0; check3="not-run"; add_issue "$REFUSED_MSG"
       elif [ -n "$TIMEOUT_MSG" ]; then hard_ok=0; check3="timeout"; add_issue "$TIMEOUT_MSG"
       else
-        local esc norm_h norm_b added unmatched nfail
+        local esc norm_h norm_b added unmatched nfail lf
         esc="$(printf '\033')"
-        norm() { sed -e "s/${esc}\[[0-9;]*[A-Za-z]//g" -e 's/[0-9][0-9]*/N/g' -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' | grep -v '^$'; }
+        # Isolated numbers (durations, counters) become N; a digit glued to a letter, _ or - or inside [..] stays (case_1 is not case_2).
+        norm() {
+          sed -e "s/${esc}\[[0-9;]*[A-Za-z]//g" -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' \
+            | sed -E -e 's/(^|[^A-Za-z0-9_.[-])[0-9]+(\.[0-9]+)?(ms|s)?([^]A-Za-z0-9_-]|$)/\1N\4/g' \
+                     -e 's/(^|[^A-Za-z0-9_.[-])[0-9]+(\.[0-9]+)?(ms|s)?([^]A-Za-z0-9_-]|$)/\1N\4/g' \
+            | grep -v '^$'
+        }
         norm_h="$errd/preflight-review-head.norm"; norm_b="$errd/preflight-review-base.norm"
-        cat "$tout" "$terr" | grep -E 'FAIL|ERROR|not ok|✗|✖|✘' | norm | sort -u > "$norm_h"
-        cat "$bout" "$berr" | norm | sort -u > "$norm_b"
+        # head: the failure-looking lines, case-insensitively (a runner prints `failed`, `FAILED`, `Error`, ...)
+        cat "$tout" "$terr" | grep -iE 'fail|error|not ok|✗|✖|✘' | norm > "$norm_h"
+        # base: its output, plus the *.log files the baseline command wrote under .pipeline/ (the documented "file that writes the baseline log")
+        { cat "$bout" "$berr"
+          while IFS= read -r lf; do [ -n "$lf" ] && cat "$lf"; done < <(find "$errd" -maxdepth 1 -type f -name '*.log' ! -name 'preflight-review-*' -newer "$bmark" 2>/dev/null)
+        } | norm > "$norm_b"
         nfail="$(wc -l < "$norm_h" | tr -d ' ')"
         added="$errd/preflight-review-added.txt"
         if git -C "$wt" diff --name-only --diff-filter=ACR "origin/$BASE...HEAD" > "$added" 2>/dev/null; then
-          unmatched="$(grep -vxFf "$norm_b" "$norm_h" 2>/dev/null)"
+          # a line may not appear more often in the head than in the base (counts, not a set)
+          unmatched="$(LC_ALL=C awk 'NR==FNR { b[$0]++; next } { h[$0]++ } END { for (l in h) if (h[l] > b[l]) print l }' "$norm_b" "$norm_h" 2>/dev/null | sort)"
           if [ "${nfail:-0}" -gt 0 ] && [ -z "$unmatched" ] && ! { [ -s "$added" ] && grep -qFf "$added" "$tout" "$terr"; }; then
             check3="pre-existing"
-            while IFS= read -r l; do [ -n "$l" ] && add_issue "pre-existing failure: $l"; done < <(head -n 20 "$norm_h")
+            while IFS= read -r l; do [ -n "$l" ] && add_issue "pre-existing failure: $l"; done < <(sort -u "$norm_h" | head -n 20)
           else
             hard_ok=0; check3="red"
             add_issue "check-3-red: the unit suite failed (exit $suite_rc) and its failures could not be matched to the base (no baseline line matched, none could be extracted, or one names a file the PR adds); the baseline run shows no identical failure line for it. See docs/consumer-reference.md, entry check-3-red. last 20 lines:
@@ -347,7 +367,9 @@ review_ci() {
       adv_ok=0; add_issue "check '$name' is in FAILURE state"
       rid="$(printf '%s' "$link" | jq -Rr 'capture("/actions/runs/(?<id>[0-9]+)") | .id' 2>/dev/null)"
       step=""; tail40=""
-      if [ -n "$rid" ] && logs="$(cd "$wt" && gh run view "$rid" ${REPO:+-R "$REPO"} --log-failed 2>/dev/null)"; then
+      if [ -n "$rid" ] && [ $(( $(date +%s) - script_t0 )) -gt "${PREFLIGHT_REVIEW_CI_LOG_CUTOFF:-570}" ]; then
+        add_issue "advisory: CI log of '$name' not downloaded (more than ${PREFLIGHT_REVIEW_CI_LOG_CUTOFF:-570}s spent: the 600s probe call must not be killed for an advisory check)"
+      elif [ -n "$rid" ] && logs="$(cd "$wt" && gh run view "$rid" ${REPO:+-R "$REPO"} --log-failed 2>/dev/null)"; then
         step="$(printf '%s\n' "$logs" | head -n 1 | awk -F'\t' '{ if (NF >= 2) print $2; else print $1 }')"
         tail40="$(printf '%s\n' "$logs" | tail -n 40)"
       fi

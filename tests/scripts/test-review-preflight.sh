@@ -138,8 +138,38 @@ lacks "unattributable-wording-never-says-regressed" "regress" "$out"
 suite 1 $'FAIL added_test.py::test_x\n'; baseline_out $'FAIL added_test.py::test_x\n'
 check "red-naming-a-pr-added-file-fails" 'false|red' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
 
-suite 1 $'something exploded without a failure keyword\n'; baseline_out $'something exploded without a failure keyword\n'
+suite 1 $'something exploded badly\n'; baseline_out $'something exploded badly\n'
 check "red-with-no-extractable-failure-fails" 'false|red' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+
+# 4b. review round: the failure match is case-insensitive, normalises isolated numbers only, counts lines, reads a baseline log file
+new_fix; config 'cat "$FIX/suite.out"; exit "$(cat "$FIX/suite.rc")"' 'cat "$FIX/base.out"'
+# B1: a runner that prints lower-case `failed` lines (xcodebuild style): a new red test must not be hidden by the shared `** TEST FAILED **`
+suite 1 $'Test Case \'-[A testOld]\' failed (0.1 seconds).\nTest Case \'-[A testNew]\' failed (0.2 seconds).\n** TEST FAILED **\n'
+baseline_out $'Test Case \'-[A testOld]\' failed (0.3 seconds).\n** TEST FAILED **\n'
+check "B1-lowercase-new-failure-fails" 'false|red' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+suite 1 $'Test Case \'-[A testOld]\' failed (0.1 seconds).\n** TEST FAILED **\n'
+check "B1-lowercase-same-failure-passes" 'true|pre-existing' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+# B2: a digit glued to a name is part of the name
+suite 1 $'FAIL case_1\nFAIL case_2\n'; baseline_out $'FAIL case_1\n'
+check "B2-glued-digit-new-failure-fails" 'false|red' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+suite 1 $'FAIL test[1]\nFAIL test[2]\n'; baseline_out $'FAIL test[1]\n'
+check "B2-bracket-digit-new-failure-fails" 'false|red' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+# B2: the same normalised line twice in the head, once in the base
+suite 1 $'FAIL test_a (3 ms)\nFAIL test_a (4 ms)\n'; baseline_out $'FAIL test_a (9 ms)\n'
+check "B2-line-count-more-in-head-fails" 'false|red' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+suite 1 $'FAIL test_a (3 ms)\nFAIL test_a (4 ms)\n'; baseline_out $'FAIL test_a (9 ms)\nFAIL test_a (1 ms)\n'
+check "B2-line-count-equal-passes" 'true|pre-existing' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+# I3: a baseline command that only writes its log under .pipeline/ (prints nothing)
+new_fix; config 'cat "$FIX/suite.out"; exit "$(cat "$FIX/suite.rc")"' 'mkdir -p "$WORKTREE/.pipeline"; cp "$FIX/base.out" "$WORKTREE/.pipeline/baseline-run.log"'
+suite 1 $'FAIL test_alpha (3 ms)\n'; baseline_out $'FAIL test_alpha (7 ms)\n'
+check "I3-file-only-baseline-is-read" 'true|pre-existing' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+suite 1 $'FAIL test_alpha (3 ms)\nFAIL test_new\n'
+check "I3-file-only-baseline-new-failure-fails" 'false|red' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+# an old file (written before the baseline command) is never read: the baseline command writes nothing now
+config 'cat "$FIX/suite.out"; exit "$(cat "$FIX/suite.rc")"' 'true'
+suite 1 $'FAIL test_alpha (3 ms)\n'
+check "I3-old-log-file-is-refused-as-today" 'false|red' "$(field "$(run)" '[.pass,.check3]|map(tostring)|join("|")')"
+unlink "$WT/.pipeline/baseline-run.log"
 
 # 5. refusals
 new_fix; config 'build the thing with the MCP tool' ''
@@ -201,6 +231,13 @@ contains "failed-check-issue" "check 'guards' is in FAILURE state" "$out"
 check "failed-check-entry" 'guards|Run tests' "$(field "$out" '.failedChecks[0]|[.name,.step]|join("|")')"
 contains "failed-check-log-tail" "line2" "$(field "$out" '.failedChecks[0].logTail')"
 contains "run-id-from-the-link" "run view 123" "$(cat "$FIX/argv.log")"
+# M4: past the cutoff (here 1 s, the suite sleeps 2 s) no CI log is downloaded; the check name stays and the run is still judged
+new_fix; config 'sleep 2' ''
+printf '[{"link":"https://github.com/o/r/actions/runs/123/job/1","name":"guards","state":"FAILURE"}]' > "$FIX/checks.json"; printf '8' > "$FIX/checks.rc"
+out="$(PREFLIGHT_REVIEW_CI_LOG_CUTOFF=1 run)"
+check "M4-no-ci-log-download-past-the-cutoff" '0' "$(grep -c 'run view' "$FIX/argv.log" | tr -d ' ')"
+check "M4-check-name-kept-without-log" 'false|guards|' "$(field "$out" '[.pass, .failedChecks[0].name, .failedChecks[0].logTail]|map(tostring)|join("|")')"
+contains "M4-issue-says-the-log-was-skipped" "not downloaded" "$out"
 new_fix; printf '[{"link":"https://github.com/o/r/runs/9","name":"CodeQL","state":"FAILURE"}]' > "$FIX/checks.json"
 out="$(run)"
 check "failed-check-without-run-id-keeps-the-name" 'false|CodeQL||' "$(field "$out" '[.pass, .failedChecks[0].name, .failedChecks[0].step, .failedChecks[0].logTail]|map(tostring)|join("|")')"
