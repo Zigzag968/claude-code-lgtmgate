@@ -9,6 +9,7 @@
 #   bash preflight.sh dev    --worktree DIR --issue N --base BRANCH [--repo OWNER/REPO] [--targets 'a b c'] [--engine true] [--stamp S]
 #   bash preflight.sh branch --worktree DIR [--pr N] [--repo OWNER/REPO] [--stamp S]
 #   bash preflight.sh already-done --worktree DIR --issue N --branch BRANCH [--repo OWNER/REPO] [--stamp S]
+#   bash preflight.sh review --worktree DIR --pr N --issue N --base BRANCH [--repo OWNER/REPO] [--env-symlink required|forbidden|ignore] [--ban LITERAL]... [--deadline SECONDS] [--stamp S]
 # --stamp is ignored: it only makes the command text differ per launch (probe-run record reuse).
 #
 # dev    -> {"mode":"dev","planStale":[..]|null,"openSubIssues":["12",..]|null,"gitDir":"<abs>"|null,"writable":true|false|null[,"writeError":"<touch stderr, 300 bytes max, only with writable false>"],
@@ -28,11 +29,27 @@
 #   issue, the closed PRs of the branch), each tried twice; a failed read is a tool failure, never an answer. The newest
 #   merged PR of the branch is judged; mergedPrClosesIssue is whether ITS body has a closing keyword before #<issue>.
 #   The verdict (acceptAlreadyDone) stays in the engine. Only the class of a gh failure leaves the script, never the text.
-# Requires jq and git (gh for the sub-issue / head-ref / already-done reads). bash 3.2 compatible. Never uses rm.
+# review -> {"mode":"review","checkFailed":false,"pass":B,"issues":[..],"failedChecks":[{"name","step","logTail"}],
+#            "check3":"pass|red|pre-existing|not-run|timeout|tls-deps|skipped","check3Seconds":N}
+#   or {"mode":"review","checkFailed":true,"error":"tls|auth|rate-limit|not-found|other"} when the script cannot judge (#613).
+#   The checks that ran before Morgan as an agent call (preflight-<issue>-<pr>-<n>), now one script, never a model:
+#   1 .env per --env-symlink (HARD; ignore skips it)  2 stray staged files (HARD)  3 the unit suite, run ONLY through
+#   run-configured.cjs (test, then baseline when the suite is red and regressionGuard.baselineCmd is set) (HARD)
+#   4 --ban literals in the PR body, case-insensitive fixed strings (advisory)  5 failed CI checks with the last 40 log
+#   lines (advisory). pass = checks 1-3 pass (2-3 with ignore) and no advisory check that ran found a hit; a gh failure on
+#   4-5 is an advisory skip, never pass:false. Check 3 is never a pass unless it ran: a refusal is `check-3-not-run:`, a
+#   suite over the SHARED --deadline (default 540 s for the test and the baseline together, under the 600 s Bash call) is
+#   `check-3-timeout:`, a red suite that is a missing module after a sandbox TLS signature is `sandbox-tls-deps-missing:`.
+#   A red suite passes only against a baseline: every failure-looking line of the suite output must have an identical
+#   digit-normalised line in the baseline output and none may name a file the PR adds; otherwise `check-3-red:` (it says the
+#   red could not be matched to the base, never that a test regressed). The exact by-name diff stays in Morgan's guard.
+#   The script reads no config key but regressionGuard.baselineCmd; preflight.envNote is a hint for agents, never read here.
+# Requires jq and git (gh for the sub-issue / head-ref / already-done / review reads). bash 3.2 compatible. Never uses rm.
 
 MODE="${1:-}"
 [ $# -gt 0 ] && shift
-WORKTREE=""; ISSUE=""; BASE=""; REPO=""; TARGETS=""; PR=""; ENGINE=""; BRANCH=""
+WORKTREE=""; ISSUE=""; BASE=""; REPO=""; TARGETS=""; PR=""; ENGINE=""; BRANCH=""; ENV_SYMLINK="required"; DEADLINE="540"
+BANS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) WORKTREE="${2:-}" ;;
@@ -43,6 +60,9 @@ while [ $# -gt 0 ]; do
     --pr) PR="${2:-}" ;;
     --engine) ENGINE="${2:-}" ;;
     --branch) BRANCH="${2:-}" ;;
+    --env-symlink) ENV_SYMLINK="${2:-}" ;;
+    --ban) BANS+=("${2:-}") ;;
+    --deadline) DEADLINE="${2:-}" ;;
     --stamp) ;;
     *) ;;
   esac
@@ -224,10 +244,161 @@ already_done() {
        checkFailed: false}' || fail other
 }
 
+# review (#613): the checks that stand before Morgan, as a script. Judgment-free: every refusal is a fixed rule.
+review() {
+  local wt="$WORKTREE" errd issues="[]" fcs="[]" hard_ok=1 adv_ok=1 check3="skipped" c3secs=0
+  local staged
+  fail() { jq -nc --arg e "${1:-other}" '{mode:"review", checkFailed:true, error:$e}'; }
+  add_issue() { issues="$(printf '%s' "$issues" | jq -c --arg i "$1" '. + [$i]')"; }
+
+  if [ -z "$wt" ] || [ ! -d "$wt" ] || [ -z "$PR" ] || [ -z "$BASE" ]; then fail other; return 0; fi
+  case "$PR" in ''|*[!0-9]*|0*) fail other; return 0 ;; esac
+  case "$ENV_SYMLINK" in required|forbidden|ignore) ;; *) fail other; return 0 ;; esac
+  case "$DEADLINE" in ''|*[!0-9]*|0*) DEADLINE=540 ;; esac
+  command -v jq >/dev/null 2>&1 || { printf '{"mode":"review","checkFailed":true,"error":"other"}\n'; return 0; }
+  errd="$wt/.pipeline"
+  mkdir -p "$errd" 2>/dev/null || { fail other; return 0; }
+
+  # 1. .env (HARD)
+  case "$ENV_SYMLINK" in
+    required) if [ ! -L "$wt/.env" ]; then hard_ok=0; add_issue ".env is not a symlink in the worktree (preflight.envSymlink is required)"; fi ;;
+    forbidden) if [ -e "$wt/.env" ]; then hard_ok=0; add_issue ".env is present in the worktree but this project runs envless (preflight.envSymlink is forbidden)"; fi ;;
+  esac
+
+  # 2. stray staged files (HARD)
+  if staged="$(git -C "$wt" diff --cached --name-only 2>/dev/null)"; then
+    if [ -n "$staged" ]; then
+      hard_ok=0
+      add_issue "staged-files: $(printf '%s\n' "$staged" | head -5 | paste -sd ',' - | sed 's/,/, /g')"
+    fi
+  else
+    fail other; return 0
+  fi
+
+  # 3. the unit suite (HARD), only through run-configured.cjs, one deadline shared by the test and the baseline.
+  local t0 now remaining rc ro re first inst
+  local tout="$errd/preflight-review-test.out" terr="$errd/preflight-review-test.err"
+  local bout="$errd/preflight-review-baseline.out" berr="$errd/preflight-review-baseline.err"
+  : > "$tout"; : > "$terr"; : > "$bout"; : > "$berr"
+  t0="$(date +%s)"
+  # run_cfg <key> <out> <err> <args...> -> RC; sets REFUSED_MSG / TIMEOUT_MSG when the script refused or timed out
+  run_cfg() {
+    local key="$1" o="$2" e="$3"; shift 3
+    local left=$(( DEADLINE - ( $(date +%s) - t0 ) ))
+    REFUSED_MSG=""; TIMEOUT_MSG=""
+    if [ "$left" -lt 1 ]; then TIMEOUT_MSG="check-3-timeout: $key was not started: the ${DEADLINE}s deadline shared by the test and the baseline was spent (the probe call limit is 600s); the suite was not judged. See docs/consumer-reference.md, entry check-3-timeout."; RC=124; return 0; fi
+    node "$SD/run-configured.cjs" "$key" --worktree "$wt" "$@" --timeout "$left" > "$o" 2> "$e"; RC=$?
+    first="$(head -n 1 "$e" 2>/dev/null)"
+    case "$first" in
+      "run-configured: refused"*)
+        inst="$(grep -m1 -F 'run-configured: instruction:' "$e" 2>/dev/null)"
+        REFUSED_MSG="check-3-not-run: $first"
+        [ -n "$inst" ] && REFUSED_MSG="$REFUSED_MSG ($inst)"
+        ;;
+    esac
+    if [ "$RC" -eq 124 ] && grep -qF "run-configured: timeout: $key exceeded" "$e" 2>/dev/null; then
+      TIMEOUT_MSG="check-3-timeout: $key exceeded ${left}s (the probe call limit is 600s, the test and the baseline share ${DEADLINE}s); the suite was not judged. See docs/consumer-reference.md, entry check-3-timeout."
+    fi
+  }
+  run_cfg test "$tout" "$terr" --pr "$PR"
+  if [ -n "$REFUSED_MSG" ]; then hard_ok=0; check3="not-run"; add_issue "$REFUSED_MSG"
+  elif [ -n "$TIMEOUT_MSG" ]; then hard_ok=0; check3="timeout"; add_issue "$TIMEOUT_MSG"
+  elif [ "$RC" -eq 0 ]; then check3="pass"
+  elif grep -qF -e 'OSStatus -26276' -e 'problem confirming the ssl certificate' -e 'tls: failed to verify certificate' -e 'x509' -e 'SSLCertVerificationError' "$tout" "$terr" 2>/dev/null \
+    && grep -qF -e 'ModuleNotFoundError' -e 'No module named' -e 'Cannot find module' -e 'ImportError' "$tout" "$terr" 2>/dev/null; then
+    hard_ok=0; check3="tls-deps"
+    add_issue "sandbox-tls-deps-missing: the suite fails on a missing module (ModuleNotFoundError, No module named, Cannot find module or ImportError) and its output carries a sandbox TLS signature (OSStatus -26276, x509, certificate verify failed): the dependency install was blocked by the sandbox, so the dependencies are missing. Nothing to fix in the code; the Lead decides about the environment. See docs/consumer-reference.md, entry sandbox-tls-deps-missing."
+  else
+    # a red suite: no baseline -> fail; baseline -> the conservative match of the failure lines
+    local suite_rc="$RC" baseline_cmd="" config="$wt/.claude/pipeline.config.json" tail20
+    tail20="$(cat "$tout" "$terr" 2>/dev/null | tail -n 20)"
+    [ -f "$config" ] && baseline_cmd="$(jq -r '.regressionGuard.baselineCmd // ""' "$config" 2>/dev/null)"
+    if [ -z "$baseline_cmd" ]; then
+      hard_ok=0; check3="red"
+      add_issue "check-3-red: the unit suite failed (exit $suite_rc) and no regression baseline is configured (regressionGuard.baselineCmd is empty); last 20 lines:
+$tail20"
+    else
+      run_cfg baseline "$bout" "$berr" --base "$BASE" --pr "$PR"
+      if [ -n "$REFUSED_MSG" ]; then hard_ok=0; check3="not-run"; add_issue "$REFUSED_MSG"
+      elif [ -n "$TIMEOUT_MSG" ]; then hard_ok=0; check3="timeout"; add_issue "$TIMEOUT_MSG"
+      else
+        local esc norm_h norm_b added unmatched nfail
+        esc="$(printf '\033')"
+        norm() { sed -e "s/${esc}\[[0-9;]*[A-Za-z]//g" -e 's/[0-9][0-9]*/N/g' -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' | grep -v '^$'; }
+        norm_h="$errd/preflight-review-head.norm"; norm_b="$errd/preflight-review-base.norm"
+        cat "$tout" "$terr" | grep -E 'FAIL|ERROR|not ok|✗|✖|✘' | norm | sort -u > "$norm_h"
+        cat "$bout" "$berr" | norm | sort -u > "$norm_b"
+        nfail="$(wc -l < "$norm_h" | tr -d ' ')"
+        added="$errd/preflight-review-added.txt"
+        if git -C "$wt" diff --name-only --diff-filter=ACR "origin/$BASE...HEAD" > "$added" 2>/dev/null; then
+          unmatched="$(grep -vxFf "$norm_b" "$norm_h" 2>/dev/null)"
+          if [ "${nfail:-0}" -gt 0 ] && [ -z "$unmatched" ] && ! { [ -s "$added" ] && grep -qFf "$added" "$tout" "$terr"; }; then
+            check3="pre-existing"
+            while IFS= read -r l; do [ -n "$l" ] && add_issue "pre-existing failure: $l"; done < <(head -n 20 "$norm_h")
+          else
+            hard_ok=0; check3="red"
+            add_issue "check-3-red: the unit suite failed (exit $suite_rc) and its failures could not be matched to the base (no baseline line matched, none could be extracted, or one names a file the PR adds); the baseline run shows no identical failure line for it. last 20 lines:
+$tail20"
+          fi
+        else
+          hard_ok=0; check3="red"
+          add_issue "check-3-red: the unit suite failed (exit $suite_rc) and its failures could not be matched to the base (the files the PR adds could not be listed against origin/$BASE); last 20 lines:
+$tail20"
+        fi
+      fi
+    fi
+  fi
+  c3secs=$(( $(date +%s) - t0 ))
+
+  # 4. banned strings in the PR body (advisory); a gh failure is a skip
+  local gh_err="$errd/preflight-review-gh.err" body lit cls
+  if [ "${#BANS[@]}" -gt 0 ]; then
+    if body="$(cd "$wt" && gh pr view "$PR" ${REPO:+-R "$REPO"} --json body -q .body 2>"$gh_err")"; then
+      for lit in "${BANS[@]}"; do
+        [ -n "$lit" ] || continue
+        if printf '%s' "$body" | grep -qiF -e "$lit"; then adv_ok=0; add_issue "banned string in the PR body: $lit"; fi
+      done
+    else
+      cls="$(gh_read_class "$(head -c 4000 "$gh_err" 2>/dev/null)")"; [ -n "$cls" ] || cls="other"
+      add_issue "advisory: gh PR body check skipped ($cls)"
+    fi
+  fi
+
+  # 5. CI check failures (advisory): stdout is parsed whatever the exit code (gh pr checks exits 8 on pending checks)
+  local checks_json rid logs step tail40 n name link
+  checks_json="$(cd "$wt" && gh pr checks "$PR" ${REPO:+-R "$REPO"} --json name,state,link 2>"$gh_err")"
+  if printf '%s' "$checks_json" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    n="$(printf '%s' "$checks_json" | jq '[.[] | select((.state // "") | ascii_upcase == "FAILURE")] | length')"
+    local i=0
+    while [ "$i" -lt "${n:-0}" ]; do
+      name="$(printf '%s' "$checks_json" | jq -r "[.[] | select((.state // \"\") | ascii_upcase == \"FAILURE\")][$i].name // \"?\"")"
+      link="$(printf '%s' "$checks_json" | jq -r "[.[] | select((.state // \"\") | ascii_upcase == \"FAILURE\")][$i].link // \"\"")"
+      adv_ok=0; add_issue "check '$name' is in FAILURE state"
+      rid="$(printf '%s' "$link" | jq -Rr 'capture("/actions/runs/(?<id>[0-9]+)") | .id' 2>/dev/null)"
+      step=""; tail40=""
+      if [ -n "$rid" ] && logs="$(cd "$wt" && gh run view "$rid" ${REPO:+-R "$REPO"} --log-failed 2>/dev/null)"; then
+        step="$(printf '%s\n' "$logs" | head -n 1 | awk -F'\t' '{ if (NF >= 2) print $2; else print $1 }')"
+        tail40="$(printf '%s\n' "$logs" | tail -n 40)"
+      fi
+      fcs="$(printf '%s' "$fcs" | jq -c --arg n "$name" --arg s "$step" --arg t "$tail40" '. + [{name:$n, step:$s, logTail:$t}]')"
+      i=$((i + 1))
+    done
+  else
+    cls="$(gh_read_class "$(head -c 4000 "$gh_err" 2>/dev/null)")"; [ -n "$cls" ] || cls="other"
+    add_issue "advisory: gh checks skipped ($cls)"
+  fi
+
+  local pass=false
+  if [ "$hard_ok" -eq 1 ] && [ "$adv_ok" -eq 1 ]; then pass=true; fi
+  jq -nc --argjson p "$pass" --argjson i "$issues" --argjson f "$fcs" --arg c "$check3" --argjson s "$c3secs" \
+    '{mode:"review", checkFailed:false, pass:$p, issues:$i, failedChecks:$f, check3:$c, check3Seconds:$s}'
+}
+
 case "$MODE" in
   dev) dev 2>/dev/null ;;
   branch) branch 2>/dev/null ;;
   already-done) already_done 2>/dev/null ;;
+  review) review 2>/dev/null ;;
   *) printf '{"mode":null}\n' ;;
 esac
 exit 0
