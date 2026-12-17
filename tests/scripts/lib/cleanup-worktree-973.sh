@@ -85,38 +85,44 @@ git -C "$MAIN6" init -q -b main
 git -C "$MAIN6" commit -q --allow-empty -m init
 printf '.pipeline/\nFRICTION.md\n' >>"$MAIN6/.git/info/exclude"
 export LGTMGATE_WORKTREE_ROOT="$ROOT6"
-mkwt6() { git -C "$MAIN6" worktree add -q -b "feat/$1" "$ROOT6/$1" main; setpr "$1" merged; }
+mkwt6() { git -C "$MAIN6" worktree add -q -b "feat/$1" "$ROOT6/$1" main; setpr "$1" "${2:-merged}"; } # mkwt6 <name> [kind]: the age only keeps a worktree with no pull request (kind none)
 age_old() { touch -t 202001010000 "$(git -C "$ROOT6/$1" rev-parse --absolute-git-dir)/gitdir"; }
 rm -f "$PULLS_DIR"/*
 
-mkwt6 y1
+mkwt6 yy
 OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+check "min age: a young worktree whose pull request is merged is REMOVED by the sweep" \
+  "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/yy" ] && printf '%s' "$OUT" | grep -q '^REMOVED 1, REFUSED 0$' && echo 1 || echo 0)"
+mkwt6 y1 none
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
+check "min age: a young worktree with no pull request and no commit is KEPT and the refusal names the age" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/y1" ] && printf '%s' "$OUT" | grep -q 'is younger than the minimal age of 24 h' && echo 1 || echo 0)"
 check "min age: a sweep keeps a worktree younger than the minimal age and the refusal names it" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/y1" ] && printf '%s' "$OUT" | grep -q "$ROOT6/y1 is younger than the minimal age of 24 h" && echo 1 || echo 0)"
 age_old y1
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
 check "min age: an old enough worktree is removed by the sweep" \
   "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/y1" ] && printf '%s' "$OUT" | grep -q '^REMOVED 1, REFUSED 0$' && echo 1 || echo 0)"
-mkwt6 y1b
+mkwt6 y1b none
 printf '{"worktreeMinAgeHours":"soon"}\n' >"$MAIN6/.claude/pipeline.config.json"
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
 check "min age: an invalid worktreeMinAgeHours warns and keeps 24 h, never 0" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/y1b" ] && printf '%s' "$OUT" | grep -q 'using 24' && echo 1 || echo 0)"
 rm -f "$MAIN6/.claude/pipeline.config.json"
 age_old y1b
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"
 
-mkwt6 y2
+mkwt6 y2 none
 mkwt6 fl; age_old fl
 printf -- '- [ ] still to treat\n' >"$ROOT6/fl/FRICTION.md"
 printf '{"frictionLog":"FRICTION.md"}\n' >"$MAIN6/.claude/pipeline.config.local.json"
 mkwt6 ok1; age_old ok1
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged --dry-run 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class all --dry-run 2>&1)"; RC=$?
 check "dry-run: each refusal is named with a reason code" \
   "$([ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "^WOULD-REFUSE $ROOT6/y2 reason=min-age: " && printf '%s' "$OUT" | grep -q "^WOULD-REFUSE $ROOT6/fl reason=friction-log: " && printf '%s' "$OUT" | grep -q "^WOULD-REMOVE $ROOT6/ok1\$" && [ -d "$ROOT6/y2" ] && [ -d "$ROOT6/fl" ] && [ -d "$ROOT6/ok1" ] && echo 1 || echo 0)"
 rm -f "$MAIN6/.claude/pipeline.config.local.json" "$ROOT6/fl/FRICTION.md"
 age_old y2; age_old fl
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class all 2>&1)"
 
 mkwt6 lp; age_old lp
 mkwt6 lq; age_old lq
@@ -226,21 +232,21 @@ check "ownership: a worktree root of / owns nothing, the removal is refused" \
 
 # minimal age and environment, own repo MAIN6
 export LGTMGATE_WORKTREE_ROOT="$ROOT6"
-mkwt6 i3
+mkwt6 i3 none
 printf '{"worktreeMinAgeHours":"99999999999999999999"}\n' >"$MAIN6/.claude/pipeline.config.json"
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
 check "min age: a value of more than 6 digits warns and keeps 24 h, the young worktree stays" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT6/i3" ] && printf '%s' "$OUT" | grep -q 'using 24' && echo 1 || echo 0)"
 nw_ok=1
 for v in null false '""'; do
   printf '{"worktreeMinAgeHours":%s}\n' "$v" >"$MAIN6/.claude/pipeline.config.json"
-  OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+  OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
   if [ "$RC" -ne 1 ] || [ ! -d "$ROOT6/i3" ] || ! printf '%s' "$OUT" | grep -q 'using 24'; then nw_ok=0; fi
 done
 check "min age: null, false and an empty string warn and keep 24 h" "$nw_ok"
 age_old i3
 printf '{"worktreeMinAgeHours":"08"}\n' >"$MAIN6/.claude/pipeline.config.json"
-OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class merged 2>&1)"; RC=$?
+OUT="$(cd "$MAIN6" && bash "$SCRIPT" --class no-pr-empty 2>&1)"; RC=$?
 check "min age: 08 is eight hours (not an octal error) and does not stop the sweep" \
   "$([ "$RC" -eq 0 ] && [ ! -d "$ROOT6/i3" ] && printf '%s' "$OUT" | grep -q '^REMOVED 1, REFUSED 0$' && echo 1 || echo 0)"
 rm -f "$MAIN6/.claude/pipeline.config.json"
@@ -316,3 +322,71 @@ FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/n4"
 check "nested: a worktree with another registered worktree under it is REFUSED and both stay" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/n4" ] && [ -d "$ROOT5/n4/inner" ] && printf '%s' "$OUT" | grep -q 'another worktree' && echo 1 || echo 0)"
 export LGTMGATE_WORKTREE_ROOT="$ROOT"
+
+# --- a failed read is never "nothing to lose" (#994) ----------------------------------------------
+SHIM="$WORK/shim"; mkdir -p "$SHIM"
+REAL_GREP="$(command -v grep)"
+printf '#!/usr/bin/env bash\ncase " $* " in *" -vxF "*) exit 2 ;; esac\nexec %s "$@"\n' "$REAL_GREP" >"$SHIM/grep"
+chmod +x "$SHIM/grep"
+
+mkwt rl-fail; commit_in "$ROOT/rl-fail"; git -C "$ROOT/rl-fail" commit -q --amend --allow-empty -m "work amended"
+OUT="$(cd "$MAIN" && PATH="$SHIM:$PATH" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/rl-fail" 2>&1)"; RC=$?
+check "reflog: a failing filter keeps the worktree and names the failed read" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-fail" ] && printf '%s' "$OUT" | grep -q 'cannot be filtered' && echo 1 || echo 0)"
+
+rm -f "$SHIM/grep"
+printf '#!/usr/bin/env bash\nexit 2\n' >"$SHIM/find"; chmod +x "$SHIM/find"
+mkwt if-find; mkdir -p "$ROOT/if-find/.pipeline"
+printf '.pipeline/\n' >>"$(git -C "$ROOT/if-find" rev-parse --git-common-dir)/info/exclude"
+OUT="$(cd "$MAIN" && PATH="$SHIM:$PATH" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/if-find" 2>&1)"; RC=$?
+check "in-flight: a find in error keeps the worktree, it is never read as no run" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/if-find" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
+rm -f "$SHIM/find"
+
+mkwt hd-gone
+OUT="$(cd "$MAIN" && LSOF_REMOVE_DIR="$ROOT/hd-gone" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/hd-gone" 2>&1)"; RC=$?
+check "head: a worktree removed meanwhile is refused as unreadable, not as changed" \
+  "$([ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'cannot be read now' && ! printf '%s' "$OUT" | grep -q 'changed since it was checked' && echo 1 || echo 0)"
+
+# a reflog file that is there and cannot be read is a failed read, never "nothing to lose"; a state file the same (#994)
+if [ "$(id -u)" -eq 0 ]; then
+  echo "SKIP - chmod 000 cases (running as root)"
+else
+  mkwt rl-unread
+  git -C "$ROOT/rl-unread" checkout -q --detach
+  commit_in "$ROOT/rl-unread"
+  git -C "$ROOT/rl-unread" checkout -q feat/rl-unread
+  RL_GD="$(git -C "$ROOT/rl-unread" rev-parse --absolute-git-dir)"
+  chmod 000 "$RL_GD/logs/HEAD"
+  FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-unread"
+  chmod 644 "$RL_GD/logs/HEAD"
+  check "reflog: a HEAD reflog file that cannot be read keeps the worktree and names the failed read" \
+    "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-unread" ] && printf '%s' "$OUT" | grep -q 'HEAD reflog cannot be read' && echo 1 || echo 0)"
+
+  mkwt rl-nodir
+  git -C "$ROOT/rl-nodir" checkout -q --detach
+  commit_in "$ROOT/rl-nodir"
+  git -C "$ROOT/rl-nodir" checkout -q feat/rl-nodir
+  RL_GD="$(git -C "$ROOT/rl-nodir" rev-parse --absolute-git-dir)"
+  chmod 000 "$RL_GD/logs"
+  FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-nodir"
+  chmod 755 "$RL_GD/logs"
+  check "reflog: a logs directory that cannot be read keeps the worktree and names the failed read" \
+    "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-nodir" ] && printf '%s' "$OUT" | grep -q 'HEAD reflog cannot be read' && echo 1 || echo 0)"
+
+  git -C "$MAIN" worktree add -q -b "feat/issue-971" "$ROOT/sf-unread" main
+  mkdir -p "$ROOT/sf-unread/.pipeline"
+  printf '{"status":"merged"}\n' >"$ROOT/sf-unread/.pipeline/issue-971.json"; chmod 000 "$ROOT/sf-unread/.pipeline/issue-971.json"; touch -t 202001010000 "$ROOT/sf-unread/.pipeline/issue-971.json" # old, so no fresh file proves a run
+  FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/sf-unread"
+  chmod 644 "$ROOT/sf-unread/.pipeline/issue-971.json"
+  check "in-flight: a state file that is there and cannot be read, with no other file, keeps the worktree" \
+    "$([ "$RC" -eq 1 ] && [ -d "$ROOT/sf-unread" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
+fi
+
+# a tag named like the branch does not skew the count of commits ahead (#994)
+mkwt tg-ahead; commit_in "$ROOT/tg-ahead"
+git -C "$MAIN" tag feat/tg-ahead main
+FAKE_PULLS="$(pulls_json none)" run_script "$MAIN" "$ROOT/tg-ahead"
+check "ahead: a tag with the branch name does not hide the commit of its own" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/tg-ahead" ] && printf '%s' "$OUT" | grep -q 'class ahead' && echo 1 || echo 0)"
+git -C "$MAIN" tag -d feat/tg-ahead >/dev/null

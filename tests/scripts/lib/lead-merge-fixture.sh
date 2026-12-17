@@ -282,3 +282,10 @@ main_commit() {
     && printf '%s\n' "$4" > "$3" && git add -A && git commit -qm "main: $3" && git push -q origin main ) >/dev/null 2>&1
 }
 
+# body files shared by the parts of tests/scripts/test-lead-merge.sh (each part can run alone, so none may rely on another part to write them)
+printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n- [ ] b\n<!-- acceptance:end -->\n' > "$BASE/open.md"
+printf 'Closes #1\n- [x] a\n' > "$BASE/nomark.md"
+printf 'Closes #1\n<!-- acceptance:start -->\n- [x] a\n- [x] b\n<!-- acceptance:end -->\n- [ ] outside\n' > "$BASE/good.md"
+printf 'Closes #5\nfixes: #6, Resolved #8 and closes #5 again; Refs #9; Fixes o/other#77\n<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -->\n' > "$BASE/close.md"
+# the acceptance lib path the gate cases source (the acceptance lib sets it too, ACC_LIB_UNDER_TEST aside)
+ACC_LIB="${ACC_LIB:-$ROOT/scripts/lib/acceptance-check.sh}"

@@ -44,6 +44,7 @@ printf '%s' "${LSOF_OUT:-}"
 [ -z "${LSOF_SELF_DIR:-}" ] || printf 'p%s\nclsof\nn%s\n' "$$" "$LSOF_SELF_DIR"
 [ -z "${LSOF_ANC_DIR:-}" ] || printf 'p%s\nczsh\nn%s\n' "$LSOF_ANC_PID" "$LSOF_ANC_DIR" # an ancestor of the script with its cwd inside
 [ -z "${LSOF_COMMIT_DIR:-}" ] || git -C "$LSOF_COMMIT_DIR" commit -q --allow-empty -m race # a commit made between the guards and the removal
+[ -z "${LSOF_REMOVE_DIR:-}" ] || rm -rf "$LSOF_REMOVE_DIR" # a directory removed between the guards and the HEAD re-read
 STUB
 chmod +x "$BIN/lsof"
 
