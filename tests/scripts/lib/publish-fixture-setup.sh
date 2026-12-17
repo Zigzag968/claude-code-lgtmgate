@@ -105,7 +105,7 @@ if (variant === 'reviewkeys' || variant === 'reviewkeys-unmatched') {
   const stateOf = (entry) => { const m = entry && typeof entry.line === 'string' && /^PROBE name=pr-state\b.* json=/.exec(entry.line); return m ? JSON.parse(entry.line.slice(m[0].length)) : null }
   const writeState = (entry, state) => { entry.line = entry.line.slice(0, entry.line.indexOf(' json=') + 6) + JSON.stringify(state); entry.verify = require(path.join(root, 'scripts/lib/line-digest.cjs')).digestAnswer(entry.line) } // the digest form of VERIFY, as a real capture records it
   const oldPath = g.args.worktreePath
-  const newPath = '/Volumes/zqdisk9/Dev/Worktrees/zqconsumer9/issue-624'
+  const newPath = ['', 'Volumes', 'zqdisk9', 'Dev', 'Worktrees', 'zqconsumer9', 'issue-624'].join('/') // a disk path the redactor rewrites
   const commands = g.calls['scout-issue-624-1'].acceptanceItems.map((i) => i.command)
   const coupledOf = async (c) => {
     const r = await o.replayFixture(c, run, { prompts: true })
