@@ -215,6 +215,16 @@ JSEOF
   pass=$((pass + $(printf '%s\n' "$hout" | grep -c '^PASS')))
   fail=$((fail + $(printf '%s\n' "$hout" | grep -c '^FAIL')))
   [ "$hrc" = 0 ] || [ "$(printf '%s\n' "$hout" | grep -c '^FAIL')" -gt 0 ] || { fail=$((fail+1)); echo "FAIL: helper check exited $hrc"; }
+  # the recorded run with no issueStatus key (config {}): the exact call labels pin "no extra call", the excludes pin the run-state argv
+  node -e '
+const fs = require("fs")
+const [src, dst] = process.argv.slice(1)
+const f = JSON.parse(fs.readFileSync(src, "utf8"))
+f.expect.promptExcludes = f.expect.callLabels.filter((l) => /^probe-123-pr-write-run-state-.*-r0$/.test(l)).map((label) => ({ label, nth: 0, excludes: ["--native-status", "--stop-label"] }))
+fs.writeFileSync(dst, JSON.stringify(f))
+' "$ROOT/fixtures/incidents/502-run-state-sequence.json" "$AREA/no-key.json"
+  rout="$(node "$ROOT/scripts/run-offline.cjs" "$AREA/no-key.json" 2>&1)"; rrc=$?
+  named "key absent -> the recorded run replays with its exact call labels and no native flag in any run-state call" "$([ "$rrc" = 0 ] && printf '%s' "$rout" | grep -q 'passed=1 failed=0' && echo 1 || echo 0)"
 fi
 
 echo "[test-issue-status] status=$([ "$fail" = 0 ] && echo ok || echo fail) passed=$pass failed=$fail"
