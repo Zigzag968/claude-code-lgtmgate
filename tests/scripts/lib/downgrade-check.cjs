@@ -14,11 +14,11 @@ for (const row of rows) {
   found.push(number)
   if (cells.length !== 4) { console.log(`#${number}: ${cells.length} cells, 4 wanted`); continue }
   if (cells[1] === '') console.log(`#${number}: no original wording`)
-  const ref = cells[3]
-  const isIssue = ref.startsWith('#') && ref.length > 1 && [...ref.slice(1)].every((c) => '0123456789'.includes(c))
-  const file = ref.startsWith('`') && ref.endsWith('`') ? ref.slice(1, -1) : null
+  const reference = cells[3]
+  const isIssue = reference.startsWith('#') && reference.length > 1 && [...reference.slice(1)].every((c) => '0123456789'.includes(c))
+  const file = reference.startsWith('`') && reference.endsWith('`') ? reference.slice(1, -1) : null
   if (isIssue) continue
-  if (file === null || !fs.existsSync(path.join(root, file))) console.log(`#${number}: reference "${ref}" is neither an existing path in backticks nor #<number>`)
+  if (file === null || !fs.existsSync(path.join(root, file))) console.log(`#${number}: reference "${reference}" is neither an existing path in backticks nor #<number>`)
 }
 for (const n of wanted) if (!found.includes(n)) console.log(`#${n}: missing`)
 if (found.length !== wanted.length) console.log(`${found.length} rows, ${wanted.length} wanted`)
