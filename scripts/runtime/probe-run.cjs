@@ -130,7 +130,7 @@ const PARSERS = {
     }
     return { error: 'bad-freshness' }
   },
-  // preflight.sh output (E2.4, #83): ONE JSON object, mode dev|branch|already-done. Fields that could not be read are
+  // preflight.sh output (E2.4, #83): ONE JSON object, mode dev|branch|already-done|review. Fields that could not be read are
   // null; a malformed field is normalised to null, never trusted. No regex.
   preflight(stdout) {
     let v
@@ -181,6 +181,25 @@ const PARSERS = {
         mergedHeadRef: typeof v.mergedHeadRef === 'string' ? v.mergedHeadRef : '',
         mergedPrClosesIssue: v.mergedPrClosesIssue === true,
         checkFailed: false,
+      }
+    }
+    if (v.mode === 'review') {
+      // #613: the review preflight (checks 1-5 before Morgan). A tool failure keeps only its named class. A malformed `pass`
+      // is false (non-accepting), never true; malformed failedChecks entries are dropped; check3 outside the closed set is null.
+      if (v.checkFailed === true) return { mode: 'review', checkFailed: true, ...(readClass(v.error) ? { error: v.error } : {}) }
+      const failedChecks = Array.isArray(v.failedChecks)
+        ? v.failedChecks
+          .filter((entry) => entry !== null && typeof entry === 'object' && typeof entry.name === 'string' && typeof entry.step === 'string' && typeof entry.logTail === 'string')
+          .map((entry) => ({ name: entry.name, step: entry.step, logTail: entry.logTail }))
+        : []
+      return {
+        mode: 'review',
+        checkFailed: false,
+        pass: v.pass === true,
+        issues: stringArray(v.issues) ?? [],
+        failedChecks,
+        check3: ['pass', 'red', 'pre-existing', 'not-run', 'timeout', 'tls-deps', 'skipped'].includes(v.check3) ? v.check3 : null,
+        check3Seconds: Number.isInteger(v.check3Seconds) && v.check3Seconds >= 0 ? v.check3Seconds : null,
       }
     }
     return { error: 'bad-mode' }

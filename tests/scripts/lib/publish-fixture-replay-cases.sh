@@ -74,6 +74,11 @@ const FROZEN = "bash \x27" + root + "/scripts/runtime/pr-write.sh\x27 frozen-lis
 const fe = smoke.calls["probe-123-pr-write-frozen-list-v1-r0"]
 fe.line = fe.line.replace(/cmd=[0-9a-f]{64}/, "cmd=" + sha(padForBase64(FROZEN)))
 fe.verify = fe.verify.replace(/linesha=[0-9a-f]{64}/, "linesha=" + sha(fe.line))
+// #613: the review preflight probe names the plugin script too, so its cmd= digest follows the root
+const rpf = smoke.calls["probe-123-preflight-review-42-r0"]
+const rpfCmd = "bash \x27" + root + "/scripts/runtime/preflight.sh\x27 review \x27--worktree\x27 \x27" + smoke.args.worktreePath + "\x27 \x27--pr\x27 \x2742\x27 \x27--issue\x27 \x27123\x27 \x27--base\x27 \x27develop\x27 \x27--repo\x27 \x27\x27 \x27--env-symlink\x27 \x27required\x27 \x27--deadline\x27 \x27540\x27 \x27--stamp\x27 \x27\x27"
+rpf.line = rpf.line.replace(/cmd=[0-9a-f]{64}/, "cmd=" + sha(rpfCmd))
+rpf.verify = rpf.verify.replace(/linesha=[0-9a-f]{64}/, "linesha=" + sha(rpf.line))
 const PRS = { "probe-123-pr-state-window-start-r0": " \x27--mint-nonce\x27 \x271\x27", "probe-123-pr-state-window-end-r0": " \x27--since\x27 \x272026-01-01T00:00:00Z\x27", "probe-123-pr-state-merge-r0": "" }
 for (const [label, tail] of Object.entries(PRS)) {
   const prCmd = "bash \x27" + root + "/scripts/runtime/pr-state.sh\x27 \x27--pr\x27 \x2742\x27 \x27--worktree\x27 \x27" + smoke.args.worktreePath + "\x27" + tail
@@ -232,6 +237,45 @@ as_refuse assert-badkey 'cannot keep: trace' "refuses an expect key it cannot ke
 as_refuse assert-empty 'expect.logsInclude must be' "refuses an empty logsInclude"
 
 if [ "$AS_RC" -eq 0 ] && printf '%s\n' "$AS_STDOUT" | grep -q 'expect.resultIncludes.branch [0-9]* free-text' && printf '%s\n' "$AS_STDOUT" | grep -q 'expect.logsInclude\[0\] [0-9]* free-text' && ! printf '%s' "$AS_STDOUT" | grep -q zzlogx9; then ok "assertions: the report lists the kept assertions by path and length, never a value"; else bad "assertions report: $AS_STDOUT"; fi
+
+# ---- #725: launch facts are bound to the redacted paths -----------------------------------------------
+
+LF_RAW="$RAWD/123-launchfacts.json"
+node "$TMP/gen.cjs" "$LF_RAW" launchfacts
+DLF="$(newdir out-launchfacts)"
+pub "$LF_RAW" --out-dir "$DLF"
+LF="$DLF/123-launchfacts.json"
+if [ "$RC" -eq 0 ] && [ -f "$LF" ]; then
+  out=$(node scripts/run-offline.cjs "$LF" 2>&1 | tail -n 1)
+  case "$out" in *"status=ok passed=1"*) ok "launch facts are bound to the redacted paths: the published file replays green";; *) bad "launch facts: replay: $out";; esac
+  [ "$(jsf "$LF" 'f.args.launchFacts.pluginVersion.lines.length === 1 && f.args.launchFacts.pluginVersion.lines[0] === "PLUGIN-VERSION:@@ENGINE_VERSION@@"')" = "true" ] \
+    && ok "launch facts are bound to the redacted paths: the version of the fact is the token" || bad "launch facts: version token: $(jsf "$LF" 'f.args.launchFacts')"
+  case "$(cat "$LF")" in *"$ENGV"*) bad "launch facts: the literal engine version is still in the published file";; *) ok "launch facts are bound to the redacted paths: no literal engine version";; esac
+  [ "$(jsf "$LF" '["pluginRoot","sessionRoot","worktreePath"].every((k) => f.args[k] === "_")')" = "true" ] && ! command grep -qF zqsession9 "$LF" \
+    && ok "launch facts are bound to the redacted paths: no fictitious path survives" || bad "launch facts: a path survives: $(jsf "$LF" '[f.args.pluginRoot,f.args.sessionRoot,f.args.worktreePath]')"
+  [ "$(jsf "$LF" 'const c=require("crypto");const h=(s)=>c.createHash("sha256").update(s,"utf8").digest("hex");const a=f.args,k=a.launchFacts;k.pluginVersion.for===h("plugin-version\n"+a.pluginRoot)&&k.sessionRoot.for===h("session-root\n"+a.sessionRoot+"\n"+a.worktreePath)&&k.configBaseBranch.for===h("config-base-branch\n"+a.worktreePath)')" = "true" ] \
+    && ok "launch facts are bound to the redacted paths: each digest is the sha256 of the binding of the published paths" || bad "launch facts: digests: $(jsf "$LF" 'f.args')"
+  [ "$(jsf "$LF" '"probe-123-lines-plugin-version-r0" in f.calls')" = "false" ] \
+    && ok "launch facts are bound to the redacted paths: the probe the fact replaces is not in the published calls" || bad "launch facts: the version probe is in the calls"
+else
+  bad "launch facts are bound to the redacted paths: publication: rc=$RC out=$OUT err=$ERR"
+fi
+
+LFM_RAW="$RAWD/123-launchfacts-mismatch.json"
+node "$TMP/gen.cjs" "$LFM_RAW" launchfacts-mismatch
+DLFM="$(newdir out-launchfacts-mismatch)"
+pub "$LFM_RAW" --out-dir "$DLFM"
+LFM="$DLFM/123-launchfacts-mismatch.json"
+if [ "$RC" -eq 0 ] && [ -f "$LFM" ]; then
+  [ "$(jsf "$LFM" 'const c=require("crypto");const a=f.args;a.launchFacts.pluginVersion.for!==c.createHash("sha256").update("plugin-version\n"+a.pluginRoot,"utf8").digest("hex")')" = "true" ] \
+    && ok "launch facts are bound to the redacted paths: a fact that did not match stays unmatched" || bad "launch facts: the wrong digest was recomputed"
+  out=$(node scripts/run-offline.cjs "$LFM" 2>&1)
+  case "$out" in *"status=ok passed=1"*) ok "launch facts are bound to the redacted paths: the mismatch fixture replays green";; *) bad "launch facts: mismatch replay: $out";; esac
+  [ "$(rinfo "$LFM" 'r.logs.some((l) => l.includes("does not match this launch"))')" = "true" ] \
+    && ok "launch facts are bound to the redacted paths: the replay logs 'does not match this launch'" || bad "launch facts: the mismatch is not logged"
+else
+  bad "launch facts are bound to the redacted paths: mismatch publication: rc=$RC out=$OUT err=$ERR"
+fi
 
 # ---- usage errors (exit 2, before any filesystem access) ----------------------------------------------
 

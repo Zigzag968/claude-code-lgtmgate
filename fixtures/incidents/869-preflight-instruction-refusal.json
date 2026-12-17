@@ -78,21 +78,13 @@
       "line": "PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}",
       "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
     },
-    "preflight-132-42-0": {
-      "pass": false,
-      "issues": [
-        "check 3 failed: test 'tests.test_a::test_new' fails on HEAD and is absent from the baseline log"
-      ],
-      "failedChecks": [],
-      "testCommandRun": "_"
+    "probe-132-preflight-review-42-r0": {
+      "line": "PROBE name=preflight exit=0 sha=de64cc519adad69ab5f6054b97234b68b7fb5058b4f1fa8c376f3e077a014c09 cmd=ed88c5ccc9e5ad95ca095bf580ce177d774ba6943830444e3fb753b56c623e76 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":false,\"issues\":[\"check 3 failed: test 'tests.test_a::test_new' fails on HEAD and is absent from the baseline log\"],\"failedChecks\":[],\"check3\":\"red\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=75d0ef94d778bd0fa3c9340c2c00bfc7767d8a088c8eba08133eb7d389cbadf6"
     },
-    "preflight-132-42-1": {
-      "pass": false,
-      "issues": [
-        "check 3 failed: test 'tests.test_a::test_new' fails on HEAD and is absent from the baseline log"
-      ],
-      "failedChecks": [],
-      "testCommandRun": "_"
+    "probe-132-preflight-review-42-r1": {
+      "line": "PROBE name=preflight exit=0 sha=de64cc519adad69ab5f6054b97234b68b7fb5058b4f1fa8c376f3e077a014c09 cmd=ed88c5ccc9e5ad95ca095bf580ce177d774ba6943830444e3fb753b56c623e76 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":false,\"issues\":[\"check 3 failed: test 'tests.test_a::test_new' fails on HEAD and is absent from the baseline log\"],\"failedChecks\":[],\"check3\":\"red\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=75d0ef94d778bd0fa3c9340c2c00bfc7767d8a088c8eba08133eb7d389cbadf6"
     },
     "nick-preflight-fix-132-42": {
       "prNumber": 42,
@@ -137,28 +129,6 @@
     "status": "preflight-stuck",
     "logsInclude": [
       "tests.test_a::test_new"
-    ],
-    "promptIncludes": [
-      {
-        "label": "preflight-132-42-0",
-        "nth": 0,
-        "includes": [
-          "run-configured.cjs' test --worktree",
-          "run-configured: refused: <key> is an instruction, not a runnable command",
-          "run-configured: instruction:",
-          "is not a blocker"
-        ]
-      }
-    ],
-    "promptExcludes": [
-      {
-        "label": "preflight-132-42-0",
-        "nth": 0,
-        "excludes": [
-          "$(git rev-parse HEAD)",
-          "bash scripts/baseline.sh"
-        ]
-      }
     ]
   }
 }

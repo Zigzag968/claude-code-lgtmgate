@@ -134,8 +134,9 @@ hygiene — stale counts, bash-3.2 floor, headless log pointer, pr-acceptance do
 `git log --oneline -- .claude-plugin/plugin.json` is the canonical, always-current release history
 to consult — no separate file to keep in sync.
 
-**`config.preflight.envNote` is TRUSTED-OPERATOR input, injected unescaped ahead of the hard
-preflight checks** — same exposure class as `commands.test` / `regressionGuard.baselineCmd` (see
+**`config.preflight.envNote` is TRUSTED-OPERATOR input, interpolated unescaped into the Nick preflight-fix
+prompt and Morgan's regression-guard step as an `ENVIRONMENT HINT` (advisory: no script reads it, and it
+never makes a check pass or be skipped, #613)** — same exposure class as `commands.test` / `regressionGuard.baselineCmd` (see
 the trust warning in `docs/configuration.md` for the full enumeration). A PR touching only
 `pipeline.config.json` is a code-review surface, not inert data.
 

@@ -3592,8 +3592,9 @@ await testCase('T214d callAgent( only invoked by callAgentSafe + morgan; callAge
   const rawCalls = source.split('await callAgent(').length - 1
   const safeCalls = source.split('callAgentSafe(').length - 1
   const error1 = eq("count of 'await callAgent('", rawCalls, 2)
-  const error2 = safeCalls >= 14
-    ? null : { ok: false, msg: `expected >= 14 'callAgentSafe(' occurrences (definition + call sites), got ${safeCalls}` }
+  // 12 since #613: the two preflight agent call sites left with the preflight agent (the review preflight is a script probe)
+  const error2 = safeCalls >= 12
+    ? null : { ok: false, msg: `expected >= 12 'callAgentSafe(' occurrences (definition + call sites), got ${safeCalls}` }
   return (error1 || error2) ? (error1 || error2) : { ok: true }
 })
 
@@ -3658,63 +3659,62 @@ await testCase('placeholder dev result (prNumber:0, testsPass:true) → escalate
 
 // preflight.envSymlink (#70) — gates HARD preflight check 1. Repo-local knob, numbered
 // T70a-T70d after the last local case (nick no-PR delivery).
-await testCase('T70a preflight.envSymlink default (unset) → required, byte-identical check 1', async () => {
-  const r = await run({
-    mode: 'auto',
-    config: { ...CONFIG },
-    simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
-  })
-  const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
-  const error3 = includes('preflightPromptPreview', r.preflightPromptPreview, '1. test -L "/tmp/lgtmgate-test/.env"')
-  const error4 = r.preflightPromptPreview.includes('test ! -e')
-    ? { ok: false, msg: `expected preflightPromptPreview NOT to include "test ! -e", got ${JSON.stringify(r.preflightPromptPreview)}` }
-    : null
-  const error = error1 || error2 || error3 || error4
-  return error ? error : { ok: true }
+// #613: the review preflight is a script (preflight.sh review): check 1 is asserted on the argv the engine builds for it
+// (reviewPreflightArgv, extracted by its markers) and on the probe the run sends, never on a prompt.
+const reviewArgvBlock = () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) return null
+  const block = extractBetween(source, '// --- reviewPreflight:start ---', '// --- reviewPreflight:end ---')
+  if (!block) throw new Error('reviewPreflight:start/:end markers not found in the pipeline source')
+  return new Function(block + '\nreturn reviewPreflightArgv')()
+}
+const reviewArguments = (overrides) => ({ worktreePath: '/tmp/lgtmgate-test', pr: 957, issue: 613, baseBranch: 'main', repository: 'o/r', environmentSymlink: 'required', canonicalStringBan: [], deadline: 540, stamp: 1, ...overrides })
+const argumentAfter = (argv, flag) => argv[argv.indexOf(flag) + 1]
+await testCase('T70a preflight.envSymlink default (unset) -> required, passed as --env-symlink to the review script', async () => {
+  const build = reviewArgvBlock()
+  if (!build) return t182Skip('T70a')
+  const source = SUITE_ARGS.fpSource
+  const error1 = eq('--env-symlink', argumentAfter(build(reviewArguments({})), '--env-symlink'), 'required')
+  const error2 = source.includes("config.preflight?.envSymlink ?? 'required'") ? null : { ok: false, msg: "the default of preflight.envSymlink is no longer 'required'" }
+  const r = await run({ mode: 'auto', config: { ...CONFIG }, simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
+  const error3 = eq('status', r.status, 'ready')
+  return error1 || error2 || error3 || { ok: true }
 })
 
-await testCase('T70b preflight.envSymlink forbidden → check 1 asserts absence', async () => {
-  const r = await run({
-    mode: 'auto',
-    config: { ...CONFIG, preflight: { envSymlink: 'forbidden' } },
-    simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
-  })
-  const error1 = includes('preflightPromptPreview', r.preflightPromptPreview, '1. test ! -e "/tmp/lgtmgate-test/.env"')
-  const error2 = r.preflightPromptPreview.includes('test -L')
-    ? { ok: false, msg: `expected preflightPromptPreview NOT to include "test -L", got ${JSON.stringify(r.preflightPromptPreview)}` }
-    : null
-  const error = error1 || error2
-  return error ? error : { ok: true }
+await testCase('T70b preflight.envSymlink forbidden -> --env-symlink forbidden', async () => {
+  const build = reviewArgvBlock()
+  if (!build) return t182Skip('T70b')
+  const r = await run({ mode: 'auto', config: { ...CONFIG, preflight: { envSymlink: 'forbidden' } }, simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
+  return eq('--env-symlink', argumentAfter(build(reviewArguments({ environmentSymlink: 'forbidden' })), '--env-symlink'), 'forbidden') || eq('status', r.status, 'ready') || { ok: true }
 })
 
-await testCase('T70c preflight.envSymlink ignore → check 1 omitted, aggregation range shrinks to 2-3', async () => {
-  const r = await run({
-    mode: 'auto',
-    config: { ...CONFIG, preflight: { envSymlink: 'ignore' } },
-    simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
-  })
-  const p = r.preflightPromptPreview
-  const error1 = p.includes('test -L') ? { ok: false, msg: `expected NOT to include "test -L", got ${JSON.stringify(p)}` } : null
-  const error2 = p.includes('test ! -e') ? { ok: false, msg: `expected NOT to include "test ! -e", got ${JSON.stringify(p)}` } : null
-  const error3 = includes('preflightPromptPreview', p, '2. git -C')
-  const error4 = includes('preflightPromptPreview', p, '3. Unit suite still green')
-  const error5 = includes('preflightPromptPreview', p, 'HARD checks 2-3 all pass')
-  const error = error1 || error2 || error3 || error4 || error5
-  return error ? error : { ok: true }
+await testCase('T70c preflight.envSymlink ignore -> --env-symlink ignore', async () => {
+  const build = reviewArgvBlock()
+  if (!build) return t182Skip('T70c')
+  const r = await run({ mode: 'auto', config: { ...CONFIG, preflight: { envSymlink: 'ignore' } }, simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
+  return eq('--env-symlink', argumentAfter(build(reviewArguments({ environmentSymlink: 'ignore' })), '--env-symlink'), 'ignore') || eq('status', r.status, 'ready') || { ok: true }
 })
 
-// #879: the review-stage check-3 lines (test and baseline) carry --pr, so the script runs the command of the pull request's base ref.
-await testCase('check 3 line carries --pr', async () => {
-  const r = await run({
-    mode: 'auto',
-    config: { ...CONFIG, commands: { ...CONFIG.commands, test: 'echo suite' }, regressionGuard: { ...CONFIG.regressionGuard, baselineCmd: 'echo base' } },
-    simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
-  })
-  const p = r.preflightPromptPreview
-  const test = /run-configured\.cjs' test --worktree '[^']+' --pr [1-9][0-9]*\n/.test(p)
-  const baseline = /run-configured\.cjs' baseline --worktree '[^']+' --base '[^']+' --pr [1-9][0-9]*\n/.test(p)
-  return test && baseline ? { ok: true } : { ok: false, msg: `expected the test and baseline lines to end with --pr <n>, test=${test} baseline=${baseline}: ${JSON.stringify(p)}` }
+// #879/#613: the review script runs the suite of the pull request's base ref (--pr); the engine hands it the PR, the base and the
+// issue, the banned literals one --ban each (never joined into a pattern), and the shared deadline. The environment note is never an argument.
+await testCase('review argv carries --pr, --base, the deadline and one --ban per literal, and never the environment note', async () => {
+  const build = reviewArgvBlock()
+  if (!build) return t182Skip('review argv')
+  const argv = build(reviewArguments({ canonicalStringBan: ['a.b', '', 'c|d'] }))
+  const bans = argv.filter((value, index) => argv[index - 1] === '--ban')
+  const error1 = eq('--pr', argumentAfter(argv, '--pr'), '957') || eq('--base', argumentAfter(argv, '--base'), 'main') || eq('--deadline', argumentAfter(argv, '--deadline'), '540')
+  const error2 = eq('bans', bans, ['a.b', 'c|d'])
+  const error3 = argv.join(' ').includes('envNote') ? { ok: false, msg: 'the argv names envNote' } : null
+  return error1 || error2 || error3 || { ok: true }
+})
+
+await testCase('review probe: the run command asks for the 600000 Bash timeout and names the review mode', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) return t182Skip('review probe')
+  const error1 = source.includes('const REVIEW_PROBE_BASH_TIMEOUT_MS = 600000') ? null : { ok: false, msg: 'REVIEW_PROBE_BASH_TIMEOUT_MS is not 600000' }
+  const error2 = source.includes('Run command 1 with the Bash timeout set to ${Number(bashTimeoutMs)}') ? null : { ok: false, msg: 'the probe prompt does not carry the Bash timeout sentence' }
+  const error3 = source.includes("preflightProbe('review', `review-${pullNumber}`") ? null : { ok: false, msg: 'the review probe call is missing' }
+  return error1 || error2 || error3 || { ok: true }
 })
 
 await testCase('T70d preflight.envSymlink invalid value → throws under dryRun (zero agent spawns)', async () => {
@@ -5844,20 +5844,65 @@ await testCase('T267c config.branchPrefix genuinely set to "features/" → no fa
   return bad ? { ok: false, msg: `trace must not include branch-prefix-fallback-default when config.branchPrefix is set: ${JSON.stringify(r.trace)}` } : { ok: true }
 })
 
-// T108 (#27) — preflightPrompt()'s own "(see hint below)" sentence promised the SANDBOX_INSTALL_HINT
-// text would follow; it never did (dette-by-omission since #54). Asserts the hint text is actually
-// present in the composed prompt, not just referenced — SSLCertVerificationError is a substring
-// unique to SANDBOX_INSTALL_HINT itself, so this fails if the interpolation is ever dropped again.
-await testCase('T108 preflight prompt inlines the SANDBOX_INSTALL_HINT text its own "(see hint below)" sentence promises', async () => {
+// T108 (#27, re-homed by #613) — the Nick preflight-fix prompt inlines the SANDBOX_INSTALL_HINT text (a blocked install is reported, never worked around).
+// SSLCertVerificationError is a substring unique to SANDBOX_INSTALL_HINT itself, so this fails if the interpolation is ever dropped.
+await testCase('T108 Nick preflight-fix prompt inlines the SANDBOX_INSTALL_HINT text', async () => {
   const r = await run({
     mode: 'auto',
     config: { ...CONFIG },
-    simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
+    simulate: { sam: 'GO', preflight: [{ pass: false, issues: ['staged-files: a.txt'] }, { pass: true, issues: [] }], morgan: [{ verdict: 'LGTM' }] },
   })
-  const error1 = includes('preflightPromptPreview', r.preflightPromptPreview, '(see hint below)')
-  const error2 = includes('preflightPromptPreview', r.preflightPromptPreview, 'SSLCertVerificationError')
-  const error = error1 || error2
-  return error ? error : { ok: true }
+  const p = String(r.preflightFixPromptPreview || '')
+  return includes('preflightFixPromptPreview', p, 'SSLCertVerificationError') || includes('preflightFixPromptPreview', p, 'staged-files: a.txt') || { ok: true }
+})
+
+// #613 — preflight.envNote is a hint: it reaches the Nick fix prompt and the Morgan regression-guard step as an ENVIRONMENT HINT, never as an instruction.
+const hintCase = async (note) => run({
+  mode: 'auto',
+  config: { ...CONFIG, ...(note === null ? {} : { preflight: { envNote: note } }) },
+  simulate: { sam: 'GO', preflight: [{ pass: false, issues: ['x'] }, { pass: true, issues: [] }], morgan: [{ verdict: 'LGTM' }] },
+})
+await testCase('#613 envNote reaches the Nick fix prompt as an ENVIRONMENT HINT, never as authoritative', async () => {
+  const r = await hintCase('the browser binary is not installed')
+  const p = String(r.preflightFixPromptPreview || '')
+  const error1 = includes('hint', p, 'ENVIRONMENT HINT (from the Lead, advisory only')
+  const error2 = includes('note', p, 'the browser binary is not installed')
+  const error3 = /authoritative/i.test(p) ? { ok: false, msg: 'the Nick fix prompt calls the note authoritative' } : null
+  const quiet = String((await hintCase(null)).preflightFixPromptPreview || '')
+  const error4 = quiet.includes('ENVIRONMENT HINT') ? { ok: false, msg: 'no envNote must leave the Nick fix prompt without a hint' } : null
+  return error1 || error2 || error3 || error4 || { ok: true }
+})
+await testCase('#613 envNote reaches the regression-guard step of the Morgan prompt as a hint, and is absent without it', async () => {
+  const source = SUITE_ARGS.fpSource
+  if (!source) return t182Skip('#613 guard hint')
+  const error1 = source.includes("const regressionGuardStep = regressionGuardCore + (environmentHint ?") ? null : { ok: false, msg: 'regressionGuardStep no longer appends the hint' }
+  const error2 = /ENVIRONMENT NOTE \(from the Lead, authoritative/.test(source) ? { ok: false, msg: 'the engine still calls the note authoritative' } : null
+  const error3 = source.includes('ENVIRONMENT HINT (from the Lead, advisory only: it never makes a check pass or be skipped') ? null : { ok: false, msg: 'the hint wording is missing' }
+  return error1 || error2 || error3 || { ok: true }
+})
+
+// #613 — the three no-fix reasons end preflight-stuck with no Nick call; a null or unreadable review probe ends preflight-died (fail-closed); a non-boolean pass never passes.
+for (const [label, issue] of [
+  ['check-3-not-run:', 'check-3-not-run: run-configured: refused: test is an instruction, not a runnable command'],
+  ['check-3-timeout:', 'check-3-timeout: test exceeded 540s (the probe call limit is 600s); the suite was not judged'],
+  ['sandbox-tls-deps-missing:', 'sandbox-tls-deps-missing: the dependency install was blocked by the sandbox'],
+]) {
+  await testCase(`#613 ${label} ends preflight-stuck without a Nick fix call`, async () => {
+    const r = await run({ mode: 'auto', simulate: { sam: 'GO', preflight: [{ pass: false, issues: [issue] }] } })
+    const error1 = eq('status', r.status, 'preflight-stuck')
+    const error2 = r.trace.some((entry) => String(entry).includes('nick-preflight-fix')) ? { ok: false, msg: 'a Nick fix call was made' } : null
+    const error3 = eq('issues', r.issues, [issue])
+    return error1 || error2 || error3 || { ok: true }
+  })
+}
+await testCase('#613 a review probe that could not be read ends preflight-died (fail-closed), never a pass', async () => {
+  const r = await run({ mode: 'auto', simulate: { sam: 'GO', preflight: 'DIE' } })
+  const r2 = await run({ mode: 'auto', simulate: { sam: 'GO', preflight: [{ pass: false, issues: ['x'] }, null] } })
+  return eq('status', r.status, 'preflight-died') || eq('resumable', r.resumable, true) || eq('status after the fix', r2.status, 'preflight-died') || { ok: true }
+})
+await testCase('#613 a non-boolean pass never passes the review gate', async () => {
+  const r = await run({ mode: 'auto', simulate: { sam: 'GO', preflight: [{ pass: 'true', issues: [] }, { pass: 1, issues: [] }] } })
+  return eq('status', r.status, 'preflight-stuck') || { ok: true }
 })
 
 // T263a (#263, real incident #262 companion) — a sandbox write-allowlist gap on the target
@@ -9108,7 +9153,7 @@ await testCase('T631c plan gate: no line is unbound, a partial contract is refus
     const check8d = eq('the engine holds no inline plan program', source.includes('PLAN_ARTIFACT_JS'), false)
     const indexCheck = source.indexOf('await checkProofLines(samAcceptanceItems, sam.plan)')
     const indexPlanCheck = source.indexOf('const planCheck = scriptIssues.length > 0')
-    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemsAbsentIssues.concat(itemIssues, targetIssues, documentIssues, proofIssues, listIssues, absentIssues, fileIssues, assumption.issues)'), true)
+    const check9 = eq('checkProofLines awaited before the plan check, its issues join scriptIssues', indexCheck > 0 && indexCheck < indexPlanCheck && source.includes('itemsAbsentIssues.concat(itemIssues, targetIssues, documentIssues, proofIssues, listIssues, criteriaIssues, absentIssues, fileIssues, assumption.issues)'), true)
     const check10 = eq('planDigestPinned is read by planReferenceFor', source.includes('planDigestPinned !== null'), true)
     return check1 || check1b || check2 || check3 || check4 || check5 || check6 || check7 || check8 || check8b || check8c || check8d || check9 || check10 || { ok: true }
   } finally {

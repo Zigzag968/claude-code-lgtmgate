@@ -70,6 +70,23 @@ if (variant === 'liveversion' || variant === 'skew') {
     f.expect = { status: 'escalate' }
   }
 }
+// #725: a capture of a run the skill launched carries args.launchFacts, bound (sha256 of the binding the engine composes at its
+// launchFactFor call sites) to fictitious absolute paths. launchfacts: all three facts match; the version probe they replace is
+// removed from the calls. launchfacts-mismatch: the plugin-version fact is wrong from the start (the version probe stays answered).
+if (variant === 'launchfacts' || variant === 'launchfacts-mismatch') {
+  const src = fs.readFileSync(path.join(process.env.ROOT, 'workflows/deliver-pipeline.js'), 'utf8')
+  const ENGINE = /const BUILD = \{[^}]*\bversion: '([^']+)'/.exec(src)[1]
+  const sha = (s) => require('crypto').createHash('sha256').update(s, 'utf8').digest('hex')
+  // pluginRoot and worktreePath stay as the smoke capture has them: its provision probes carry command hashes of those paths
+  f.args.sessionRoot = '/zqsession9/consumer'
+  f.args.launchFacts = {
+    pluginVersion: { for: sha(`plugin-version\n${f.args.pluginRoot}`), exit: 0, lines: [`PLUGIN-VERSION:${ENGINE}`] },
+    sessionRoot: { for: sha(`session-root\n${f.args.sessionRoot}\n${f.args.worktreePath}`), exit: 0, lines: ['SESSION-ROOT:same'] },
+    configBaseBranch: { for: sha(`config-base-branch\n${f.args.worktreePath}`), exit: 0, lines: ['{"baseBranch":"main"}'] },
+  }
+  if (variant === 'launchfacts') delete f.calls['probe-123-lines-plugin-version-r0']
+  else f.args.launchFacts.pluginVersion.for = sha('plugin-version\nnot the binding')
+}
 // assertions a capture names (#507): the nick branch value and a log line carrying the planted evidence marker
 if (variant.startsWith('assert')) {
   f.calls['diagnose-issue-123'].evidence = 'zzlogx9 marker'

@@ -49,11 +49,9 @@
       "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=99e908931f72549b865f5ee87ff411a9400c0c611da3e8db8b4c1be0a4d1ee6f json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
       "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=99e908931f72549b865f5ee87ff411a9400c0c611da3e8db8b4c1be0a4d1ee6f json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
     },
-    "preflight-123-42-0": {
-      "pass": true,
-      "issues": [],
-      "failedChecks": [],
-      "testCommandRun": "_"
+    "probe-123-preflight-review-42-r0": {
+      "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=6e90c1fcdcae758c607305f7e9aff9db5453de9d205dcb56663beaef88c6d9f1 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=8619cfd55073cf612370712f19d91a44d8a0c8d00fdddb788e7bbd7d933998c0"
     },
     "probe-123-pr-write-redraft-r0": {
       "line": "PROBE name=pr-write exit=0 sha=7a868166225fdc8a9888641e12551cd367dc51bf31dd82f9756d55bb7ee17c78 cmd=d1c4d2142a5f7e8c113b86b69add7da9896a235337742b3e800ca5460006b4e9 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":60}",
