@@ -4,7 +4,7 @@
 // Lists the comments of the issue (`gh api repos/{owner}/{repo}/issues/<issue>/comments`, from the current directory's
 // repository), keeps the ones whose FIRST line starts with `<!-- pipeline-frozen-list:issue-<issue> v=` (a mention of the marker
 // later in a comment, or another issue's marker, is not a version), takes the fenced `json` block of the highest version and
-// prints ONE compact JSON line (#804: above 3000 code points, a pages header `{"pages":P,"digest":...}` instead, then `read <issue> <k>` prints page k, encoded by the engine): {"version":K,"items":[...]} (with "expectedBranchName" after the version when the published json carries a string one, #755). No version published prints nothing and exits 0. Any failure prints
+// prints ONE compact JSON line (#804: above 3000 code points, a pages header `{"pages":P,"digest":...}` instead, then `read <issue> <k>` prints page k, encoded by the engine): {"version":K,"items":[...]} (with "expectedBranchName" after the version when the published json carries a string one, #755). No version published prints nothing and exits 0, except (#725) when the issue body states acceptance criteria: then ONE line `{"criteria":[<head>,...]}` (the engine's `issueCriteriaOf` of the issue body; a body that cannot be read prints nothing). Any failure prints
 // the single line FROZEN-LIST-ERROR. Never prints a path, `read` never writes. Run as a module (`require`), it only exports versionOfFirstLine, fencedJson, pickLatest and fileFingerprint (#804) (the merge gate reads
 // the full comment objects with it: scripts/lib/list-check.cjs). The engine owns the shape check (latestFrozenList).
 //
@@ -87,6 +87,17 @@ function fetchBodies(issue, repository) {
   return bodies
 }
 
+// #725: the body of the issue itself, or '' when it cannot be read (the criteria row is then simply not printed).
+function fetchIssueBody(issue) {
+  try {
+    const raw = execFileSync('gh', ['api', `repos/{owner}/{repo}/issues/${issue}`, '--jq', '.body // "" | @json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+    const body = JSON.parse(raw.trim())
+    return typeof body === 'string' ? body : ''
+  } catch (error) {
+    return ''
+  }
+}
+
 const versionOf = (body, issue) => versionOfFirstLine(body.split('\n')[0].split('\r').join(''), `<!-- pipeline-frozen-list:issue-${issue} v=`)
 
 const digestOf = (text) => crypto.createHash('sha256').update(text.split('\r').join('').trimEnd(), 'utf8').digest('hex')
@@ -100,7 +111,7 @@ function loadEngine() {
     if (from < 0 || to < from) throw new Error(`region ${name}`)
     return source.slice(from, to)
   }
-  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, diffFrozenList, renderFrozenList, latestFrozenList, unescapedItemsData, frozenListPageChars, frozenListPageEncode, frozenListPageDecode, frozenFileFingerprint }`)()
+  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, diffFrozenList, renderFrozenList, latestFrozenList, unescapedItemsData, frozenListPageChars, frozenListPageEncode, frozenListPageDecode, frozenFileFingerprint, issueCriteriaOf }`)()
 }
 
 // The comment body of one version, from the files Sam wrote and the latest version published below it.
@@ -136,7 +147,12 @@ function renderVersion(issue, version, branch, repository, fixtureDirectory, dig
 // #804: a line within one page is printed as it is; above it, `read <issue>` prints the pages header and `read <issue> <k>` page k.
 function readLatest(issue, page, round) {
   const best = pickLatest(fetchBodies(issue), issue)
-  if (best === null) return
+  if (best === null) {
+    if (page !== undefined) return
+    const criteria = loadEngine().issueCriteriaOf(fetchIssueBody(issue))
+    if (criteria.length > 0) console.log(JSON.stringify({ criteria }))
+    return
+  }
   const out = { version: best.version }
   if (best.expectedBranchName !== undefined) out.expectedBranchName = best.expectedBranchName
   out.items = best.items
