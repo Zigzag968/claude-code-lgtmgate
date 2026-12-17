@@ -4,6 +4,7 @@
 # (REST only, gh stub on PATH, no network), and the pure helpers of workflows/deliver-pipeline.js (extracted from the source).
 # Usage: bash tests/scripts/test-issue-status.sh [script|phase|engine]   (no argument = all)
 set -u
+for _gv in $(git rev-parse --local-env-vars); do unset "$_gv"; done; unset _gv
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PW="$ROOT/scripts/runtime/pr-write.sh"
 ENGINE="$ROOT/workflows/deliver-pipeline.js"

@@ -88,6 +88,7 @@ Nothing stack-specific lives in the plugin. Everything project-dependent is read
 | `repo` | optional `owner/repo` of the code repository for cross-repo runs; absent, it is resolved from the working directory |
 | `classifierOutage` | optional `{retries, backoffMs}`: bounded retry of a turn cut off by an auto-mode classifier outage; defaults 1 retry and 15000 ms times the attempt |
 | `commitHygiene` | optional, off by default: `{squashBeforeHandoff, maxCommits}`, `maxCommits` defaults to 3 |
+| `issueStatus` | optional, off by default: `true` sets the issue's native status to `In progress` when a run starts and again when it stops, and leaves at most one stop label (`status:needs-decision` or `status:run-failed`) at run end; a fresh launch clears them; best effort, never on a closed issue, never moves `In review` back; independent of `ghProject` (see [consumer reference](consumer-reference.md#configuration-keys)) |
 | `issueBodyList` | optional, off by default: `true` writes Sam's acceptance lines between the acceptance markers of the issue body when a run ends in `plan-ready` (replaced or appended, rest of the body untouched, never on a closed issue, best effort); no label and no status is set, promotion stays a person's decision |
 | `commentHygiene` | optional, off by default: `true` collapses superseded review comments; the decision log keeps the history |
 | `conventionsRule` | retired: ignored, with the trace `conventionsRule-ignored:<path>`; list the file under `agentContext["*"]` instead |

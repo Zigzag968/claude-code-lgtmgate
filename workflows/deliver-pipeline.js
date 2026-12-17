@@ -4206,8 +4206,8 @@ function issueStopLabel(status, reason) {
   return null
 }
 // issueStatusArguments (#840): the pr-write run-state arguments of the opt-in key `issueStatus` (exactly true), [] otherwise.
-function issueStatusArguments(configuration, point, status, reason) {
-  if (!configuration || configuration.issueStatus !== true) return []
+function issueStatusArguments(settings, point, status, reason) {
+  if (!settings || settings.issueStatus !== true) return []
   if (point === 'start') return ['--native-status', 'in-progress', '--stop-label', 'clear']
   if (point !== 'end') return []
   const label = issueStopLabel(status, reason)
