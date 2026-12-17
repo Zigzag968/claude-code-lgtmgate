@@ -87,6 +87,8 @@ The standing rules (requirement, absence claims, proof log rules) are in the eng
 
 Run state is never typed in `brief`: `parallel` and `decided` carry what only the conversation knows, and the hook computes from the issue the dependencies already merged, the epic parent and the title (`merged`, `epic`, `title`, written into `args` by `scripts/runtime/merged-dependencies.cjs`; a value typed there is replaced, and none is written when `gh` or the repository is unavailable; for `title` the typed value is then the fallback). They are read in the short form, where the hook runs; the full form gets no derived line.
 
+A launch refused with `no verdict for Workflow` is the entry `workflow-denied-auto-mode` of `docs/consumer-reference.md` (remedy: the full form, or the consumer's own permission rule).
+
 Same `args` in both cases — only the TARGET changes, per the step 1 resolution:
 ```
 args = {
@@ -154,6 +156,7 @@ Always relaunch the workflow with the **same `config` and `worktreePath`**. A re
 Every relaunch or resume (green light, `resumeFromRunId`) follows the §4 clean-turn rule: `Workflow` is the
 first tool call of its turn. If you need to check anything first (`gh pr view`, `git log`), do it, end the
 turn with a trivial background command, and relaunch from the notification turn.
+A relaunch refused with `no verdict for Workflow` is the entry `workflow-denied-auto-mode` of `docs/consumer-reference.md` (remedy: the full form, or the consumer's own permission rule).
 
 A payload returned after a Morgan round may carry `boxes[]` (`{id, text, humanGate, proven, proof}` per acceptance box, ids from the `<!-- ac:N -->` comments) when the run holds Sam's `acceptanceItems`; a run resumed at `entryStage` dev or review rebuilds them from the `<!-- ac:N -->` lines of `planText` (the artifact bytes the `planRef` expands to, or Sam's plan typed in the full form): pass the `planRef`, as the `plan-ready`, `dev-done` and `needs-revision` rows of §5 say. A `planText` without ids, one whose checklist has a line without its id (all or nothing), one holding two different id'd checklists, or none, leaves no items and returns no `boxes`.
 
