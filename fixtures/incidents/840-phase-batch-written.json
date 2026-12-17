@@ -1,0 +1,262 @@
+{
+  "name": "840-phase-batch-written",
+  "note": "issue #840 (closes #987): with `issueStatus: true` the start write rides the first run-state call, the batched `phase` calls (Dev, Review) carry the status and the run state in ONE pr-write call each, and the end write rides the ready run-state call; no extra call. Provenance: script-real, not captured from a live run. Every json= payload is the output of the real scripts/runtime/pr-write.sh run through the real probeLine of scripts/runtime/probe-run.cjs with a stubbed gh, because this repository's own ghProject holds no projectId and fieldId so its runs never take the phase path; a live capture needs a canary with a complete ghProject and issueStatus true (scripts/capture-incident.sh, scripts/publish-fixture.sh).",
+  "args": {
+    "pluginRoot": "/plugin",
+    "issue": 123,
+    "brief": "fix slugify accents",
+    "worktreePath": "/wt/root/issue-123",
+    "config": {
+      "issueStatus": true,
+      "ghProject": {
+        "owner": "o",
+        "projectNumber": 5,
+        "projectId": "P1",
+        "fieldId": "F1",
+        "statusOptions": {
+          "Plan": "oPlan",
+          "Dev": "oDev",
+          "Review": "oRev",
+          "PR Ready": "oReady",
+          "Blocked": "oBlk"
+        }
+      }
+    },
+    "mode": "auto"
+  },
+  "calls": {
+    "probe-123-lines-plugin-version-r0": {
+      "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}",
+      "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
+    },
+    "probe-123-provision-provision-r0": {
+      "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=db6fbcd27fc949fce2354699dba657b6761291af184ae5890b1a9fbfaefc9360 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=db6fbcd27fc949fce2354699dba657b6761291af184ae5890b1a9fbfaefc9360 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+    },
+    "probe-123-provision-freshness-provision-freshness-r0": {
+      "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
+      "verify": "VERIFY ok line=PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}"
+    },
+    "diagnose-issue-123": {
+      "confirmed": true,
+      "evidence": "reproduced: `node -e` prints the wrong slug",
+      "actualCause": "accent stripping",
+      "persistentStateSignal": false,
+      "authSecurityBoundarySignal": false,
+      "deployConfigSignal": false,
+      "immatureVendorApiSignal": false
+    },
+    "scout-issue-123-1": {
+      "decision": "GO",
+      "plan": "## Plan\n1. src/slugify.js: transliterate before stripping\n\n## Acceptance checklist\n- [ ] <!-- ac:1 --> `npm test` passes\nproof-command ac:1: npm test\n",
+      "rationale": "",
+      "targetFiles": [
+        "src/slugify.js"
+      ],
+      "absorbedIssues": [],
+      "acceptanceItems": [
+        {
+          "text": "`npm test` passes",
+          "humanGate": false,
+          "command": "npm test",
+          "expectedExit": 0,
+          "type": "non-regression"
+        }
+      ]
+    },
+    "plan-check-123-1": {
+      "verdict": "CONFORMING",
+      "issues": []
+    },
+    "probe-123-preflight-dev-r0": {
+      "line": "PROBE name=preflight exit=0 sha=0acd6243a89b98b4bb2d70cb70c8f020921b3ba8feae419783c1e32c54be75dd cmd=391de8d96a70eb0fd2da844b180a8143e67a32a4cf3f4b6142f8cef1a7915675 json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/wt/root/.git/worktrees/issue-123\",\"writable\":true}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=0acd6243a89b98b4bb2d70cb70c8f020921b3ba8feae419783c1e32c54be75dd cmd=391de8d96a70eb0fd2da844b180a8143e67a32a4cf3f4b6142f8cef1a7915675 json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/wt/root/.git/worktrees/issue-123\",\"writable\":true}"
+    },
+    "nick-issue-123": {
+      "prNumber": 42,
+      "branch": "features/issue-123",
+      "testsPass": true,
+      "summary": "opened PR #42"
+    },
+    "probe-123-preflight-branch-r0": {
+      "line": "PROBE name=preflight exit=0 sha=5fbfdf840750936170ea0caa2986e56765751306cca75f230cff37f141b42cdc cmd=04c3f066625f5de3664533a397c026300b81bb5108f97ff00bfb3ab1c56ca05f json={\"mode\":\"branch\",\"headRef\":\"features/issue-123\",\"branchPrefix\":\"\"}",
+      "verify": "VERIFY ok line=PROBE name=preflight exit=0 sha=5fbfdf840750936170ea0caa2986e56765751306cca75f230cff37f141b42cdc cmd=04c3f066625f5de3664533a397c026300b81bb5108f97ff00bfb3ab1c56ca05f json={\"mode\":\"branch\",\"headRef\":\"features/issue-123\",\"branchPrefix\":\"\"}"
+    },
+    "probe-123-git-rev-list-count-worktree-behind-42-r0": {
+      "line": "PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}",
+      "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
+    },
+    "probe-123-preflight-review-42-r0": {
+      "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=8a826415a4dd993bcdc07ec9c1b8602f762e423898e7006ec2051fbb8d71579a json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",
+      "verify": "VERIFY ok linesha=26b8883be89443d71e23264bc92ef90aa71142f7db75702720b796693e0288da"
+    },
+    "probe-123-pr-state-window-start-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=78ea5b8c8917cc65e85b7d5064a6e4b891db27b64d23a351685667badcfa26ce cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":null,\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=78ea5b8c8917cc65e85b7d5064a6e4b891db27b64d23a351685667badcfa26ce cmd=f3b80879eb813ce71cf1fb5348b01fba5a25e5e378557037e98e7138fe2783c7 json={\"now\":\"2026-01-01T00:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":null,\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+    },
+    "morgan-pr-123-42-r0": {
+      "verdict": "LGTM",
+      "items": [],
+      "ciGreen": true,
+      "artifactProofs": [],
+      "itemOwners": [],
+      "boxes": [
+        {
+          "id": 1,
+          "proven": true,
+          "proof": "(recorded) the command exits 0"
+        }
+      ]
+    },
+    "probe-123-pr-state-window-end-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=4f0d19c90324664301950c55947f4cab6e5eb295466be45d4bc7d6d5bbad41b3 cmd=b53ea1df48d128d5dd05ebd30b65c3fbdf1f51a4fdb5c7034f09bb09f6c23a99 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":null,\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=4f0d19c90324664301950c55947f4cab6e5eb295466be45d4bc7d6d5bbad41b3 cmd=b53ea1df48d128d5dd05ebd30b65c3fbdf1f51a4fdb5c7034f09bb09f6c23a99 json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":null,\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false}"
+    },
+    "probe-123-pr-write-decision-log-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=8a397594c0cb69fcdea89c16c4602816c6db1e6a41c50fb40f930c99f173ca19 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=0774fad4714f3978deed785c2de6fd25ce5cf3d7d8c46b32d362616459f0cde0 cmd=8a397594c0cb69fcdea89c16c4602816c6db1e6a41c50fb40f930c99f173ca19 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}"
+    },
+    "probe-123-pr-state-merge-r0": {
+      "line": "PROBE name=pr-state exit=0 sha=3ae255745f53d6fd928ef67ac5a1afdfa5c0cab21e20290511df3fd7ff856123 cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":null,\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}",
+      "verify": "VERIFY ok line=PROBE name=pr-state exit=0 sha=3ae255745f53d6fd928ef67ac5a1afdfa5c0cab21e20290511df3fd7ff856123 cmd=80cc5268f28c2240de8c19c762c405b16257ae1f9a80b1a2f376078defd184ef json={\"now\":\"2026-01-01T01:00:00Z\",\"headRefName\":\"features/issue-123\",\"headRefOid\":\"abc123def456\",\"bodyDigest\":\"0123456789ab\",\"acceptanceChecked\":null,\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-01-01T00:30:00Z\",\"commitCount\":1,\"reviewCommentIds\":[],\"openIssues\":null,\"openIssuesTruncated\":false}"
+    },
+    "probe-123-pr-write-run-state-plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=fa2ae683daf2caaf3daf965d6da084106bbdee3b21836b037712f74fa7bc8a3b cmd=2f892435a1983a72ce5af6c70f7a7b2fde4cae7b14b4b7e08c544727c95fefa2 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":69}",
+      "verify": "VERIFY ok linesha=1446581648496aaff076c16aa93984c7053a76df99a4e7598eccf8ce21119e0e"
+    },
+    "probe-123-pr-write-run-state-ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=167a9b867494ac408829e443a7215c96e03aade7bf6a73b9191b199add244f98 cmd=0bd2084affe605be4cd7093def49cfd91f7db1474ea93791ff043f11de0196a0 json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":70}",
+      "verify": "VERIFY ok linesha=d69d36041b30b8ebc4e9540308f4bc94ea994e66888f16a2e201640bd06492fe"
+    },
+    "probe-123-lines-frozen-list-r0": {
+      "line": "PROBE name=lines exit=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[]}",
+      "verify": "VERIFY ok linesha=f4aa10d2b474fe0be0ec77b1873badf8bdf36d3de4f5a9022d77f34b5df50906"
+    },
+    "probe-123-lines-plan-artifact-r0": {
+      "line": "PROBE name=lines exit=0 sha=cefd97790c8584d29165dc5fdc8c7554640559fe436554e388fd3321233292f9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"8ad082472ae623aaa70177c3316ca8a2c3b43a481cbbe1d3ab86babbe37c72da\",\"3fbe45a38312fadba1372ad8eb8bb994216777293a7a597fd35a36c52d6755ea\"]}",
+      "verify": "VERIFY ok linesha=8250038ef7bcdf65e43e45ed730879701753c62edb1da81110a6451865b28616"
+    },
+    "probe-123-pr-write-frozen-list-v1-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=46778dcadbebee68de6b537f851a3ed7cfc1cf8d944611e37c7988885196aa48 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=baa14752e2fc7aee44bab1ffa2eb8bd64a0f05f9add916a4ca8bb696060c74f4"
+    },
+    "probe-123-pr-write-frozen-list-v1-r1": {
+      "line": "PROBE name=pr-write exit=0 sha=4da1ff770cb965c917317aa94a49c53d2e79a420c8ae6cbe8ebac4e0c5947dbd cmd=46778dcadbebee68de6b537f851a3ed7cfc1cf8d944611e37c7988885196aa48 json={\"op\":\"issue-comment\",\"result\":\"written\",\"reason\":null,\"bytes\":1234}",
+      "verify": "VERIFY ok linesha=baa14752e2fc7aee44bab1ffa2eb8bd64a0f05f9add916a4ca8bb696060c74f4"
+    },
+    "probe-123-lines-ready-replay-r1": {
+      "line": "PROBE name=lines exit=0 sha=37bcce7c6d45f6507337df4d2907e33af2b542ed1393e3752ad371966f1aba37 cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-01-01T01:00:00Z.1 0 no 0 -\"]}",
+      "verify": "VERIFY ok linesha=6dd56686b2372f04642b97ee54f0684e74eeb009c45cd30203b7f4c79ad9c153"
+    },
+    "probe-123-pr-write-status-Plan-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=16d0b6a4f20b1f2ae9b54436f0da355521cba63397715c491aa8d921b5d85652 cmd=f6a55ee2e948c89712a71ce6b67cc6fe2fe22992b36b8095bad332aa77bc64a3 json={\"op\":\"status\",\"result\":\"written\",\"reason\":null,\"bytes\":null}",
+      "verify": "VERIFY ok linesha=684c9c4cac73654dfa4bd5edf53dfc313d85915ef7474b8c2ea0dbf3ac84598a"
+    },
+    "probe-123-pr-write-phase-Dev-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=d0df023c59cf3898490de16d1f9ed41eb40fdefc3362f1467b83de36ef33c75b cmd=46c05bdd52853886671671c12da16825cf109250a2446d0428820fe0cceffe5b json={\"op\":\"phase\",\"result\":\"written\",\"reason\":null,\"bytes\":null}",
+      "verify": "VERIFY ok linesha=dace3afd93df5635792b99337ff13c63a331a70686587b00c6709cb98eb39dd5"
+    },
+    "probe-123-pr-write-phase-Review-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=d0df023c59cf3898490de16d1f9ed41eb40fdefc3362f1467b83de36ef33c75b cmd=a0131638278a27e1ad9b7577594bd1b678dcbe1164f447806519e1c246128f2f json={\"op\":\"phase\",\"result\":\"written\",\"reason\":null,\"bytes\":null}",
+      "verify": "VERIFY ok linesha=5a8f45144d756b638d42232508e6857de4c3699fae37337586020e1d66d7f162"
+    },
+    "probe-123-pr-write-status-PR-Ready-r0": {
+      "line": "PROBE name=pr-write exit=0 sha=16d0b6a4f20b1f2ae9b54436f0da355521cba63397715c491aa8d921b5d85652 cmd=975f5e8519ccc348c61878d2fb51fa8f703850a080102e90be6279f64b074056 json={\"op\":\"status\",\"result\":\"written\",\"reason\":null,\"bytes\":null}",
+      "verify": "VERIFY ok linesha=43c00074d7ef4d6d25a4e46e4d9f160053e5c402cde82c7c8790ccaa8f6ad1b9"
+    }
+  },
+  "expect": {
+    "status": "ready",
+    "callLabels": [
+      "probe-123-lines-plugin-version-r0",
+      "probe-123-provision-provision-r0",
+      "probe-123-provision-freshness-provision-freshness-r0",
+      "probe-123-pr-write-run-state-plan-r0",
+      "diagnose-issue-123",
+      "probe-123-pr-write-status-Plan-r0",
+      "probe-123-lines-frozen-list-r0",
+      "scout-issue-123-1",
+      "probe-123-lines-plan-artifact-r0",
+      "plan-check-123-1",
+      "probe-123-pr-write-frozen-list-v1-r0",
+      "probe-123-pr-write-phase-Dev-r0",
+      "probe-123-preflight-dev-r0",
+      "nick-issue-123",
+      "probe-123-preflight-branch-r0",
+      "probe-123-pr-write-phase-Review-r0",
+      "probe-123-git-rev-list-count-worktree-behind-42-r0",
+      "probe-123-preflight-review-42-r0",
+      "probe-123-pr-state-window-start-r0",
+      "morgan-pr-123-42-r0",
+      "probe-123-pr-state-window-end-r0",
+      "probe-123-pr-write-decision-log-r0",
+      "probe-123-pr-state-merge-r0",
+      "probe-123-lines-ready-replay-r1",
+      "probe-123-pr-write-status-PR-Ready-r0",
+      "probe-123-pr-write-run-state-ready-r0"
+    ],
+    "promptIncludes": [
+      {
+        "label": "probe-123-pr-write-run-state-plan-r0",
+        "nth": 0,
+        "includes": [
+          "run-state",
+          "--native-status",
+          "'in-progress'",
+          "--stop-label",
+          "'clear'"
+        ]
+      },
+      {
+        "label": "probe-123-pr-write-phase-Dev-r0",
+        "nth": 0,
+        "includes": [
+          "phase",
+          "--status",
+          "'dev'"
+        ]
+      },
+      {
+        "label": "probe-123-pr-write-phase-Review-r0",
+        "nth": 0,
+        "includes": [
+          "phase",
+          "--status",
+          "'review'"
+        ]
+      },
+      {
+        "label": "probe-123-pr-write-run-state-ready-r0",
+        "nth": 0,
+        "includes": [
+          "run-state",
+          "--native-status",
+          "'in-progress'"
+        ]
+      }
+    ],
+    "promptExcludes": [
+      {
+        "label": "probe-123-pr-write-phase-Dev-r0",
+        "nth": 0,
+        "excludes": [
+          "--native-status"
+        ]
+      },
+      {
+        "label": "probe-123-pr-write-phase-Review-r0",
+        "nth": 0,
+        "excludes": [
+          "--native-status"
+        ]
+      },
+      {
+        "label": "probe-123-pr-write-run-state-ready-r0",
+        "nth": 0,
+        "excludes": [
+          "--stop-label"
+        ]
+      }
+    ]
+  }
+}
