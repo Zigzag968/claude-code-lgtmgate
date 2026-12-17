@@ -322,3 +322,60 @@ FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN5" "$ROOT5/n4"
 check "nested: a worktree with another registered worktree under it is REFUSED and both stay" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT5/n4" ] && [ -d "$ROOT5/n4/inner" ] && printf '%s' "$OUT" | grep -q 'another worktree' && echo 1 || echo 0)"
 export LGTMGATE_WORKTREE_ROOT="$ROOT"
+
+# --- a failed read is never "nothing to lose" (#994) ----------------------------------------------
+SHIM="$WORK/shim"; mkdir -p "$SHIM"
+REAL_GREP="$(command -v grep)"
+printf '#!/usr/bin/env bash\ncase " $* " in *" -vxF "*) exit 2 ;; esac\nexec %s "$@"\n' "$REAL_GREP" >"$SHIM/grep"
+chmod +x "$SHIM/grep"
+
+mkwt rl-fail; commit_in "$ROOT/rl-fail"; git -C "$ROOT/rl-fail" commit -q --amend --allow-empty -m "work amended"
+OUT="$(cd "$MAIN" && PATH="$SHIM:$PATH" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/rl-fail" 2>&1)"; RC=$?
+check "reflog: a failing filter keeps the worktree and names the failed read" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-fail" ] && printf '%s' "$OUT" | grep -q 'cannot be filtered' && echo 1 || echo 0)"
+
+rm -f "$SHIM/grep"
+printf '#!/usr/bin/env bash\nexit 2\n' >"$SHIM/find"; chmod +x "$SHIM/find"
+mkwt if-find; mkdir -p "$ROOT/if-find/.pipeline"
+printf '.pipeline/\n' >>"$(git -C "$ROOT/if-find" rev-parse --git-common-dir)/info/exclude"
+OUT="$(cd "$MAIN" && PATH="$SHIM:$PATH" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/if-find" 2>&1)"; RC=$?
+check "in-flight: a find in error keeps the worktree, it is never read as no run" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/if-find" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
+rm -f "$SHIM/find"
+
+mkwt hd-gone
+OUT="$(cd "$MAIN" && LSOF_REMOVE_DIR="$ROOT/hd-gone" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/hd-gone" 2>&1)"; RC=$?
+check "head: a worktree removed meanwhile is refused as unreadable, not as changed" \
+  "$([ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'cannot be read now' && ! printf '%s' "$OUT" | grep -q 'changed since it was checked' && echo 1 || echo 0)"
+
+# a reflog file that is there and cannot be read is a failed read, never "nothing to lose"; a state file the same (#994)
+if [ "$(id -u)" -eq 0 ]; then
+  echo "SKIP - chmod 000 cases (running as root)"
+else
+  mkwt rl-unread
+  git -C "$ROOT/rl-unread" checkout -q --detach
+  commit_in "$ROOT/rl-unread"
+  git -C "$ROOT/rl-unread" checkout -q feat/rl-unread
+  RL_GD="$(git -C "$ROOT/rl-unread" rev-parse --absolute-git-dir)"
+  chmod 000 "$RL_GD/logs/HEAD"
+  FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-unread"
+  chmod 644 "$RL_GD/logs/HEAD"
+  check "reflog: a HEAD reflog file that cannot be read keeps the worktree and names the failed read" \
+    "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-unread" ] && printf '%s' "$OUT" | grep -q 'HEAD reflog cannot be read' && echo 1 || echo 0)"
+
+  git -C "$MAIN" worktree add -q -b "feat/issue-971" "$ROOT/sf-unread" main
+  mkdir -p "$ROOT/sf-unread/.pipeline"
+  printf '{"status":"merged"}\n' >"$ROOT/sf-unread/.pipeline/issue-971.json"; chmod 000 "$ROOT/sf-unread/.pipeline/issue-971.json"; touch -t 202001010000 "$ROOT/sf-unread/.pipeline/issue-971.json" # old, so no fresh file proves a run
+  FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/sf-unread"
+  chmod 644 "$ROOT/sf-unread/.pipeline/issue-971.json"
+  check "in-flight: a state file that is there and cannot be read, with no other file, keeps the worktree" \
+    "$([ "$RC" -eq 1 ] && [ -d "$ROOT/sf-unread" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
+fi
+
+# a tag named like the branch does not skew the count of commits ahead (#994)
+mkwt tg-ahead; commit_in "$ROOT/tg-ahead"
+git -C "$MAIN" tag feat/tg-ahead main
+FAKE_PULLS="$(pulls_json none)" run_script "$MAIN" "$ROOT/tg-ahead"
+check "ahead: a tag with the branch name does not hide the commit of its own" \
+  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/tg-ahead" ] && printf '%s' "$OUT" | grep -q 'class ahead' && echo 1 || echo 0)"
+git -C "$MAIN" tag -d feat/tg-ahead >/dev/null

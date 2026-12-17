@@ -532,31 +532,6 @@ FAKE_PULLS="$(pulls_json merged)" run_script "$MAIN" "$ROOT/rl-detached"
 check "reflog: a commit made while detached, then back on the branch, is REFUSED" \
   "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-detached" ] && printf '%s' "$OUT" | grep -q 'HEAD reflog' && echo 1 || echo 0)"
 
-# --- a failed read is never "nothing to lose" (#994) ----------------------------------------------
-SHIM="$WORK/shim"; mkdir -p "$SHIM"
-REAL_GREP="$(command -v grep)"
-printf '#!/usr/bin/env bash\ncase " $* " in *" -vxF "*) exit 2 ;; esac\nexec %s "$@"\n' "$REAL_GREP" >"$SHIM/grep"
-chmod +x "$SHIM/grep"
-
-mkwt rl-fail; commit_in "$ROOT/rl-fail"; git -C "$ROOT/rl-fail" commit -q --amend --allow-empty -m "work amended"
-OUT="$(cd "$MAIN" && PATH="$SHIM:$PATH" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/rl-fail" 2>&1)"; RC=$?
-check "reflog: a failing filter keeps the worktree and names the failed read" \
-  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/rl-fail" ] && printf '%s' "$OUT" | grep -q 'cannot be filtered' && echo 1 || echo 0)"
-
-rm -f "$SHIM/grep"
-printf '#!/usr/bin/env bash\nexit 2\n' >"$SHIM/find"; chmod +x "$SHIM/find"
-mkwt if-find; mkdir -p "$ROOT/if-find/.pipeline"
-printf '.pipeline/\n' >>"$(git -C "$ROOT/if-find" rev-parse --git-common-dir)/info/exclude"
-OUT="$(cd "$MAIN" && PATH="$SHIM:$PATH" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/if-find" 2>&1)"; RC=$?
-check "in-flight: a find in error keeps the worktree, it is never read as no run" \
-  "$([ "$RC" -eq 1 ] && [ -d "$ROOT/if-find" ] && printf '%s' "$OUT" | grep -q 'class in-flight' && echo 1 || echo 0)"
-rm -f "$SHIM/find"
-
-mkwt hd-gone
-OUT="$(cd "$MAIN" && LSOF_REMOVE_DIR="$ROOT/hd-gone" FAKE_PULLS="$(pulls_json merged)" bash "$SCRIPT" "$ROOT/hd-gone" 2>&1)"; RC=$?
-check "head: a worktree removed meanwhile is refused as unreadable, not as changed" \
-  "$([ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'cannot be read now' && ! printf '%s' "$OUT" | grep -q 'changed since it was checked' && echo 1 || echo 0)"
-
 # --- static guards: never --force, never branch -D, no GraphQL ------------------------
 
 check "script never passes --force to worktree remove" \
