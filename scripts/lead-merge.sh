@@ -349,7 +349,15 @@ else
   review_bump_write "$new_ver" "$cut_from" "$have_build" "$MANIFEST" "$WORKFLOW" || die "bump edit failed"
   git add "$MANIFEST"
   if [ "$have_build" = 1 ]; then git add "$WORKFLOW"; fi
+  pre_bump="$(git rev-parse HEAD)" || die "cannot read HEAD before the bump commit"
+  # the commit keeps the hooks (no --no-verify): a hook that changes the bump is refused, never bypassed (#946)
   git commit -m "chore: bump $new_ver (lead-merge)" || die "bump commit failed"
+  if ! review_is_bump_commit HEAD; then
+    if git reset --keep "$pre_bump" >/dev/null 2>&1 && [ "$(git rev-parse HEAD)" = "$pre_bump" ]; then
+      die "FAIL: bump-hook-changed: the bump commit is not the one the script writes (a local hook, or a BUILD line or manifest form the replay does not rebuild); HEAD restored; nothing pushed; see docs/consumer-reference.md (bump-hook-changed)"
+    fi
+    die "FAIL: bump-hook-changed: the bump commit is not the one the script writes (a local hook, or a BUILD line or manifest form the replay does not rebuild); HEAD is NOT restored (git reset --keep failed, local changes in the way): save them, then run: git reset --keep $pre_bump; nothing pushed; see docs/consumer-reference.md (bump-hook-changed)"
+  fi
   echo "lead-merge: bumped $base_ver -> $new_ver"
   merged_ver="$new_ver"
 fi
