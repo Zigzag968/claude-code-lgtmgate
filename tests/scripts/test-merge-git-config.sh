@@ -187,6 +187,12 @@ if want git-old; then
   [ "$rc" -ne 0 ] && [ "$(grep -cF 'FAIL: git-too-old' "$D/o")" -eq 1 ] && ! grep -qF 'base-merge-differs' "$D/o" && grep -qF '2.38' "$D/o" \
     && [ "$(git -C "$D/work" rev-parse HEAD)" = "$pre" ] && [ -z "$(git -C "$D/work" status --porcelain)" ] \
     && ok "git-old: lm_merge_base_in refuses once, by name, before the merge" || bad "git-old before the merge (rc=$rc): $(cat "$D/o")"
+
+  # the base did not move (already an ancestor of HEAD): nothing to replay, an old git is accepted (#946)
+  D="$(setup go3)"; ( cd "$D/work" && git fetch -q origin ) >/dev/null 2>&1; pre="$(git -C "$D/work" rev-parse HEAD)"
+  ( cd "$D/work" && die() { echo "$*" >&2; exit 1; } && PATH="$BASE/shim:$PATH" lm_merge_base_in main ) > "$D/o" 2>&1; rc=$?
+  [ "$rc" -eq 0 ] && ! grep -qF 'git-too-old' "$D/o" && [ "$(git -C "$D/work" rev-parse HEAD)" = "$pre" ] \
+    && ok "git-old: an old git with the base not moved is accepted (nothing to replay)" || bad "git-old base not moved (rc=$rc): $(cat "$D/o")"
 fi
 
 if want bump-hook; then

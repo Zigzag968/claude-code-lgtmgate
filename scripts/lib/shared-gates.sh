@@ -4,7 +4,7 @@
 #   lm_gate_review_fresh <pr-head>   needs $lm_tmp/comments.json, the globals PR, REPO, LM_BASE and die(), review_* of review-check.sh
 #   lm_merge_base_in <base>          merges origin/<base> into HEAD (needs MANIFEST, WORKFLOW, die()). Only the version files in conflict:
 #                                    only the base's version line is taken, the rest is merged (replayed by review_is_base_merge). Any other conflict: the merge is aborted, rc 1, names in $LM_CONFLICTS
-#                                    Git older than 2.38 is refused first (git-too-old); the merge runs with diff.algorithm=histogram, the one the replay uses.
+#                                    A base already in HEAD is not merged (rc 0, any git). Otherwise git older than 2.38 is refused first (git-too-old); the merge runs with diff.algorithm=histogram, the one the replay uses.
 #                                    A two-parent merge this run made (HEAD moved) is checked with review_is_base_merge; a mismatch is undone (git reset --keep,
 #                                    verified) and refused: FAIL: base-merge-differs (#946)
 #   lm_audit_applies                 rc 0 when the tree of the current folder holds the audit
@@ -56,6 +56,8 @@ lm_resolve_version_file() {
 lm_merge_base_in() {
   local base="$1" f orig msg
   LM_CONFLICTS=""
+  # the base is already in HEAD: nothing to merge, nothing to replay, so an old git is not a reason to refuse (#946)
+  git merge-base --is-ancestor "origin/$base" HEAD 2>/dev/null && return 0
   # git too old for the replay: one refusal, before anything is merged (#946)
   msg="$(review_git_supported 2>&1)" || die "$msg"
   orig="$(git rev-parse HEAD)" || return 1
@@ -87,9 +89,9 @@ _lm_base_merge_checked() { # <base> <pre-merge head>
   [ "$#" -eq 3 ] || return 0
   if review_is_base_merge HEAD "origin/$base"; then return 0; fi
   if git reset --keep "$orig" >/dev/null 2>&1 && [ "$(git rev-parse HEAD)" = "$orig" ]; then
-    die "FAIL: base-merge-differs: the merge of origin/$base is not the one the replay rebuilds (causes: a -merge attribute, a file mode, a merge driver); HEAD restored; nothing pushed; see docs/consumer-reference.md (base-merge-differs)"
+    die "FAIL: base-merge-differs: the merge of origin/$base is not the one the replay rebuilds (causes: a -merge attribute, a file mode, a merge driver, branch.<name>.mergeOptions); HEAD restored; nothing pushed; see docs/consumer-reference.md (base-merge-differs)"
   fi
-  die "FAIL: base-merge-differs: the merge of origin/$base is not the one the replay rebuilds (causes: a -merge attribute, a file mode, a merge driver); HEAD is NOT restored (git reset --keep failed, local changes in the way): save them, then run: git reset --keep $orig; nothing pushed; see docs/consumer-reference.md (base-merge-differs)"
+  die "FAIL: base-merge-differs: the merge of origin/$base is not the one the replay rebuilds (causes: a -merge attribute, a file mode, a merge driver, branch.<name>.mergeOptions); HEAD is NOT restored (git reset --keep failed, local changes in the way): save them, then run: git reset --keep $orig; nothing pushed; see docs/consumer-reference.md (base-merge-differs)"
 }
 
 lm_audit_applies() { [ -f scripts/guards.cjs ] && [ -f scripts/audit-baseline.json ]; }
