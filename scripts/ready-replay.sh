@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]] [--record-only]
-#     [--after-no-change] [--engine-version <v>]
+#     [--after-no-change] [--hollow-only] [--engine-version <v>]
 # --engine-version (#889, #964: the Lead's retyped command and the rerun hints carry it too): the plugin version of the engine that calls;a script of another version refuses (exit 3) before any read
 # or write, and the final line prints the version of the script that ran.
 # bin/lgtmgate-ready-replay is the bare command the workflow runs it by (#823).
@@ -25,6 +25,11 @@
 # <dir>/.pipeline/ready-replay-<pr>: REPLAY <token> <exit> <yes|no: sandbox> <steps done> <refusal names, comma separated, or ->,
 # plus, after a red record, <box codes> (`id:expected:first:final:old` per red box, comma separated).
 # When a human gate is open at the start, neither the verdict nor the gates are checked and the pull request stays in draft.
+# With --hollow-only (#1001, run by the workflow after Dev and before the first review) only the hollow check runs: each `change` box on the old
+# version (the base overlaid with the test paths), nothing on the final tree. No LGTM, review freshness, exception or fixture is needed; nothing
+# is posted, ticked, set as a commit status or undrafted, and the slice folder is its own. Inside a sandbox a `change` box that expects a
+# non-zero code or holds a `!` is not run and is listed as not judged (exit 0, in the result line): a sandbox denial can turn it into a false
+# "already passes". Exit 1 names `replay-hollow` and the boxes; exit 3 and 4 as below.
 # Exit codes: 0 green; 1 refusal (a proof or a pre-check); 3 the environment or a failed write; 4 the slice ended, run again.
 set -euo pipefail
 # #931: isolate every python3 call (here and in the sourced libs) from a json.py in the current directory; -I ignores PYTHON* env and cwd.
@@ -102,7 +107,7 @@ rr_exit() {
 }
 trap rr_exit EXIT
 
-RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only] [--after-no-change] [--engine-version <version>]"
+RR_USAGE="usage: scripts/ready-replay.sh <pr-number> [-R owner/repo] [--slice <seconds, 1 to 540>] [--dir <checkout> [--token <t>]] [--record-only] [--after-no-change] [--hollow-only] [--engine-version <version>]"
 rr_slice() { # <seconds>
   case "$1" in ''|*[!0-9]*|????*) die "$RR_USAGE" ;; esac
   RR_SLICE=$((10#$1))
@@ -110,7 +115,7 @@ rr_slice() { # <seconds>
 }
 
 rr_arguments() {
-  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""; RR_AFTER_NO_CHANGE=no; RR_ENGINE_VERSION=""
+  PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""; RR_AFTER_NO_CHANGE=no; RR_ENGINE_VERSION=""; RR_HOLLOW_ONLY=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -R|--repo) [ $# -ge 2 ] || die "$1 needs a value"; REPO="$2"; shift 2 ;;
@@ -120,12 +125,14 @@ rr_arguments() {
       --engine-version) [ $# -ge 2 ] || die "$1 needs a value"; case "$2" in ''|*[!A-Za-z0-9.+-]*) die "$RR_USAGE" ;; esac; RR_ENGINE_VERSION="$2"; shift 2 ;;
       --record-only) RR_RECORD_ONLY=1; shift ;;
       --after-no-change) RR_AFTER_NO_CHANGE=yes; shift ;;
+      --hollow-only) RR_HOLLOW_ONLY=1; shift ;;
       -*) die "unknown option: $1" ;;
       *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
     esac
   done
   case "$PR" in ''|*[!0-9]*) die "$RR_USAGE" ;; esac
   [ -z "$RR_TOKEN" ] || [ -n "$RR_DIR" ] || die "$RR_USAGE"
+  [ -z "$RR_HOLLOW_ONLY" ] || [ -z "$RR_RECORD_ONLY" ] || die "$RR_USAGE"
   # #964: the rerun hints carry the guard, so a Lead who retypes them keeps it (the value holds only [A-Za-z0-9.+-])
   [ -z "$RR_ENGINE_VERSION" ] || LM_RERUN="lgtmgate-ready-replay --engine-version $RR_ENGINE_VERSION"
 }
@@ -274,7 +281,7 @@ rr_merge_and_fixture() {
   merged_sha="$(git rev-parse HEAD)"
   LM_RECORD_TREE="$(review_prebump_tree)" || env_die "cannot read the tree of the merged head"
   LM_REPLAY_SHA="$merged_sha"
-  lm_replay_fixture
+  [ -n "$RR_HOLLOW_ONLY" ] || lm_replay_fixture # --hollow-only has no verdict on the fixture box
   LM_REPLAY_SHA=""
 }
 
@@ -364,6 +371,52 @@ rr_run() {
   esac
 }
 
+# --hollow-only (#1001): the frozen list of the linked issue, with no LGTM, no review freshness and no tick check.
+rr_hollow_list() {
+  gh api "repos/$REPO/issues/$PR/comments" --paginate > "$lm_tmp/comments.json" || env_die "cannot read the comments of PR #$PR"
+  lm_gate_list "$lm_tmp" "$body" hollow-only
+  [ -n "$LM_ISSUE" ] || lm_replay_refuse ready-unlinked "pull request #$PR is not linked to an issue, so no frozen list can be replayed" 1
+}
+
+# --hollow-only: the hollow check of the change boxes on the old version, and nothing else. Writes no comment, tick, status or undraft.
+rr_run_hollow() {
+  local out rc=0 steps boxes name cause
+  set -- run "$lm_tmp/list.json" "$lm_tmp/settings.json" "$LM_BASE" "$LM_BASE_SHA" "$merged_sha" "$lm_tmp/results.json" --source "$PWD" --all-reds --hollow-only
+  if [ -n "$RR_SLICE" ]; then set -- "$@" --resume "$RR_WORK" --deadline "$((RR_STARTED + RR_SLICE))"; fi
+  out="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" "$@")" || rc=$?
+  case "$rc" in
+    0) boxes="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" unjudged "$lm_tmp/results.json")" || env_die "cannot read the hollow check results"
+       [ -z "$LM_REPLAY_NAMES" ] || [ -z "$boxes" ] || echo "boxes=$boxes" >> "$LM_REPLAY_NAMES"
+       echo "ready-replay: hollow check green on $pr_head (list of issue #$LM_ISSUE): no change box passes on the old version${boxes:+; not judged in a sandbox: $boxes}; nothing written"
+       [ -z "$LM_REPLAY_NAMES" ] || echo "green=" >> "$LM_REPLAY_NAMES" ;;
+    1) boxes="$(node "$SCRIPT_DIR/lib/proof-replay.cjs" ids "$lm_tmp/list.json" hollow-codes "$lm_tmp/results.json")" || env_die "cannot read the hollow check results"
+       [ -z "$LM_REPLAY_NAMES" ] || [ -z "$boxes" ] || echo "boxes=$boxes" >> "$LM_REPLAY_NAMES"
+       while IFS=$'\t' read -r name cause; do
+         [ -z "$name" ] || lm_replay_say "$name" "$cause"
+       done <<HOLLOW_OUT
+$out
+HOLLOW_OUT
+       exit 1 ;;
+    3) lm_replay_say "${out%%	*}" "${out#*	}"; exit 3 ;;
+    4) steps="${out#*	}"
+       [ -z "$LM_REPLAY_NAMES" ] || echo "steps=${steps%% *}" >> "$LM_REPLAY_NAMES"
+       echo "ready-replay: PAUSED replay-resume: ${out#*	}; run $LM_RERUN $PR --hollow-only --slice $RR_SLICE again; see docs/consumer-reference.md (replay-resume)" >&2; exit 4 ;;
+    *) env_die "the hollow check did not finish (exit $rc); nothing written" ;;
+  esac
+}
+
+rr_hollow_main() {
+  rr_check_version
+  rr_repository
+  [ -z "$RR_SLICE" ] || RR_WORK="${TMPDIR:-/tmp}/ready-replay-slice.$(printf '%s' "$REPO" | tr '/' '.').$PR.hollow"
+  rr_read_pull_request
+  rr_clone
+  rr_hollow_list
+  lm_replay_preflight
+  rr_merge_and_fixture
+  rr_run_hollow
+}
+
 rr_undraft() {
   local out draft
   out="$(gh pr ready "$PR" -R "$REPO" 2>&1)" || { printf '%s\n' "$out" >&2; lm_replay_refuse replay-write "pull request #$PR cannot be taken out of draft" 3; }
@@ -405,6 +458,7 @@ rr_green() {
 }
 
 rr_main() {
+  [ -z "$RR_HOLLOW_ONLY" ] || { rr_hollow_main; return 0; }
   rr_check_version
   rr_repository
   [ -z "$RR_SLICE" ] || RR_WORK="${TMPDIR:-/tmp}/ready-replay-slice.$(printf '%s' "$REPO" | tr '/' '.').$PR"

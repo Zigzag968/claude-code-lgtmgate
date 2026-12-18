@@ -3884,12 +3884,12 @@ function gitDirectoryNotWritableDetail({ gitDir: gitDirectory, sessionRoot: star
 // #823: the proofs of the frozen list are replayed after the LGTM, by ONE bare plugin command (bin/lgtmgate-ready-replay):
 // a permission rule and the sandbox exception match the text of a Bash call, so it takes no `cd`, no `&&`, no redirect and is
 // not run through probe-run.cjs. The script leaves one result line in the worktree; an attested probe reads it back.
-function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false, engineVersion = '' }) {
+function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreePath: worktreeDirectory, token, recordOnly = false, afterNoChange = false, hollowOnly = false, engineVersion = '' }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const repositoryFlag = repositoryName ? ` -R ${q(repositoryName)}` : ''
   // #889: the script refuses a plugin version other than the engine's (a stale bin/ earlier on the PATH)
   const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
-  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}`
+  return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}${hollowOnly ? ' --hollow-only' : ''}`
 }
 // #964: the command the Lead is told to type carries the loaded version too, so an older bin/ first on the PATH refuses naming both.
 function readyReplayLeadCommand({ pr: prNumberValue, engineVersion = '' }) {
@@ -3956,6 +3956,19 @@ function readyReplayVerdict(result) {
     refusal,
     sandbox,
   }
+}
+// #1001: what the hollow check before the review (`--hollow-only`) says. Only a definite hollow verdict stops the run; a check that did not
+// run (no line, a refusal) or that could not judge a box (inside a sandbox, `boxCodes` of exit 0) goes on to the review with a trace.
+function hollowCheckVerdict(result) {
+  if (!result) return { check: 'not-run', refusal: null, sandbox: null }
+  const { exit, sandbox, names, boxCodes } = result
+  if (exit === 0) return boxCodes ? { check: 'unjudged', boxCodes, sandbox } : { check: 'clean', sandbox }
+  if (exit === 1 && names.includes('replay-hollow') && boxCodes) return { check: 'hollow', boxCodes, sandbox }
+  return { check: 'not-run', refusal: (exit === 3 ? names[names.length - 1] : names[0]) || null, sandbox }
+}
+// The ids of a result line's box codes (`id:expected:first:final:old,...`), comma separated.
+function hollowBoxIds(codes) {
+  return String(codes || '').split(',').filter(Boolean).map((entry) => entry.split(':')[0]).join(',')
 }
 // #824: the red boxes of a replay as the lines Nick, Theo and Sam read. `items` is the frozen list when the run holds it,
 // `codes` the `id:expected:first:final:old` entries of the replay.
@@ -6513,8 +6526,8 @@ if (after('review', entryStage)) {
     }
     return replayClock
   }
-  const replayCall = async ({ token, readName, call, recordOnly = false }) => {
-    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly, engineVersion: BUILD.version })
+  const replayCall = async ({ token, readName, call, recordOnly = false, hollowOnly = false }) => {
+    const lead = readyReplayCommand({ pr, repo: repository, worktreePath, token, recordOnly, afterNoChange: afterNoChange && !recordOnly && !hollowOnly, hollowOnly, engineVersion: BUILD.version })
     const read = await probe('lines', `cat ${shellSingleQuote(`${worktreePath}/.pipeline/ready-replay-${Number(pr)}`)}`, { label: readName, round: call, noReuse: true, b64: true, lead, onFail: () => null })
     return readyReplayResult(read?.json?.lines, token)
   }
@@ -6594,6 +6607,40 @@ if (after('review', entryStage)) {
   // Preflight before initial Morgan call
   const pf0 = await runPreflight(round)
   if (pf0 !== true) return pf0
+
+  // #1001: a `change` box that already gives its expected code on the old version is a wrong proof the final replay would find only after a
+  // full review: the hollow check runs once here, before Morgan. Only a definite hollow verdict stops; a check that did not run or could not
+  // judge a box (sandbox) goes on to the review with a trace, and the final replay stays the gate.
+  const hollowBeforeReview = async () => {
+    const skip = (why) => { trace.push(`hollow-check:skipped:${why}`); return null }
+    if (simulate) return skip('simulate')
+    if (entryStage === 'review') return skip('entry-review')
+    if (resumedRed) return skip('resumed-red')
+    if (!frozenListHeld) return skip('no-frozen-list')
+    if (!(samAcceptanceItems || []).some((item) => item.type === 'change' && !item.humanGate && typeof item.command === 'string' && item.command !== '')) return skip('no-change-box')
+    const base = await replayTokenBase()
+    if (!base) { trace.push('hollow-check:not-run:none'); return null }
+    let steps = 0
+    let result = null
+    for (let call = 1; ; call++) {
+      result = await replayCall({ token: `${base}.${call}h`, readName: 'ready-hollow', call, hollowOnly: true })
+      if (result && result.exit === 4 && result.steps > steps) { steps = result.steps; continue }
+      break
+    }
+    const verdict = hollowCheckVerdict(result)
+    const sandboxMark = verdict.sandbox === 'yes' ? ':sandbox' : ''
+    if (verdict.check === 'not-run') trace.push(`hollow-check:not-run:${verdict.refusal || 'none'}${sandboxMark}`)
+    else if (verdict.check === 'unjudged') trace.push(`hollow-check:unjudged:${hollowBoxIds(verdict.boxCodes)}${sandboxMark}`)
+    else trace.push(`hollow-check:${verdict.check}${sandboxMark}`)
+    if (verdict.check !== 'hollow') return null
+    log(`Hollow check of PR #${pr}: a change box already gives its expected code on the old version — needs-revision before the review`)
+    return finish(STATUS['needs-revision'], {
+      reason: 'hollow-change-box', pr, issue, round, items: replayBoxLines(samAcceptanceItems, verdict.boxCodes), trace,
+      leadAction: `in ${worktreePath} run \`git merge origin/${baseBranch}\`, then relaunch at plan with the same args and prNumber ${pr} (--stage plan --pr ${pr}), without planRef; see docs/consumer-reference.md (hollow-change-box)`,
+    })
+  }
+  const hollowStop = await hollowBeforeReview()
+  if (hollowStop) return hollowStop
 
   // PR comment hygiene — minimize any prior-round verdicts/push-notes left over from a
   // resumed run (entryStage='review' resume) before Morgan posts a fresh one. No-op on a fresh
