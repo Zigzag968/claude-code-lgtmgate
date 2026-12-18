@@ -24,6 +24,13 @@ Exit 0. The SSH origin could not be read from the sandbox, so the script read it
 
 trial-seconds: 49
 
-Declared limit: a real workflow run's trace (`hollow-check:*`) cannot be shown here, since the run that delivers this change executes the engine of its dispatch time (self-reference); the first real runs are read in #1002.
+## C. The first real workflow runs (#1002)
+
+Two real runs of the engine 1.7.0-beta.87, inside a sandbox, on a test repository, were read for #1002.
+
+- Run A: a beta.77 `bin/` came first on the PATH. The bare `lgtmgate-ready-replay` answered `ready-replay: unknown option: --hollow-only` and wrote no result line. The run traced `hollow-check:not-run:none` (named `no-result-line` since #1002) and ended `escalate` with `replay-sandbox-refused` (`replay-version-mismatch`). A hand replay was needed.
+- Run B: only the beta.87 `bin/` was installed. The run traced `hollow-check:clean:sandbox`, the final replay was green in the run and the status was `ready`.
+
+The hollow check does run in a sandboxed real run (Run B). The trial of the relay that fixes Run A is `docs/trials/issue-1002-replay-relay.md`.
 
 trial-result: pass

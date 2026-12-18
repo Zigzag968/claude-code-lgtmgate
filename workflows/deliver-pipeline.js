@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.87', cutFrom: '6190e564' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.88', cutFrom: 'a907c79e' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -3891,7 +3891,7 @@ function readyReplayCommand({ pr: prNumberValue, repo: repositoryName, worktreeP
   const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
   return `lgtmgate-ready-replay ${Number(prNumberValue)}${repositoryFlag} --dir ${q(worktreeDirectory)} --slice 540 --token ${q(token)}${versionFlag}${recordOnly ? ' --record-only' : ''}${afterNoChange ? ' --after-no-change' : ''}${hollowOnly ? ' --hollow-only' : ''}`
 }
-// #964: the command the Lead is told to type carries the loaded version too, so an older bin/ first on the PATH refuses naming both.
+// #964: the command the Lead is told to type carries the loaded version too, so an older bin/ first on the PATH hands the call over to the engine's version, or refuses naming both versions.
 function readyReplayLeadCommand({ pr: prNumberValue, engineVersion = '' }) {
   const q = (x) => `'${String(x).split("'").join("'\\''")}'`
   const versionFlag = typeof engineVersion === 'string' && engineVersion !== '' ? ` --engine-version ${q(engineVersion)}` : ''
@@ -3959,12 +3959,15 @@ function readyReplayVerdict(result) {
 }
 // #1001: what the hollow check before the review (`--hollow-only`) says. Only a definite hollow verdict stops the run; a check that did not
 // run (no line, a refusal) or that could not judge a box (inside a sandbox, `boxCodes` of exit 0) goes on to the review with a trace.
+// #1002: no line at all is traced `no-result-line` (an older script died before it could write one; the usual cause is an older bin/ first on
+// the PATH); a line that names no refusal is `unnamed-refusal`. `cause` is the word the trace carries.
 function hollowCheckVerdict(result) {
-  if (!result) return { check: 'not-run', refusal: null, sandbox: null }
+  if (!result) return { check: 'not-run', refusal: null, cause: 'no-result-line', sandbox: null }
   const { exit, sandbox, names, boxCodes } = result
   if (exit === 0) return boxCodes ? { check: 'unjudged', boxCodes, sandbox } : { check: 'clean', sandbox }
   if (exit === 1 && names.includes('replay-hollow') && boxCodes) return { check: 'hollow', boxCodes, sandbox }
-  return { check: 'not-run', refusal: (exit === 3 ? names[names.length - 1] : names[0]) || null, sandbox }
+  const refusal = (exit === 3 ? names[names.length - 1] : names[0]) || null
+  return { check: 'not-run', refusal, cause: refusal || 'unnamed-refusal', sandbox }
 }
 // The ids of a result line's box codes (`id:expected:first:final:old,...`), comma separated.
 function hollowBoxIds(codes) {
@@ -6617,7 +6620,7 @@ if (after('review', entryStage)) {
       : !(samAcceptanceItems || []).some((item) => item.type === 'change' && !item.humanGate && typeof item.command === 'string' && item.command !== '') ? 'no-change-box' : null
     if (skipped) { trace.push(`hollow-check:skipped:${skipped}`); return null }
     const base = await replayTokenBase()
-    if (!base) { trace.push('hollow-check:not-run:none'); return null }
+    if (!base) { trace.push('hollow-check:not-run:no-clock'); return null }
     let steps = 0
     let result = null
     for (let call = 1; ; call++) {
@@ -6627,7 +6630,7 @@ if (after('review', entryStage)) {
     }
     const verdict = hollowCheckVerdict(result)
     const sandboxMark = verdict.sandbox === 'yes' ? ':sandbox' : ''
-    if (verdict.check === 'not-run') trace.push(`hollow-check:not-run:${verdict.refusal || 'none'}${sandboxMark}`)
+    if (verdict.check === 'not-run') trace.push(`hollow-check:not-run:${verdict.cause}${sandboxMark}`)
     else if (verdict.check === 'unjudged') trace.push(`hollow-check:unjudged:${hollowBoxIds(verdict.boxCodes)}${sandboxMark}`)
     else trace.push(`hollow-check:${verdict.check}${sandboxMark}`)
     if (verdict.check !== 'hollow') return null
