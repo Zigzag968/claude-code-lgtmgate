@@ -266,6 +266,23 @@ case_ready_relay_refused() {
   expect_refused_before "relay-refused: a value that is not a version is a usage error" 'usage: scripts/ready-replay.sh' 1
   check_that "relay-refused: a path value never reaches another folder" test ! -e "$D/escaped"
 
+  # a symlinked version folder resolves to one physical folder: its manifest names another version, so nothing of it runs
+  qsetup relay-link; rl_copy "$D/cache/lgtmgate/0.0.1" 0.0.1
+  rl_copy "$D/cache/real" 9.9.9; printf '#!/bin/sh\ntouch "%s/escaped"\n' "$D" > "$D/cache/real/scripts/ready-replay.sh"
+  ln -s "$D/cache/real" "$D/cache/lgtmgate/$current"
+  rl_run "--engine-version $current"
+  expect_refused_before "relay-refused: a symlinked version folder with another manifest version" 'ready-replay: REFUSED replay-version-mismatch' 3
+  check_that "relay-refused: the symlink target never ran" test ! -e "$D/escaped"
+
+  # a neighbour of the right version but another plugin name is never executed
+  qsetup relay-other; rl_copy "$D/cache/lgtmgate/0.0.1" 0.0.1; rl_copy "$D/cache/lgtmgate/$current" "$current"
+  printf '{"name":"other-plugin","version":"%s"}\n' "$current" > "$D/cache/lgtmgate/$current/.claude-plugin/plugin.json"
+  printf '#!/bin/sh\ntouch "%s/escaped"\n' "$D" > "$D/cache/lgtmgate/$current/scripts/ready-replay.sh"
+  rl_run "--engine-version $current"
+  expect_refused_before "relay-refused: a neighbour of another plugin name" 'ready-replay: REFUSED replay-version-mismatch' 3
+  check_that "relay-refused: another plugin: no hand over" no_hand_over
+  check_that "relay-refused: the other plugin's script never ran" test ! -e "$D/escaped"
+
   # the version check comes before an unknown option (the options are read first, reported second)
   qsetup relay-defer
   RUN_FLAGS="--engine-version 0.0.1 --no-such-option" qrun

@@ -43,20 +43,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # #1002: an older bin/ first on the PATH answers a call of a newer engine. Before any option is read, hand the call over to the sibling
 # version folder of the engine (<plugin cache>/<version>/), when its manifest names exactly that version. One hop; no match: the normal flow refuses.
 rr_relay() {
-  local value="" previous="" arg own target version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'
+  local value="" previous="" arg own_name="" own_version="" target target_name="" target_version="" version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'
+  local read_manifest='const m = require(process.argv[1]); process.stdout.write(String(m.name || "") + "\n" + String(m.version || "") + "\n")'
   [ -z "${LGTMGATE_REPLAY_RELAYED:-}" ] || return 0
   for arg in "$@"; do
     [ "$previous" != --engine-version ] || value="$arg"
     previous="$arg"
   done
   [[ $value =~ $version_re ]] || return 0
-  own="$(node -e 'process.stdout.write(String(require(process.argv[1]).version || ""))' "$SCRIPT_DIR/../.claude-plugin/plugin.json" 2>/dev/null || true)"
-  [ "$own" != "$value" ] || return 0
-  target="$SCRIPT_DIR/../../$value"
+  { read -r own_name && read -r own_version; } < <(node -e "$read_manifest" "$SCRIPT_DIR/../.claude-plugin/plugin.json" 2>/dev/null) || true
+  [ "$own_version" != "$value" ] || return 0
+  # one physical target: the existence of the script, the manifest and the exec all use this one path (a symlinked folder cannot split them)
+  target="$(cd -P "$SCRIPT_DIR/../../$value" 2>/dev/null && pwd -P)" || return 0
   [ -f "$target/scripts/ready-replay.sh" ] || return 0
-  version="$(node -e 'process.stdout.write(String(require(process.argv[1]).version || ""))' "$target/.claude-plugin/plugin.json" 2>/dev/null || true)"
-  [ "$version" = "$value" ] || return 0
-  echo "ready-replay: lgtmgate ${own:-unknown} hands the call over to lgtmgate $value" >&2
+  { read -r target_name && read -r target_version; } < <(node -e "$read_manifest" "$target/.claude-plugin/plugin.json" 2>/dev/null) || true
+  [ -n "$own_name" ] && [ "$target_name" = "$own_name" ] || return 0 # never another plugin
+  [ "$target_version" = "$value" ] || return 0
+  echo "ready-replay: lgtmgate ${own_version:-unknown} hands the call over to lgtmgate $value" >&2
   LGTMGATE_REPLAY_RELAYED=1 exec bash "$target/scripts/ready-replay.sh" "$@"
 }
 rr_relay "$@"
