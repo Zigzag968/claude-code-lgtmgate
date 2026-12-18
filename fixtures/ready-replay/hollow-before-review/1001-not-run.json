@@ -197,7 +197,7 @@
       "probe:preflight:haiku",
       "probe:lines:haiku",
       "probe:lines:haiku",
-      "hollow-check:not-run:none",
+      "hollow-check:not-run:no-result-line",
       "probe:pr-state:haiku",
       "review-nonce-unavailable:0",
       "probe:pr-state:haiku",
