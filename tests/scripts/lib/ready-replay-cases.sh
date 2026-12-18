@@ -270,3 +270,46 @@ case_ready_status() {
     mergeable-conflicting ready-closed ready-unlinked ready-audit ready-head-moved
   check_that "status: replay-status has one entry in docs/consumer-reference.md" rows_of "$ROOT/docs/consumer-reference.md" replay-status
 }
+
+# ---- hollow-first (#1001): the hollow check before the review, --hollow-only --------------------
+# hf_serve: a pull request that was never reviewed (no LGTM): the check needs none
+hf_serve() { echo '[]' > "$D/comments.json"; : > "$D/comments.keep"; mkdir -p "$D/work/.pipeline" "$D/t"; }
+hf_run() { RUN_FLAGS="--hollow-only --dir $D/work --token t.h ${HF_FLAGS:-}" RUN_ENV="TMPDIR=$D/t ${HF_ENV:-}" qrun; }
+hf_line() { [ "$(cat "$D/work/.pipeline/ready-replay-7")" = "$1" ]; }
+
+case_ready_hollow_first() {
+  qsetup hf-hollow 'change|0|true'; hf_serve; hf_run
+  expect_ready_refusal "hollow-first: a change box passing on the old version is refused" 'ready-replay: REFUSED replay-hollow: change box ac:2 already gives its expected code 0 on the old version' 1
+  check_that "hollow-first: no box ran on the final tree" test ! -e "$D/ran"
+  check_that "hollow-first: nothing is posted, ticked, set as a status or undrafted" nothing_written
+  check_that "hollow-first: the boxes stay open" test "$(boxes 1 2)" = '[ ][ ]'
+  check_that "hollow-first: the result line names the box" hf_line 'REPLAY t.h 1 no 0 replay-hollow 2:0:-:-:0'
+
+  qsetup hf-ok 'change|0|false'; hf_serve; hf_run
+  check_that "hollow-first: every change box failing on the old version is exit 0" test "$rc" -eq 0 && has 'ready-replay: hollow check green'
+  check_that "hollow-first: green: nothing written, still a draft" nothing_written
+  check_that "hollow-first: green: no box ran on the final tree" test ! -e "$D/ran"
+  check_that "hollow-first: green: the result line" hf_line 'REPLAY t.h 0 no 0 -'
+
+  qsetup hf-expect1 'change|1|false'; hf_serve; hf_run
+  check_that "hollow-first: outside a sandbox a box expecting 1 is judged, and hollow" test "$rc" -eq 1 && has 'REFUSED replay-hollow: change box ac:2 already gives its expected code 1'
+
+  qsetup hf-sandbox 'change|0|true' 'change|1|false'; hf_serve; HF_ENV="SANDBOX_RUNTIME=1" hf_run
+  check_that "hollow-first: in a sandbox a box expecting 0 is judged and refused" test "$rc" -eq 1 && has 'REFUSED replay-hollow: change box ac:2'
+  check_that "hollow-first: in a sandbox the box expecting 1 is not judged" test "$(grep -c 'ac:3' "$D/out" || true)" = 0
+  check_that "hollow-first: sandbox: the result line names the hollow box only" hf_line 'REPLAY t.h 1 yes 0 replay-hollow 2:0:-:-:0'
+
+  qsetup hf-unjudged 'change|1|false'; hf_serve; HF_ENV="SANDBOX_RUNTIME=1" hf_run
+  check_that "hollow-first: only a not judged box is exit 0" test "$rc" -eq 0 && has 'not judged in a sandbox: 2:1:-:-:-'
+  check_that "hollow-first: sandbox: the box is in the result line" hf_line 'REPLAY t.h 0 yes 0 - 2:1:-:-:-'
+  check_that "hollow-first: sandbox: nothing written" nothing_written
+
+  qsetup hf-unlinked 'change|0|true'; hf_serve; rm -f "$D/issues/9.comments"; hf_run
+  check_that "hollow-first: a pull request with no frozen list is refused as unlinked" test "$rc" -ne 0
+  check_that "hollow-first: unlinked: nothing written" nothing_written
+
+  qsetup hf-slice 'change|0|true'; hf_serve; mkdir -p "$D/t/ready-replay-slice.o.r.7"; echo mine > "$D/t/ready-replay-slice.o.r.7/marker"
+  HF_FLAGS="--slice 540" hf_run
+  check_that "hollow-first: a sliced check ends like an unsliced one" test "$rc" -eq 1 && has 'REFUSED replay-hollow: change box ac:2'
+  check_that "hollow-first: a sliced check leaves the slice folder of the final replay alone" test "$(cat "$D/t/ready-replay-slice.o.r.7/marker" 2>/dev/null)" = mine
+}
