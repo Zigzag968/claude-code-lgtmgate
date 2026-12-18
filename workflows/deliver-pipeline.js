@@ -6612,9 +6612,10 @@ if (after('review', entryStage)) {
   // full review: the hollow check runs once here, before Morgan. Only a definite hollow verdict stops; a check that did not run or could not
   // judge a box (sandbox) goes on to the review with a trace, and the final replay stays the gate.
   const hollowBeforeReview = async () => {
-    // Nothing to check (no Dev in this process, no frozen list, no change box command): no call, and no trace line in every run that has none.
-    if (simulate || entryStage === 'review' || resumedRed || !frozenListHeld) return null
-    if (!(samAcceptanceItems || []).some((item) => item.type === 'change' && !item.humanGate && typeof item.command === 'string' && item.command !== '')) return null
+    // Nothing to check (no Dev in this process, no frozen list, no change box command): no call, and a trace line that says why.
+    const skipped = simulate ? 'simulate' : entryStage === 'review' ? 'entry-review' : resumedRed ? 'resumed-red' : !frozenListHeld ? 'no-frozen-list'
+      : !(samAcceptanceItems || []).some((item) => item.type === 'change' && !item.humanGate && typeof item.command === 'string' && item.command !== '') ? 'no-change-box' : null
+    if (skipped) { trace.push(`hollow-check:skipped:${skipped}`); return null }
     const base = await replayTokenBase()
     if (!base) { trace.push('hollow-check:not-run:none'); return null }
     let steps = 0

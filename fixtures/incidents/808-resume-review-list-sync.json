@@ -108,6 +108,7 @@
           "probe:pr-write:haiku",
           "acceptance-synced:0",
           "probe:preflight:haiku",
+          "hollow-check:skipped:entry-review",
           "probe:pr-state:haiku",
           "review-nonce-unavailable:0",
           "probe:pr-state:haiku",

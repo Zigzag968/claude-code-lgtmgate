@@ -383,6 +383,7 @@
       "probe:pr-write:haiku",
       "probe:git-rev-list-count:haiku",
       "probe:preflight:haiku",
+      "hollow-check:skipped:no-change-box",
       "probe:pr-state:haiku",
       "review-nonce-unavailable:0",
       "probe:pr-state:haiku",
