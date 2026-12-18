@@ -10,10 +10,12 @@
 //        optional flags after the results file (#822): `--source <dir>` fetches <sha> from that folder (it need not be on origin);
 //        `--all-reds` runs every box and prints one line per refused box instead of stopping at the first; `--before <command>` runs in
 //        the clone after replayPrepare and before the first box, a failure being the refusal `ready-audit`
+//        `--hollow-only` (#1001) runs only the hollow check on the old version (no final tree, no `--before`); in a sandbox a change box that
+//        expects a non-zero code or holds a `!` is not run, but listed in `results.unjudged` (a denial can fake "already passes")
 //        `--resume <folder> --deadline <epoch seconds>` (#830, a sliced run) keeps clone and step codes in <folder> and stops at the
 //        deadline: rc 4, printed as `replay-resume<TAB><n> steps done`; the same call again goes on from there
 //   node proof-replay.cjs pinned <folder> <head>   the base a paused replay of <head> started with, else an empty line
-//   node proof-replay.cjs ids <list.json> <gates|fixture|proven> [results.json]   a comma list of ids
+//   node proof-replay.cjs ids <list.json> <gates|fixture|proven|unjudged|hollow-codes> [results.json]   a comma list of ids (`unjudged`, `hollow-codes`: box codes `id:expected:-:-:old`, #1001)
 //   node proof-replay.cjs comment --out <file> --list <list.json> --results <results.json> --verdict <text> --pr N --issue N
 //        --base <name> --base-sha <sha> --sha <sha> --fixture <text> --exceptions <file>
 //        [--tree <sha> --settings <settings.json> --sandbox no --fixture-state none|waived|proven]   the record fields (#821)
@@ -31,6 +33,7 @@ const { spawn, spawnSync } = require('child_process')
 const { parseConcatenated } = require('./list-check.cjs')
 const { claim, clearFolder, readProgress, writeProgress, keyOf, pinnedBase } = require('./replay-slice.cjs')
 const { replayGitEnvironment, sandboxNames } = require('./sandbox-env.cjs')
+const { hollowCodes } = require('./hollow-codes.cjs')
 const { RECORD_START, RECORD_END, recordsOf, redIdsOf, boxCodes } = require('./replay-history.cjs')
 
 const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths', 'replayPath']
@@ -332,7 +335,11 @@ async function proveOld(run, item) {
 }
 
 async function proveNotHollow(run, items) {
-  const changes = items.filter((item) => item.type === 'change' && !run.refused.some((refusal) => refusal.box === item.id))
+  let changes = items.filter((item) => item.type === 'change' && !run.refused.some((refusal) => refusal.box === item.id))
+  if (run.flags.hollowOnly && process.env.SANDBOX_RUNTIME) { // #1001: the sandbox only denies; limit: a failure inverted with no `!` (`if curl -sf ..; then exit 1; fi`) can give 0 on a denial and be called hollow wrongly: confirm outside (docs/proof-replay.md)
+    run.results.unjudged = changes.filter((item) => item.expectedExit !== 0 || hasNegation(item.command)).map((item) => item.id)
+    changes = changes.filter((item) => !run.results.unjudged.includes(item.id))
+  }
   if (changes.length === 0) return
   checkOutOldVersion(run)
   for (const item of changes) await judgeBox(run, () => proveOld(run, item))
@@ -357,16 +364,15 @@ async function replay(list, run) {
   if (run.slice?.redo === 'prepare') pathFolders(run) // a redone preparation is checked again for its refusal only; the recorded list stays (#974)
   if (run.slice) run.slice.progress.tools = run.toolFolders
   if (run.toolFolders.length > 0) run.shell.environment.PATH = [...run.toolFolders, run.shell.environment.PATH].filter(Boolean).join(path.delimiter)
-  await runBefore(run)
-  for (const item of items) await judgeBox(run, () => proveFinal(run, item))
-  refuseUnprepared(run, items)
+  if (!run.flags.hollowOnly) { await runBefore(run); for (const item of items) await judgeBox(run, () => proveFinal(run, item)); refuseUnprepared(run, items) }
   await proveNotHollow(run, items)
 }
 
 function runFlags(parameters) {
-  const flags = { source: '', allReds: false, before: '', resume: '', deadline: 0 }
+  const flags = { source: '', allReds: false, hollowOnly: false, before: '', resume: '', deadline: 0 }
   for (let index = 0; index < parameters.length; index += 1) {
     if (parameters[index] === '--all-reds') flags.allReds = true
+    else if (parameters[index] === '--hollow-only') flags.hollowOnly = true
     else if (parameters[index] === '--source') flags.source = parameters[++index]
     else if (parameters[index] === '--before') flags.before = parameters[++index]
     else if (parameters[index] === '--resume') flags.resume = parameters[++index]
@@ -554,6 +560,7 @@ function idsCommandLine(parameters) {
     const results = readJson(resultsFile)
     items = results.green ? commandItems(list) : []
   }
+  if (kind === 'unjudged' || kind === 'hollow-codes') { console.log(hollowCodes(kind, commandItems(list), readJson(resultsFile))); return 0 }
   console.log(items.map((item) => item.id).join(','))
   return 0
 }

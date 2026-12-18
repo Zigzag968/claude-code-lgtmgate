@@ -154,3 +154,32 @@ case_ready_redraft_unreadable() {
     check_that "redraft-unreadable: $name: control, a readable answer publishes" test "$(FAKE_OPEN_PRS=none rdraft "${RDLIST[@]}")" = 'written/'
   done
 }
+
+# ---- hollow-verdict (#1001): what the engine makes of the result line of --hollow-only ------------
+hollow_js() { # <js expression over the extracted readyReplay block, printing JSON>
+  node -e '
+    const source = require("fs").readFileSync(process.argv[1], "utf8")
+    const block = source.slice(source.indexOf("// --- readyReplay:start"), source.indexOf("// --- readyReplay:end"))
+    const run = new Function(block.slice(block.indexOf("\n")) + "\nreturn (" + process.argv[2] + ")")
+    process.stdout.write(JSON.stringify(run()))
+  ' "$ROOT/workflows/deliver-pipeline.js" "$1"
+}
+hollow_check() { # <result line after the token> -> the verdict JSON
+  hollow_js "hollowCheckVerdict(readyReplayResult(['REPLAY t.1 $1'], 't.1'))"
+}
+
+case_ready_hollow_verdict() {
+  check_that "hollow-verdict: no line is a check that did not run" test "$(hollow_js 'hollowCheckVerdict(null)')" = '{"check":"not-run","refusal":null,"sandbox":null}'
+  check_that "hollow-verdict: exit 0 with no box is clean" test "$(hollow_check '0 no 0 -')" = '{"check":"clean","sandbox":"no"}'
+  check_that "hollow-verdict: exit 0 with boxes is not judged" test "$(hollow_check '0 yes 0 - 2:1:-:-:-')" = '{"check":"unjudged","boxCodes":"2:1:-:-:-","sandbox":"yes"}'
+  check_that "hollow-verdict: exit 1 naming replay-hollow is hollow" test "$(hollow_check '1 no 0 replay-hollow 2:0:-:-:0')" = '{"check":"hollow","boxCodes":"2:0:-:-:0","sandbox":"no"}'
+  check_that "hollow-verdict: exit 1 on a timeout is a check that did not run" test "$(hollow_check '1 no 0 replay-timeout')" = '{"check":"not-run","refusal":"replay-timeout","sandbox":"no"}'
+  check_that "hollow-verdict: exit 3 names the last refusal" test "$(hollow_check '3 yes 0 replay-network')" = '{"check":"not-run","refusal":"replay-network","sandbox":"yes"}'
+  check_that "hollow-verdict: exit 4 is a check that did not run" test "$(hollow_check '4 no 2 replay-resume')" = '{"check":"not-run","refusal":"replay-resume","sandbox":"no"}'
+  check_that "hollow-verdict: a line of another token is not a verdict" test "$(hollow_js "hollowCheckVerdict(readyReplayResult(['REPLAY x.1 0 no 0 -'], 't.1'))")" = '{"check":"not-run","refusal":null,"sandbox":null}'
+  check_that "hollow-verdict: the ids of box codes" test "$(hollow_js "hollowBoxIds('2:1:-:-:-,4:0:-:-:0')")" = '"2,4"'
+  check_that "hollow-verdict: the command carries --hollow-only after the version" \
+    test "$(hollow_js "readyReplayCommand({ pr: 7, repo: 'o/r', worktreePath: '/w', token: 't.1h', hollowOnly: true, engineVersion: '1.2.3' })")" = "\"lgtmgate-ready-replay 7 -R 'o/r' --dir '/w' --slice 540 --token 't.1h' --engine-version '1.2.3' --hollow-only\""
+  check_that "hollow-verdict: without the option the command is unchanged" \
+    test "$(hollow_js "readyReplayCommand({ pr: 7, repo: 'o/r', worktreePath: '/w', token: 't.1' })")" = "\"lgtmgate-ready-replay 7 -R 'o/r' --dir '/w' --slice 540 --token 't.1'\""
+}

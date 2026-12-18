@@ -69,6 +69,58 @@ case_hollow() {
   check_that "hollow: a non-regression box runs on the final tree only" test "$(wc -l < "$count" | tr -d ' ')" = 1
 }
 
+# hollow_only <sandbox yes|no> <settings json> <type|expected|command>...: the replay engine alone with --hollow-only (#1001), base main, head the branch
+# (it holds t.sh, absent from main); sets rc, writes $D/direct.out and $D/results.json
+hollow_only() {
+  local sandbox="$1" settings="$2" head base
+  shift 2
+  printf '%s' "$settings" | node "$ROOT/scripts/lib/proof-replay.cjs" config > "$D/settings.json" 2>/dev/null
+  node -e 'const items = process.argv.slice(1).map((spec, index) => { const [type, expected, ...rest] = spec.split("|"); return { id: index + 1, text: "a", humanGate: false, expectedExit: Number(expected), type, command: rest.join("|") } }); console.log(JSON.stringify({ version: 1, items }))' "$@" > "$D/list.json"
+  head="$(head_of "$D")"; base="$(git -C "$D/work" rev-parse origin/main)"
+  if [ "$sandbox" = yes ]; then
+    ( cd "$D/work" && SANDBOX_RUNTIME=1 node "$ROOT/scripts/lib/proof-replay.cjs" run "$D/list.json" "$D/settings.json" main "$base" "$head" "$D/results.json" --all-reds --hollow-only ) > "$D/direct.out" 2> "$D/out"
+  else
+    ( cd "$D/work" && env -u SANDBOX_RUNTIME node "$ROOT/scripts/lib/proof-replay.cjs" run "$D/list.json" "$D/settings.json" main "$base" "$head" "$D/results.json" --all-reds --hollow-only ) > "$D/direct.out" 2> "$D/out"
+  fi
+  rc=$?
+}
+result_is() { # <js expression over results>: true when it holds
+  node -e 'const results = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(eval(process.argv[2]) ? 0 : 1)' "$D/results.json" "$1"
+}
+
+case_hollow_only() {
+  local count
+  rsetup hollowonly; count="$D/count"
+  hollow_only no '{"testPaths": ["t.sh"]}' 'change|0|bash t.sh' 'change|0|test -f t.sh' "non-regression|0|echo run >> $count"
+  check_that "hollow-only: a change box passing on the old version refuses" test "$rc" -eq 1
+  check_that "hollow-only: --all-reds names every hollow box" grep -qF 'change box ac:2 already gives its expected code 0' "$D/direct.out"
+  check_that "hollow-only: the first box is named too" grep -qF 'change box ac:1 already gives its expected code 0' "$D/direct.out"
+  check_that "hollow-only: the results list both red boxes with their old code" result_is 'results.red.join() === "1,2" && results.boxes[1].old === 0'
+  check_that "hollow-only: no box runs on the final tree" test ! -e "$count"
+  hollow_only no '{}' 'change|0|bash t.sh' "non-regression|0|echo run >> $count"
+  check_that "hollow-only: a change box failing on the old version is green" test "$rc" -eq 0
+  check_that "hollow-only: green, with no run on the final tree" result_is 'results.green === true && results.boxes[1].old !== 0' && test ! -e "$count"
+  check_that "hollow-only: a list with no change box runs nothing and is green" test "$(hollow_only no '{}' "non-regression|0|echo run >> $count"; echo "$rc")" = 0
+  check_that "hollow-only: a list with no change box runs nothing" test ! -e "$count"
+  hollow_only no '{"testPaths": ["t.sh"]}' 'change|0|bash t.sh' "change|1|echo ran >> $count; exit 1"
+  check_that "hollow-only: outside a sandbox a change box expecting 1 is judged" test "$rc" -eq 1 && result_is 'results.red.join() === "1,2" && results.unjudged === undefined'
+}
+
+case_hollow_only_sandbox() {
+  local count
+  rsetup hollowonly-sandbox; count="$D/count"
+  hollow_only yes '{"testPaths": ["t.sh"]}' 'change|0|bash t.sh' "change|1|echo ran >> $count; exit 1" 'change|0|! bash nothing.sh'
+  check_that "hollow-only sandbox: an expected-0 box with no negation is judged and refused" test "$rc" -eq 1 && grep -qF 'change box ac:1 already gives' "$D/direct.out"
+  check_that "hollow-only sandbox: a box expecting 1 and a box with ! are listed as not judged" result_is 'results.unjudged.join() === "2,3" && results.red.join() === "1"'
+  check_that "hollow-only sandbox: the not judged boxes are not run" test ! -e "$count"
+  hollow_only yes '{}' 'change|1|bash t.sh' 'change|0|bash t.sh'
+  check_that "hollow-only sandbox: only not judged boxes and a failing one is exit 0" test "$rc" -eq 0
+  check_that "hollow-only sandbox: the box that expects 1 is not judged" result_is 'results.unjudged.join() === "1" && results.green === true'
+  check_that "hollow-only sandbox: ids prints the not judged box as a result line entry" test "$(node "$ROOT/scripts/lib/proof-replay.cjs" ids "$D/list.json" unjudged "$D/results.json")" = '1:1:-:-:-'
+  hollow_only yes '{"testPaths": ["t.sh"]}' 'change|0|bash t.sh'
+  check_that "hollow-only sandbox: ids prints the hollow box with its codes" test "$(node "$ROOT/scripts/lib/proof-replay.cjs" ids "$D/list.json" hollow-codes "$D/results.json")" = '1:0:-:-:0'
+}
+
 case_testpaths() {
   rsetup tp; rcfg '{"testPaths": ["tests/", "absent-folder/"]}'
   rbranch tests/new.sh 'test -f feature.txt'; rbranch feature.txt on

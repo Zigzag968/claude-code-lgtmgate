@@ -3,7 +3,7 @@
 # acceptance list. Every case runs the real script (scripts/lib/list-gates.sh, scripts/lib/list-check.cjs) against the fake gh of
 # tests/scripts/lib/lead-merge-fixture.sh; the list comments are served per issue ($D/issues/<n>.comments).
 # Usage: bash tests/scripts/test-lead-merge-list.sh [section]   sections: verdict verdict-not-ready verdict-attribution contract edited-newer absent
-#   link-forced link-rule prefix-rule exception own-copy replay-keys carry fixture-box slice build-line one-source published-branch engine-list. With a section name only that section runs, and the
+#   link-forced link-rule prefix-rule exception own-copy replay-keys carry fixture-box hollow-only slice build-line one-source published-branch engine-list. With a section name only that section runs, and the
 #   run FAILS when the name matches no section (a typo can never read as green). Offline, bash 3.2 compatible.
 # Trailer: [test-lead-merge-list] passed=<n> failed=<n>
 set -u
@@ -367,6 +367,26 @@ if sect fixture-box; then
   printf '%s\n' "- [x] <!-- ac:1 --> **ac:1** $FXTEXT" '- [x] <!-- ac:2 --> **ac:2** the tests pass' > "$BASE/fx/block3.txt"
   node "$LC" verify 9 "$BASE/fx/first.json" 2026-01-01T00:00:00Z "$BASE/fx/block3.txt" "$R2" > "$BASE/fx/out" 2>&1; rc=$?
   [ "$rc" -eq 1 ] && ok "fixture-box: the exemption belongs to the LAST box only" || bad "fixture-box first (rc=$rc): $(cat "$BASE/fx/out")"
+fi
+
+# #1001 C1: `verify ... hollow-only` (before the first review, no LGTM yet) skips the LGTM date and the human gates only
+if sect hollow-only; then
+  mkdir -p "$BASE/ho"
+  : > "$BASE/ho/block.txt"
+  mklist "$BASE/ho/good.json" 9 1 "$GOOD_ITEMS"
+  node "$LC" verify 9 "$BASE/ho/good.json" "" "$BASE/ho/block.txt" null hollow-only > "$BASE/ho/out" 2>&1; rc=$?
+  [ "$rc" -eq 0 ] && ok "hollow-only: a clean list passes with no LGTM date and no gate ticked" || bad "hollow-only clean (rc=$rc): $(cat "$BASE/ho/out")"
+  node "$LC" verify 9 "$BASE/ho/good.json" "" "$BASE/ho/block.txt" null gates-open > "$BASE/ho/out" 2>&1; rc=$?
+  [ "$rc" -eq 1 ] && grep -qF 'newer than the last LGTM' "$BASE/ho/out" && ok "hollow-only: control, gates-open still needs the LGTM date" || bad "hollow-only control (rc=$rc): $(cat "$BASE/ho/out")"
+  mklist "$BASE/ho/edited.json" 9 1 "$GOOD_ITEMS" - 2025-12-31T00:00:00Z 2026-01-02T00:00:00Z
+  node "$LC" verify 9 "$BASE/ho/edited.json" "" "$BASE/ho/block.txt" null hollow-only > "$BASE/ho/out" 2>&1; rc=$?
+  [ "$rc" -eq 1 ] && grep -qF 'edited after its publication' "$BASE/ho/out" && ok "hollow-only: an edited list is refused" || bad "hollow-only edited (rc=$rc): $(cat "$BASE/ho/out")"
+  python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); t=dict(c[0]); t["id"]+=1; json.dump(c+[t], open(sys.argv[2],"w"))' "$BASE/ho/good.json" "$BASE/ho/dup.json"
+  node "$LC" verify 9 "$BASE/ho/dup.json" "" "$BASE/ho/block.txt" null hollow-only > "$BASE/ho/out" 2>&1; rc=$?
+  [ "$rc" -eq 1 ] && grep -qF 'two frozen-list comments at the highest version' "$BASE/ho/out" && ok "hollow-only: two lists at the highest version are refused" || bad "hollow-only dup (rc=$rc): $(cat "$BASE/ho/out")"
+  mklist "$BASE/ho/bad.json" 9 1 "$BAD_ITEMS"
+  node "$LC" verify 9 "$BASE/ho/bad.json" "" "$BASE/ho/block.txt" null hollow-only > "$BASE/ho/out" 2>&1; rc=$?
+  [ "$rc" -eq 1 ] && grep -qF 'is not conforming' "$BASE/ho/out" && ok "hollow-only: a non-conforming list is refused" || bad "hollow-only bad (rc=$rc): $(cat "$BASE/ho/out")"
 fi
 
 # #866: a one-box frozen list whose box holds <command> (type <type>) through the real `verify`; sets rc and $BASE/$1/out

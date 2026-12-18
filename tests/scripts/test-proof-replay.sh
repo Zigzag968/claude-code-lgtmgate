@@ -20,7 +20,7 @@ export ROOT
 # shellcheck source=lib/proof-replay-cases-merge.sh
 . "$ROOT/tests/scripts/lib/proof-replay-cases-merge.sh"
 
-ALL="frozen base base-moved config hollow testpaths retry env path path-slices path-old-version path-shell sandbox pipefail timeout prepare-timeout clone comment fixture review-stage tick human-gate flags body linked reference refusals comment-codes"
+ALL="frozen base base-moved config hollow hollow-only hollow-only-sandbox testpaths retry env path path-slices path-old-version path-shell sandbox pipefail timeout prepare-timeout clone comment fixture review-stage tick human-gate flags body linked reference refusals comment-codes"
 SELECTED="${1:-$ALL}"
 for name in $SELECTED; do
   case " $ALL no-text-search " in

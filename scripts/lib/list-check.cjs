@@ -14,8 +14,9 @@
 //        the latest frozen list of M records `expectedBranchName` equal to the head branch; else unlinked.
 //   node list-check.cjs refs < body     -> the candidate issue numbers of the body header (`Closes|Fixes|Resolves|Refs|see #N`), one per line
 //   node list-check.cjs gates < block   -> the ids of the unticked human-gate boxes of an acceptance block, one per line; rc 1 when any
-//   node list-check.cjs verify <issue> <comments-file> <lgtm-created-at> <block-file> <r2scope-json> [gates-open]
-//        (`gates-open`, #822: the human-gate ticks are not checked)
+//   node list-check.cjs verify <issue> <comments-file> <lgtm-created-at> <block-file> <r2scope-json> [gates-open|hollow-only]
+//        (`gates-open`, #822: the human-gate ticks are not checked; `hollow-only`, #1001: the human-gate ticks and the LGTM date are
+//        not checked, since no LGTM exists before the first review; published, unedited, unique and conforming are still checked)
 //        -> rc 0: the list of the issue is published, unedited, not newer than the LGTM, conforming, and its human gates are ticked in
 //        the block with the same id and text; rc 1: one refusal per stdout line; rc 2: this tool could not run.
 //   node list-check.cjs list <issue> <comments-file> <r2scope-json> <rendered-out>
@@ -178,18 +179,18 @@ function strayBoxes(engine, items, body) {
 }
 
 // The refusals (strings) of a pull request linked to `issue`; [] when the list holds.
-function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope, gatesOpen = false) {
+function verify(engine, issue, comments, lgtmCreatedAt, block, r2Scope, gatesOpen = false, hollowOnly = false) {
   const picked = pickLatest(comments, issue)
   if (picked === null) return [`issue #${issue} has no published frozen acceptance list`]
   if (picked.duplicate) return [`issue #${issue} has two frozen-list comments at the highest version (${picked.version}); the latest list cannot be told`]
   const refusals = []
   if (!picked.created_at || !picked.updated_at || picked.updated_at !== picked.created_at) refusals.push(`the frozen list (version ${picked.version}) of issue #${issue} was edited after its publication (updated_at differs from created_at)`)
-  if (!picked.created_at || !lgtmCreatedAt || picked.created_at > lgtmCreatedAt) refusals.push(`the frozen list (version ${picked.version}) of issue #${issue} is newer than the last LGTM (list ${picked.created_at}, LGTM ${lgtmCreatedAt || 'unknown'})`)
+  if (!picked.created_at || (!hollowOnly && (!lgtmCreatedAt || picked.created_at > lgtmCreatedAt))) refusals.push(`the frozen list (version ${picked.version}) of issue #${issue} is newer than the last LGTM (list ${picked.created_at}, LGTM ${lgtmCreatedAt || 'unknown'})`)
   if (!Array.isArray(picked.items) || picked.items.length === 0) { refusals.push(`the frozen list (version ${picked.version}) of issue #${issue} holds no box`); return refusals }
   const fixture = fixtureIndex(engine, picked.items, issue, r2Scope)
   const entries = picked.items.map((item, index) => (index === fixture ? { ...item, humanGate: true } : item))
   for (const defect of engine.planContractIssues(entries, [], r2Scope && Array.isArray(r2Scope.paths) ? r2Scope.paths : [])) refusals.push(`the frozen list of issue #${issue} is not conforming, ${defect}`)
-  const carried = gatesOpen ? [] : humanGateCarry(picked, bodyBoxes(engine, block))
+  const carried = gatesOpen || hollowOnly ? [] : humanGateCarry(picked, bodyBoxes(engine, block))
   for (const id of carried) refusals.push(`human gate ac:${id} is not ticked in the PR body with the id and text of the frozen list`)
   return refusals
 }
@@ -229,7 +230,7 @@ function main(argv) {
   }
   if (command === 'verify') {
     const [issue, commentsFile, lgtmCreatedAt, blockFile, r2, gatesOpen] = parameters
-    const refusals = verify(engine, Number(issue), readComments(commentsFile), lgtmCreatedAt, fs.readFileSync(blockFile, 'utf8'), r2 ? JSON.parse(r2) : null, gatesOpen === 'gates-open')
+    const refusals = verify(engine, Number(issue), readComments(commentsFile), lgtmCreatedAt, fs.readFileSync(blockFile, 'utf8'), r2 ? JSON.parse(r2) : null, gatesOpen === 'gates-open', gatesOpen === 'hollow-only')
     process.stdout.write(refusals.map((r) => `${r}\n`).join(''))
     return refusals.length > 0 ? 1 : 0
   }

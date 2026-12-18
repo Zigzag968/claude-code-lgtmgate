@@ -13,6 +13,9 @@
 #        id and text of the list. An `exception:` line changes none of this (P-26). Any read error refuses (fail-closed).
 # With `gates-open` (scripts/ready-replay.sh, #822: only human gates remain open in the body) the verdict and the human-gate ticks are
 # not checked; the date of the latest review marker still bounds the list.
+# With `hollow-only` (scripts/ready-replay.sh --hollow-only, #1001: before the first review, so no LGTM exists) the verdict, the human-gate
+# ticks and the "newer than the last LGTM" test are skipped; the list must still be published, unedited, unique at its highest version
+# and conforming (list-check.cjs verify), so no box command of a doubtful list runs.
 # It sets the global LM_ISSUE (the linked issue, '' when unlinked). The branch prefixes are lm_prefixes (#756, #862); r2Scope is read from origin/$LM_DEFAULT.
 # All reads are REST (`gh api`), never `gh pr view`/GraphQL. Each refusal prints one `FAIL: list-check:` line.
 

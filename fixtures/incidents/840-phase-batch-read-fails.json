@@ -259,6 +259,14 @@
     "probe-115-pr-write-run-state-escalate-r0": {
       "line": "PROBE name=pr-write exit=0 sha=78ed42353e70f3894fcf770eb575470551e302680198d76eb9f14fe97822d7fc cmd=23719ccf74237156f99b14bae9101e4b766709aa50729c425631d15b2fdcdeab json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":73}",
       "verify": "VERIFY ok linesha=181395766a74b13088806c9f6cbc587d92c2574aa9b9d5e8d7b2527dd8da0b77"
+    },
+    "probe-115-lines-replay-token-r0": {
+      "line": "PROBE name=lines exit=0 sha=4aca65267c3dbc091c8c1bcdabe2144a0d148a001e5d977a83aa426fe2cff84f cmd=9073239d8e24011e38833d55c9a603e2c371e938f9255c5a98449da9ce0cd8b4 json={\"lines\":[\"2026-10-04T12:00:00Z\"]}",
+      "verify": "VERIFY ok linesha=8fd3c0cfc68c39d8ac2394a545c77532e6d2440296857fff2e264432ed2412b5"
+    },
+    "probe-115-lines-ready-hollow-r1": {
+      "line": "PROBE name=lines exit=0 sha=210ad7519ef9e523b19183016183ca8fc40559ad54e45d5a1531f92fb245c72d cmd=8597a164c58e3281be7cc20db0bf99ffb55ad4fcfb90aebe98b7ec59000b7c2b json={\"lines\":[\"REPLAY 2026-10-04T12:00:00Z.1h 0 no 0 -\"]}",
+      "verify": "VERIFY ok linesha=a97afed5ba30ca3cee0001a4ad07dd9aecfc4519c14b0c38d1ef671bfbd7a647"
     }
   },
   "expect": {
@@ -285,6 +293,9 @@
       "probe:git-rev-list-count:haiku",
       "probe:preflight:haiku",
       "check3-seconds:2",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "hollow-check:clean",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "probe:pr-write:haiku",
@@ -317,6 +328,8 @@
       "probe-115-pr-write-phase-Review-r0",
       "probe-115-git-rev-list-count-worktree-behind-116-r0",
       "probe-115-preflight-review-116-r0",
+      "probe-115-lines-replay-token-r0",
+      "probe-115-lines-ready-hollow-r1",
       "probe-115-pr-state-window-start-r0",
       "morgan-pr-115-116-r0",
       "probe-115-pr-state-window-end-r0",

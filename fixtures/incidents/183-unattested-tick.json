@@ -135,6 +135,14 @@
     "probe-123-lines-plan-artifact-r0": {
       "line": "PROBE name=lines exit=0 sha=5107ca67350334db9281bc76016d12e28176598fc6e90bb7ed498488f337bcc9 cmd=f646345e313e961b25a9ce7419461b11cb172a0e34df6f1dc4b70fe62db1ee9f json={\"lines\":[\"4db7f3bd8867e0afe31f551c0b991804383c966175e6965728831329f2933171\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
       "verify": "VERIFY ok linesha=98121cacf5492d48bc56b7f54bd27c3526655a11081dc10370c0317cac26c9dc"
+    },
+    "probe-123-lines-replay-token-r0": {
+      "line": "PROBE name=lines exit=0 sha=4aca65267c3dbc091c8c1bcdabe2144a0d148a001e5d977a83aa426fe2cff84f cmd=9073239d8e24011e38833d55c9a603e2c371e938f9255c5a98449da9ce0cd8b4 json={\"lines\":[\"2026-10-04T12:00:00Z\"]}",
+      "verify": "VERIFY ok linesha=8fd3c0cfc68c39d8ac2394a545c77532e6d2440296857fff2e264432ed2412b5"
+    },
+    "probe-123-lines-ready-hollow-r1": {
+      "line": "PROBE name=lines exit=0 sha=210ad7519ef9e523b19183016183ca8fc40559ad54e45d5a1531f92fb245c72d cmd=056a918fa41a29d1728d9e53150c1612dfb84a2c2fcb0af3da39c92f237d7d4d json={\"lines\":[\"REPLAY 2026-10-04T12:00:00Z.1h 0 no 0 -\"]}",
+      "verify": "VERIFY ok linesha=25dd176b09213f5d2e04df02586892569ee33ecbd2b99a0308b6a24d3daf6665"
     }
   },
   "expect": {
