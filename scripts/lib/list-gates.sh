@@ -13,8 +13,9 @@
 #        id and text of the list. An `exception:` line changes none of this (P-26). Any read error refuses (fail-closed).
 # With `gates-open` (scripts/ready-replay.sh, #822: only human gates remain open in the body) the verdict and the human-gate ticks are
 # not checked; the date of the latest review marker still bounds the list.
-# With `hollow-only` (scripts/ready-replay.sh --hollow-only, #1001: before the first review, so no LGTM exists) it stops after the link and
-# the read of the issue comments: no verdict, no list verification. The caller reads the list itself (list-check.cjs list).
+# With `hollow-only` (scripts/ready-replay.sh --hollow-only, #1001: before the first review, so no LGTM exists) the verdict, the human-gate
+# ticks and the "newer than the last LGTM" test are skipped; the list must still be published, unedited, unique at its highest version
+# and conforming (list-check.cjs verify), so no box command of a doubtful list runs.
 # It sets the global LM_ISSUE (the linked issue, '' when unlinked). The branch prefixes are lm_prefixes (#756, #862); r2Scope is read from origin/$LM_DEFAULT.
 # All reads are REST (`gh api`), never `gh pr view`/GraphQL. Each refusal prints one `FAIL: list-check:` line.
 
@@ -97,7 +98,6 @@ EOF
   if [ ! -f "$tmp/issue-$issue.json" ]; then
     gh api "repos/$REPO/issues/$issue/comments" --paginate > "$tmp/issue-$issue.json" || lm_list_refuse "the comments of issue #$issue cannot be read (a linked PR needs its frozen list)"
   fi
-  [ "$gates_open" != hollow-only ] || return 0 # #1001: the hollow check before the review reads the list as published; no LGTM exists yet to bound it
   printf '%s\n' "$body" | acceptance_extract_block > "$tmp/block.txt" || lm_list_refuse "the acceptance block of PR #$PR cannot be read"
   r2="$(lm_config_value "origin/$LM_DEFAULT" 'print(json.dumps(cfg.get("r2Scope")))')"; [ -n "$r2" ] || r2=null
   rc=0; refusals="$(node "$lc" verify "$issue" "$tmp/issue-$issue.json" "$lgtm_at" "$tmp/block.txt" "$r2" "$gates_open")" || rc=$?

@@ -276,6 +276,20 @@ case_ready_status() {
 hf_serve() { echo '[]' > "$D/comments.json"; : > "$D/comments.keep"; mkdir -p "$D/work/.pipeline" "$D/t"; }
 hf_run() { RUN_FLAGS="--hollow-only --dir $D/work --token t.h ${HF_FLAGS:-}" RUN_ENV="TMPDIR=$D/t ${HF_ENV:-}" qrun; }
 hf_line() { [ "$(cat "$D/work/.pipeline/ready-replay-7")" = "$1" ]; }
+# hf_list <edit|dup>: change the published list comment (#1001 C1: --hollow-only still checks the list before it runs a box command)
+hf_list() {
+  python3 - "$D/issues/9.comments" "$1" <<'PY'
+import json, sys
+path, mode = sys.argv[1:3]
+comments = json.load(open(path))
+if mode == "edit":
+    comments[0]["updated_at"] = "2026-01-02T00:00:00Z"
+else:
+    twin = dict(comments[0]); twin["id"] = comments[0]["id"] + 1
+    comments.append(twin)
+json.dump(comments, open(path, "w"))
+PY
+}
 
 case_ready_hollow_first() {
   qsetup hf-hollow 'change|0|true'; hf_serve; hf_run
@@ -307,6 +321,19 @@ case_ready_hollow_first() {
   qsetup hf-unlinked 'change|0|true'; hf_serve; rm -f "$D/issues/9.comments"; hf_run
   check_that "hollow-first: a pull request with no frozen list is refused as unlinked" test "$rc" -ne 0
   check_that "hollow-first: unlinked: nothing written" nothing_written
+
+  # #1001 C1: the list is checked as for any linked pull request (all but the LGTM date and the human gates), and no box command runs
+  qsetup hf-edited "change|0|echo ran >> '$D/ran'"; hf_list edit; hf_serve; hf_run
+  check_that "hollow-first: a list edited after its publication is refused" test "$rc" -ne 0 && has 'was edited after its publication'
+  check_that "hollow-first: edited list: no box command ran" test ! -e "$D/ran"
+  qsetup hf-dup "change|0|echo ran >> '$D/ran'"; hf_list dup; hf_serve; hf_run
+  check_that "hollow-first: two lists at the highest version are refused" test "$rc" -ne 0 && has 'two frozen-list comments at the highest version'
+  check_that "hollow-first: duplicate list: no box command ran" test ! -e "$D/ran"
+  qsetup hf-badlist "change|0|echo ran >> '$D/ran'; true"; hf_serve; hf_run
+  check_that "hollow-first: a non-conforming list is refused" test "$rc" -ne 0 && has 'is not conforming'
+  check_that "hollow-first: non-conforming list: no box command ran" test ! -e "$D/ran"
+  qsetup hf-nolgtm 'change|0|false'; hf_serve; hf_run
+  check_that "hollow-first: a clean list passes with no LGTM" test "$rc" -eq 0
 
   qsetup hf-slice 'change|0|true'; hf_serve; mkdir -p "$D/t/ready-replay-slice.o.r.7"; echo mine > "$D/t/ready-replay-slice.o.r.7/marker"
   HF_FLAGS="--slice 540" hf_run
