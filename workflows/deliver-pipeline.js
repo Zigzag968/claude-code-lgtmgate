@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.85', cutFrom: 'e0129adb' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.86', cutFrom: 'fe50862b' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -1956,21 +1956,24 @@ function issueCriteriaPromptBlock(criteria) {
 }
 // #804: a list above one page (3000 code points of its one compact line) is read in short pages: `read <issue>` prints a header
 // `{"pages":P,"digest":"<sha256 of the line>"}`, `read <issue> <k>` prints page k encoded so it holds no quote, backslash or space
-// (`~` -> `~t`, `"` -> `~q`, `\` -> `~s`, space -> `~w`). Each page is attested by the probe's own line digest, the whole by `digest`.
+// (#1003: `~` -> `~~`, `"` -> `~=`, `\` -> `~#`, space -> `~_`; no code is a letter or a digit, so an escape never runs into the word behind it).
+// The old letter codes (`~t ~q ~s ~w`) still decode: a list published before #1003 stays readable. Each page is attested by the probe's own line digest, the whole by `digest`.
 // #976: the retry (round 1) reads shorter pages (1000), the first attempt keeps 3000.
 function frozenListPageChars(round) { return round >= 1 ? 1000 : 3000 }
 function frozenListPageEncode(text) {
-  return String(text).split('~').join('~t').split('"').join('~q').split('\\').join('~s').split(' ').join('~w')
+  return String(text).split('~').join('~~').split('"').join('~=').split('\\').join('~#').split(' ').join('~_')
 }
 // The text an encoded page stands for, or null on a malformed escape.
 function frozenListPageDecode(text) {
-  const codes = { t: '~', q: '"', s: '\\', w: ' ' }
-  const parts = String(text).split('~')
-  let out = parts[0]
-  for (const part of parts.slice(1)) {
-    const code = part.slice(0, 1)
-    if (!Object.hasOwn(codes, code)) return null
-    out += codes[code] + part.slice(1)
+  const codes = { '~': '~', _: ' ', '=': '"', '#': '\\', t: '~', q: '"', s: '\\', w: ' ' }
+  const chars = Array.from(String(text))
+  let out = ''
+  for (let index = 0; index < chars.length; index++) {
+    if (chars[index] !== '~') { out += chars[index]; continue }
+    const code = chars[index + 1]
+    if (code === undefined || !Object.hasOwn(codes, code)) return null
+    out += codes[code]
+    index += 1
   }
   return out
 }

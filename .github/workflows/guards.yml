@@ -253,6 +253,8 @@ jobs:
         run: bash tests/scripts/test-tick-equivalence.sh
       - name: frozen acceptance list test
         run: bash tests/scripts/test-frozen-list.sh
+      - name: frozen list page encoding test
+        run: bash tests/scripts/test-frozen-list-pages.sh
       - name: pr files paged read test
         run: bash tests/scripts/test-pr-files.sh
       - name: issue criteria read test
