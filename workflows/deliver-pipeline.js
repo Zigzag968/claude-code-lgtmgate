@@ -3959,6 +3959,7 @@ function readyReplayVerdict(result) {
 }
 // #1001: what the hollow check before the review (`--hollow-only`) says. Only a definite hollow verdict stops the run; a check that did not
 // run (no line, a refusal) or that could not judge a box (inside a sandbox, `boxCodes` of exit 0) goes on to the review with a trace.
+// #1002: no line is traced `no-result-line` (an older script died before it could write one; the usual cause is an older bin/ first on the PATH).
 function hollowCheckVerdict(result) {
   if (!result) return { check: 'not-run', refusal: null, sandbox: null }
   const { exit, sandbox, names, boxCodes } = result
@@ -6617,7 +6618,7 @@ if (after('review', entryStage)) {
       : !(samAcceptanceItems || []).some((item) => item.type === 'change' && !item.humanGate && typeof item.command === 'string' && item.command !== '') ? 'no-change-box' : null
     if (skipped) { trace.push(`hollow-check:skipped:${skipped}`); return null }
     const base = await replayTokenBase()
-    if (!base) { trace.push('hollow-check:not-run:none'); return null }
+    if (!base) { trace.push('hollow-check:not-run:no-clock'); return null }
     let steps = 0
     let result = null
     for (let call = 1; ; call++) {
@@ -6627,7 +6628,7 @@ if (after('review', entryStage)) {
     }
     const verdict = hollowCheckVerdict(result)
     const sandboxMark = verdict.sandbox === 'yes' ? ':sandbox' : ''
-    if (verdict.check === 'not-run') trace.push(`hollow-check:not-run:${verdict.refusal || 'none'}${sandboxMark}`)
+    if (verdict.check === 'not-run') trace.push(`hollow-check:not-run:${verdict.refusal || 'no-result-line'}${sandboxMark}`)
     else if (verdict.check === 'unjudged') trace.push(`hollow-check:unjudged:${hollowBoxIds(verdict.boxCodes)}${sandboxMark}`)
     else trace.push(`hollow-check:${verdict.check}${sandboxMark}`)
     if (verdict.check !== 'hollow') return null

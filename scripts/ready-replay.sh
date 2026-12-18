@@ -2,7 +2,9 @@
 # The ready replay (#822): scripts/ready-replay.sh <pr> [-R owner/repo] [--slice <seconds>] [--dir <checkout> [--token <t>]] [--record-only]
 #     [--after-no-change] [--hollow-only] [--engine-version <v>]
 # --engine-version (#889, #964: the Lead's retyped command and the rerun hints carry it too): the plugin version of the engine that calls;a script of another version refuses (exit 3) before any read
-# or write, and the final line prints the version of the script that ran.
+# or write, and the final line prints the version of the script that ran. A script of another version first hands the call over (#1002, rr_relay,
+# before the options are read) to the sibling version folder of the engine in the same plugin cache, one hop, exact manifest match; with none it refuses.
+# An option this script does not know is reported after that version check, so an older script answers with the refusal, not with `unknown option`.
 # bin/lgtmgate-ready-replay is the bare command the workflow runs it by (#823).
 # Replays the frozen list of a linked pull request before it is ready for review. Run from a checkout of the repository; that checkout
 # is not written, nothing is pushed or merged. Inside a harness sandbox it stays in it and redacts the injected values from its output
@@ -37,6 +39,28 @@ python3() { command python3 -I "$@"; }
 
 RR_STARTED="$(date +%s)" # the deadline of a slice counts the pre-checks too
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# #1002: an older bin/ first on the PATH answers a call of a newer engine. Before any option is read, hand the call over to the sibling
+# version folder of the engine (<plugin cache>/<version>/), when its manifest names exactly that version. One hop; no match: the normal flow refuses.
+rr_relay() {
+  local value="" previous="" arg own target version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'
+  [ -z "${LGTMGATE_REPLAY_RELAYED:-}" ] || return 0
+  for arg in "$@"; do
+    [ "$previous" != --engine-version ] || value="$arg"
+    previous="$arg"
+  done
+  [[ $value =~ $version_re ]] || return 0
+  own="$(node -e 'process.stdout.write(String(require(process.argv[1]).version || ""))' "$SCRIPT_DIR/../.claude-plugin/plugin.json" 2>/dev/null || true)"
+  [ "$own" != "$value" ] || return 0
+  target="$SCRIPT_DIR/../../$value"
+  [ -f "$target/scripts/ready-replay.sh" ] || return 0
+  version="$(node -e 'process.stdout.write(String(require(process.argv[1]).version || ""))' "$target/.claude-plugin/plugin.json" 2>/dev/null || true)"
+  [ "$version" = "$value" ] || return 0
+  echo "ready-replay: lgtmgate ${own:-unknown} hands the call over to lgtmgate $value" >&2
+  LGTMGATE_REPLAY_RELAYED=1 exec bash "$target/scripts/ready-replay.sh" "$@"
+}
+rr_relay "$@"
+
 # shellcheck source=lib/acceptance-check.sh
 . "$SCRIPT_DIR/lib/acceptance-check.sh"
 # shellcheck source=lib/review-check.sh
@@ -115,6 +139,7 @@ rr_slice() { # <seconds>
 }
 
 rr_arguments() {
+  RR_BAD=""
   PR=""; REPO=""; RR_SLICE=""; RR_WORK=""; RR_DIR=""; RR_TOKEN=""; RR_RECORD_ONLY=""; RR_AFTER_NO_CHANGE=no; RR_ENGINE_VERSION=""; RR_HOLLOW_ONLY=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -126,8 +151,8 @@ rr_arguments() {
       --record-only) RR_RECORD_ONLY=1; shift ;;
       --after-no-change) RR_AFTER_NO_CHANGE=yes; shift ;;
       --hollow-only) RR_HOLLOW_ONLY=1; shift ;;
-      -*) die "unknown option: $1" ;;
-      *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
+      -*) [ -n "$RR_BAD" ] || RR_BAD="unknown option: $1"; shift ;; # reported after the version check (#1002)
+      *) if [ -n "$PR" ]; then [ -n "$RR_BAD" ] || RR_BAD="unexpected argument: $1"; else PR="$1"; fi; shift ;;
     esac
   done
   case "$PR" in ''|*[!0-9]*) die "$RR_USAGE" ;; esac
@@ -407,6 +432,7 @@ HOLLOW_OUT
 
 rr_hollow_main() {
   rr_check_version
+  [ -z "$RR_BAD" ] || die "$RR_BAD"
   rr_repository
   [ -z "$RR_SLICE" ] || RR_WORK="${TMPDIR:-/tmp}/ready-replay-slice.$(printf '%s' "$REPO" | tr '/' '.').$PR.hollow"
   rr_read_pull_request
@@ -460,6 +486,7 @@ rr_green() {
 rr_main() {
   [ -z "$RR_HOLLOW_ONLY" ] || { rr_hollow_main; return 0; }
   rr_check_version
+  [ -z "$RR_BAD" ] || die "$RR_BAD"
   rr_repository
   [ -z "$RR_SLICE" ] || RR_WORK="${TMPDIR:-/tmp}/ready-replay-slice.$(printf '%s' "$REPO" | tr '/' '.').$PR"
   rr_read_pull_request
