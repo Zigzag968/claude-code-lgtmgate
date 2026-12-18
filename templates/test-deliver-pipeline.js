@@ -211,7 +211,7 @@ if (_gateProbe.status !== 'needs-revision') {
 await testCase('auto / GO / LGTM → ready with full trace', async () => {
   const r = await run({ mode: 'auto', simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   const error = error1 || error2
   return error ? error : { ok: true }
 })
@@ -226,7 +226,7 @@ await testCase('config.repo set → ready (cross-repo threading does not break t
     simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
   })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   return (error1 || error2) ? (error1 || error2) : { ok: true }
 })
 
@@ -370,7 +370,7 @@ await testCase('T187b auto / design-step trigger + proceedThrough:plan → plan-
 await testCase('T187c auto / no proceedThrough → ready, runs through with no new pause', async () => {
   const r = await run({ mode: 'auto', simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   return (error1 || error2) ? (error1 || error2) : { ok: true }
 })
 
@@ -429,7 +429,7 @@ await testCase('entryStage:review / prNumber:42 → skips Plan+Dev, ready pr:42'
   })
   const error1 = eq('status', r.status, 'ready')
   const error2 = eq('pr', r.pr, 42)
-  const error3 = eq('trace', r.trace, ['Review', 'PR Ready'])
+  const error3 = eq('trace', r.trace, ['Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   const error = error1 || error2 || error3
   return error ? error : { ok: true }
 })
@@ -452,7 +452,7 @@ await testCase('T246 no mode arg → auto: dryRun echoes auto, a GO/LGTM run rea
   const semi = await run({ mode: 'semi', simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
   return eq('dryRun echoed mode', dry.mode, 'auto')
     || eq('status without mode', full.status, 'ready')
-    || eq('trace without mode', full.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+    || eq('trace without mode', full.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
     || eq('explicit semi status', semi.status, 'plan-ready')
     || { ok: true }
 })
@@ -1156,7 +1156,7 @@ await testCase('Diagnose (mandatory) / Theo confirms → falls through to Plan, 
     },
   })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   return (error1 || error2) ? (error1 || error2) : { ok: true }
 })
 
@@ -1166,7 +1166,7 @@ await testCase('Diagnose (mandatory) / Theo confirms → falls through to Plan, 
 await testCase('Diagnose (mandatory) / no theo fixture supplied → default-confirms, unchanged ready flow', async () => {
   const r = await run({ mode: 'auto', simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   return (error1 || error2) ? (error1 || error2) : { ok: true }
 })
 
@@ -1355,7 +1355,7 @@ await testCase('T37 provision fails → escalate / reason provision-failed', asy
 await testCase('T38 provision succeeds (default fixture) → ready, trace unchanged', async () => {
   const r = await run({ mode: 'auto', simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] } })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   return (error1 || error2) ? (error1 || error2) : { ok: true }
 })
 
@@ -1430,7 +1430,7 @@ await testCase('T41 decisionLog populated while trace is unchanged (no regressio
     simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
   })
   const error1 = eq('decisionLog', r.decisionLog, ['- round 0 — LGTM'])
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   return (error1 || error2) ? (error1 || error2) : { ok: true }
 })
 
@@ -1580,7 +1580,7 @@ await testCase('T46 artifact-proof gate negative control (fresh artifact → rea
     },
   })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   const error = error1 || error2
   return error ? error : { ok: true }
 })
@@ -1613,7 +1613,7 @@ await testCase('T9619 a timezone-less ISO mtime is parsed as machine-local time,
     },
   })
   const error1 = eq('fresh status', fresh.status, 'ready')
-  const error2 = eq('fresh trace', fresh.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('fresh trace', fresh.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   const error3 = eq('stale status', stale.status, 'needs-revision')
   const error4 = includes('stale trace', stale.trace, 'artifact-proof-rejected:artifact-stale')
   const error5 = stale.trace.some((t) => String(t).includes('no-valid-mtime')) ? 'stale trace carries no-valid-mtime' : null
@@ -1785,7 +1785,7 @@ await testCase('T9005 a proof committed in the PR skips the mtime checks; untrac
   // 1. committed in the PR + old mtime -> the LGTM stands
   const a = await auto([{ ...old, committedInPr: true }])
   const a1 = eq('committed+old mtime: status', a.status, 'ready')
-  const a2 = eq('committed+old mtime: trace', a.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const a2 = eq('committed+old mtime: trace', a.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   const a3 = rejected(a) ? { ok: false, msg: 'committed+old mtime: no artifact-proof-rejected entry expected' } : null
   // 2. committed + unparseable mtime -> no-valid-mtime is skipped too
   const b = await auto([{ ...old, committedInPr: true, mtime: 'yesterday' }])
@@ -1974,7 +1974,7 @@ await testCase('T48 artifact-proof gate back-compat (no artifactProofs → unaff
     simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
   })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   const error = error1 || error2
   return error ? error : { ok: true }
 })
@@ -2015,7 +2015,7 @@ await testCase('T51 planAudit absent → OFF, exact legacy trace, no plan-audit 
     simulate: { sam: 'GO', morgan: [{ verdict: 'LGTM' }] },
   })
   const error1 = eq('status', r.status, 'ready')
-  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'PR Ready'])
+  const error2 = eq('trace', r.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready'])
   const error3 = r.trace.some(t => String(t).startsWith('plan-audit'))
     ? { ok: false, msg: `trace: expected no plan-audit entry, got ${JSON.stringify(r.trace)}` }
     : null
@@ -3191,7 +3191,7 @@ await testCase('T195a pluginRoot of the engine\'s own version passes unchanged (
   const checks = [
     eq('same version -> no verdict', same, null),
     eq('a simulate run with a pluginRoot reaches ready as before', sim.status, 'ready'),
-    eq('and its trace is unchanged', sim.trace, ['Plan', 'Dev', 'Review', 'PR Ready']),
+    eq('and its trace is unchanged', sim.trace, ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready']),
   ]
   return checks.find(c => c) || { ok: true }
 })
@@ -3491,7 +3491,7 @@ await testCase('T9233b at or above config.minPluginVersion, or with the key abse
   }
   if (pv.missing) return { ok: false, msg: 'pluginVersion markers or the BUILD version not found in pipeline source' }
   const sim = { sam: 'GO', morgan: [{ verdict: 'LGTM' }] }
-  const TRACE = ['Plan', 'Dev', 'Review', 'PR Ready']
+  const TRACE = ['Plan', 'Dev', 'Review', 'hollow-check:skipped:simulate', 'PR Ready']
   const below = await run({ mode: 'auto', config: { ...CONFIG, minPluginVersion: '0.0.1' }, simulate: sim })
   const equal = await run({ mode: 'auto', config: { ...CONFIG, minPluginVersion: pv.V }, simulate: sim })
   const absent = await run({ mode: 'auto', simulate: sim })

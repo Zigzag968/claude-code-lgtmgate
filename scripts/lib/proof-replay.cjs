@@ -336,11 +336,7 @@ async function proveOld(run, item) {
 
 async function proveNotHollow(run, items) {
   let changes = items.filter((item) => item.type === 'change' && !run.refused.some((refusal) => refusal.box === item.id))
-  // #1001: inside a sandbox only a box that expects 0 with no `!` word is judged. The sandbox only denies, so a plain command that
-  // exits 0 there exits 0 outside too. Declared limit (C3): a command that inverts a failure without a `!` word
-  // (`if curl -sf ...; then exit 1; fi`, `test -z "$(...)"`) can give the expected 0 because the sandbox denied something, and be called
-  // hollow wrongly; hasNegation does not see it. Remedy: when the trace says sandbox, confirm outside it (`lgtmgate-ready-replay <pr> --hollow-only`).
-  if (run.flags.hollowOnly && process.env.SANDBOX_RUNTIME) {
+  if (run.flags.hollowOnly && process.env.SANDBOX_RUNTIME) { // #1001: the sandbox only denies; limit: a failure inverted with no `!` (`if curl -sf ..; then exit 1; fi`) can give 0 on a denial and be called hollow wrongly: confirm outside (docs/proof-replay.md)
     run.results.unjudged = changes.filter((item) => item.expectedExit !== 0 || hasNegation(item.command)).map((item) => item.id)
     changes = changes.filter((item) => !run.results.unjudged.includes(item.id))
   }
