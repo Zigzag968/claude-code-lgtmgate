@@ -1968,12 +1968,12 @@ function frozenListPageDecode(text) {
   const codes = { '~': '~', _: ' ', '=': '"', '#': '\\', t: '~', q: '"', s: '\\', w: ' ' }
   const chars = Array.from(String(text))
   let out = ''
-  for (let i = 0; i < chars.length; i++) {
-    if (chars[i] !== '~') { out += chars[i]; continue }
-    const code = chars[i + 1]
+  for (let index = 0; index < chars.length; index++) {
+    if (chars[index] !== '~') { out += chars[index]; continue }
+    const code = chars[index + 1]
     if (code === undefined || !Object.hasOwn(codes, code)) return null
     out += codes[code]
-    i += 1
+    index += 1
   }
   return out
 }
