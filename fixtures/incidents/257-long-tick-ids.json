@@ -348,6 +348,10 @@
     "probe-257-lines-plan-digest-r0": {
       "line": "PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=3c133cfa8b43e6cf85c24ced36a02df9d9a24181d362b8283fffb403ca020bac json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}",
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=3c133cfa8b43e6cf85c24ced36a02df9d9a24181d362b8283fffb403ca020bac json={\"lines\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}"
+    },
+    "probe-257-lines-ready-hollow-r1": {
+      "line": "PROBE name=lines exit=0 sha=210ad7519ef9e523b19183016183ca8fc40559ad54e45d5a1531f92fb245c72d cmd=764250d38c3f0bdf2f5f5e43b7fd7882dde180c0f59111c51d74760d9e860130 json={\"lines\":[\"REPLAY 2026-10-04T12:00:00Z.1h 0 no 0 -\"]}",
+      "verify": "VERIFY ok linesha=707ce9789854e9b0d8f048f4a95ff19c2a90412c8df2a19772dce19ca35111cc"
     }
   },
   "expect": {
@@ -370,11 +374,13 @@
       "probe:git-rev-list-count:haiku",
       "probe:preflight:haiku",
       "probe:preflight:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "hollow-check:clean",
       "probe:pr-state:haiku",
       "probe:pr-state:haiku",
       "acceptance-open-lgtm:0",
       "probe:pr-write:haiku",
-      "probe:lines:haiku",
       "probe:lines:haiku",
       "replay:green",
       "probe:pr-write:haiku",
@@ -403,11 +409,12 @@
       "probe-257-preflight-review-206-r0",
       "nick-preflight-fix-257-206",
       "probe-257-preflight-review-206-r1",
+      "probe-257-lines-replay-token-r0",
+      "probe-257-lines-ready-hollow-r1",
       "probe-257-pr-state-window-start-r0",
       "morgan-pr-257-206-r0",
       "probe-257-pr-state-window-end-r0",
       "probe-257-pr-write-decision-log-r0",
-      "probe-257-lines-replay-token-r0",
       "probe-257-lines-ready-replay-r1",
       "probe-257-pr-write-run-state-ready-pending-human-r0",
       "probe-257-lines-plan-digest-r0"

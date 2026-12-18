@@ -1,5 +1,4 @@
 {
-  "name": "753-frozen-list-amend-kept",
   "note": "P-04 (issue 753), a review amendment. Round 1 of the review routes a checklist wording defect to Sam (maxPlanAmendRounds 1); Sam amends box 1. The amended box is ignored: the engine keeps the published list, publishes no new version, and the next review round (Morgan) is given the original box, never the amended one.",
   "args": {
     "pluginRoot": "/plugin",
@@ -188,6 +187,14 @@
     "probe-753-lines-plan-artifact-r0": {
       "line": "PROBE name=lines exit=0 sha=5107ca67350334db9281bc76016d12e28176598fc6e90bb7ed498488f337bcc9 cmd=04255a07225445128d1db68bd322bdee326d0ec2be83941650461ab508fa1424 json={\"lines\":[\"4db7f3bd8867e0afe31f551c0b991804383c966175e6965728831329f2933171\",\"d8f8f5ec3595e544a42b9d2353e3acb3574c96a007e18d19128cf5005e783d72\"]}",
       "verify": "VERIFY ok linesha=323c9ca797b6fd4ca936ffa22f853fff439237b638fceb60c0cff87dd0234f7c"
+    },
+    "probe-753-lines-replay-token-r0": {
+      "line": "PROBE name=lines exit=0 sha=4aca65267c3dbc091c8c1bcdabe2144a0d148a001e5d977a83aa426fe2cff84f cmd=9073239d8e24011e38833d55c9a603e2c371e938f9255c5a98449da9ce0cd8b4 json={\"lines\":[\"2026-10-04T12:00:00Z\"]}",
+      "verify": "VERIFY ok linesha=8fd3c0cfc68c39d8ac2394a545c77532e6d2440296857fff2e264432ed2412b5"
+    },
+    "probe-753-lines-ready-hollow-r1": {
+      "line": "PROBE name=lines exit=0 sha=210ad7519ef9e523b19183016183ca8fc40559ad54e45d5a1531f92fb245c72d cmd=46786558718e261f3e0ff5d0f1b0bbf18323165363b0380a7ee2d72d709f4519 json={\"lines\":[\"REPLAY 2026-10-04T12:00:00Z.1h 0 no 0 -\"]}",
+      "verify": "VERIFY ok linesha=0a30e87cd7aeae65e088516c4fde0c202fa51c8355c65032247aa4150492ded4"
     }
   },
   "expect": {
@@ -207,6 +214,9 @@
       "probe:pr-write:haiku",
       "probe:git-rev-list-count:haiku",
       "probe:preflight:haiku",
+      "probe:lines:haiku",
+      "probe:lines:haiku",
+      "hollow-check:clean",
       "probe:pr-state:haiku",
       "review-nonce-unavailable:0",
       "probe:pr-state:haiku",
