@@ -4560,7 +4560,7 @@ if (entryStage !== 'plan') {
     ? simulate.probes?.provision
     : await (async () => {
         const result = await probe('provision', `(${provisionCommand}) 2>&1`,
-          { label: 'provision', onFail: (reason, stderr) => ({ probeFailed: reason, probeStderr: stderr || null }) })
+          { label: 'provision', b64: true, onFail: (reason, stderr) => ({ probeFailed: reason, probeStderr: stderr || null }) })
         if (result.probeFailed) return result
         return {
           ok: result.exit === 0 && !result.json.error,
