@@ -38,6 +38,7 @@ caps:
 #   status: "0e8a16"
 # apply_prompt: none       # none (default: no permission prompt) | ask: a human confirmation prompt on an agent apply command (rule H2)
 # promotion: none          # none (default) | checked: let `set` promote ONE issue to ready / exec:agent when the deterministic check passes
+# promote_cap: 10         # most promotions `promote-pass` writes per repo and per UTC day (0 = none); only read by `promote-pass`
 # exec_gating: promotion   # promotion (default): ready and an agent executor both gate on `promotion: checked` | triage: an agent executor is a plain triage label, only ready still gates
 # intake_required: [type]  # axes `/backlog:file` refuses to create an issue without (default: type only)
 # guard_issue_create: true # true (default): the hook denies a bare `gh issue create` in write-supervised/free | false: opt out

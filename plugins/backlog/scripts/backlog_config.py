@@ -36,6 +36,7 @@ TOP_KEYS = (
     "label_colors",
     "apply_prompt",
     "promotion",
+    "promote_cap",
     "exec_gating",
     "intake_required",
     "guard_issue_create",
@@ -47,6 +48,8 @@ STATUS_SOURCES = ("labels", "native")
 NATIVE_ROLES = {"intake": "Backlog", "ready": "Todo"}
 APPLY_PROMPTS = ("none", "ask")
 PROMOTIONS = ("none", "checked")
+DEFAULT_PROMOTE_CAP = 10
+MAX_PROMOTE_CAP = 1000
 EXEC_GATINGS = ("promotion", "triage")
 DEFAULT_INTAKE_REQUIRED: Tuple[str, ...] = ("type",)
 SCALAR_ROLES = ("intake", "waiting", "ready", "epic", "bug")
@@ -270,6 +273,8 @@ class Config:
     guard_issue_create: bool = True
     # Where intake / ready live: "labels" (default) or "native" (the native issue status, read only).
     status_source: str = "labels"
+    # Most promotions `promote-pass` writes per repo and per UTC day (0 = the pass promotes nothing).
+    promote_cap: int = DEFAULT_PROMOTE_CAP
 
     def axis_label_names(self) -> frozenset:
         return frozenset("%s:%s" % (axis, value) for axis, values in self.labels.items() for value in values)
@@ -403,6 +408,15 @@ def _choice(data: Dict[str, Any], key: str, default: str, allowed: Any) -> str:
     return value
 
 
+def _promote_cap(data: Dict[str, Any]) -> int:
+    raw = data.get("promote_cap")
+    if raw is None:
+        return DEFAULT_PROMOTE_CAP
+    if isinstance(raw, bool) or not isinstance(raw, int) or not 0 <= raw <= MAX_PROMOTE_CAP:
+        raise ConfigError("promote_cap must be an integer between 0 and %d" % MAX_PROMOTE_CAP)
+    return raw
+
+
 def _intake_required(data: Dict[str, Any]) -> Tuple[str, ...]:
     raw_intake = data.get("intake_required")
     if raw_intake is None:
@@ -436,9 +450,10 @@ def _with_catchup_keys(cfg: Config, data: Dict[str, Any]) -> Config:
     exec_gating = _choice(data, "exec_gating", "promotion", EXEC_GATINGS)
     intake_required = _intake_required(data)
     guard_issue_create = _guard_issue_create(data)
+    promote_cap = _promote_cap(data)
     return replace(cfg, legacy_map=legacy_map, legacy_keep=tuple(legacy_keep), label_colors=label_colors,
                    apply_prompt=apply_prompt, promotion=promotion, exec_gating=exec_gating,
-                   intake_required=intake_required, guard_issue_create=guard_issue_create)
+                   intake_required=intake_required, guard_issue_create=guard_issue_create, promote_cap=promote_cap)
 
 
 def _check_header(data: Dict[str, Any]) -> str:

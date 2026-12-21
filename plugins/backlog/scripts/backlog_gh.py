@@ -147,7 +147,7 @@ class Gh:
             raise RuntimeError("issue list hit the limit (%d): possible silent truncation, raise the limit" % limit)
         return data
 
-    def _rest_get(self, suffix: str, paginate: bool = False) -> Any:
+    def _rest_get(self, suffix: str, paginate: bool = False, root: bool = False) -> Any:
         """One REST GET under the repository (native statuses). The argv is built here: no caller flag, no method
         flag, no field. Raises ModeError (refused), CalledProcessError (the call failed) or RuntimeError."""
         if self.cfg.mode == "off":
@@ -157,7 +157,8 @@ class Gh:
             raise ModeError("invalid `repo:` %r (OWNER/NAME)" % repo)
         if self.calls >= self.max_calls:
             raise ModeError("call cap reached (%d)" % self.max_calls)
-        argv: List[str] = ["gh", "api", "repos/%s/%s" % (repo or "{owner}/{repo}", suffix)]
+        path = suffix if root else "repos/%s/%s" % (repo or "{owner}/{repo}", suffix)
+        argv: List[str] = ["gh", "api", path]
         if paginate:
             argv += ["--paginate", "--slurp"]
         self.calls += 1
@@ -253,6 +254,60 @@ class Gh:
         if status is not None and not (isinstance(status, dict) and isinstance(status.get("name"), str)):
             raise RuntimeError("gh api issue #%d: unexpected status" % number)
         return status["name"] if status else None
+
+    def _rest_list(self, suffix: str, what: str) -> list:
+        """A paginated REST list (GET only), flattened. Fails closed on any other shape."""
+        try:
+            pages = self._rest_get(suffix, paginate=True)
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError("gh api %s failed: %s" % (what, exc)) from exc
+        if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+            raise RuntimeError("gh api %s: payload is not a list of pages" % what)
+        return [entry for page in pages for entry in page]
+
+    def fetch_rest_open_issues(self) -> list:
+        """Every open ISSUE (pull requests skipped) as the REST list returns it: labels, text, `updated_at`, `user`,
+        native `status`. REST only, never GraphQL. Fails closed on an entry without a number."""
+        out = []
+        for entry in self._rest_list("issues?state=open&per_page=100", "issues"):
+            if not isinstance(entry, dict) or not isinstance(entry.get("number"), int):
+                raise RuntimeError("gh api issues: unexpected entry")
+            if "pull_request" not in entry:
+                out.append(entry)
+        return out
+
+    def fetch_rest_open_prs(self) -> list:
+        """Every open pull request (REST): number, title, text, head ref. Fails closed."""
+        data = self._rest_list("pulls?state=open&per_page=100", "pulls")
+        if not all(isinstance(entry, dict) and isinstance(entry.get("number"), int) for entry in data):
+            raise RuntimeError("gh api pulls: unexpected entry")
+        return data
+
+    def fetch_blocked_by(self, number: int) -> dict:
+        """The native blockers of ONE issue (REST), in the `blockedBy` shape of the promotion check."""
+        if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
+            raise ModeError("invalid issue number %r" % (number,))
+        nodes = []
+        for entry in self._rest_list("issues/%d/dependencies/blocked_by?per_page=100" % number, "blocked_by"):
+            if not isinstance(entry, dict) or not isinstance(entry.get("number"), int):
+                raise RuntimeError("gh api blocked_by #%d: unexpected entry" % number)
+            nodes.append({"number": entry["number"], "state": str(entry.get("state", "")).upper()})
+        return {"nodes": nodes, "totalCount": len(nodes)}
+
+    def fetch_issue_events(self, number: int) -> list:
+        """The events of ONE issue (REST), oldest first. They list labels, assignments and the like, NOT body edits."""
+        if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
+            raise ModeError("invalid issue number %r" % (number,))
+        return self._rest_list("issues/%d/events?per_page=100" % number, "events")
+
+    def fetch_actor(self) -> Optional[str]:
+        """The login the CLI is authenticated as (`GET /user`), or None when it cannot be read."""
+        try:
+            data = self._rest_get("user", root=True)
+        except (subprocess.CalledProcessError, RuntimeError):
+            return None
+        login = data.get("login") if isinstance(data, dict) else None
+        return login if isinstance(login, str) and login else None
 
     def fetch_prs(self, limit: int = 200, fields: str = PR_FIELDS) -> list:
         data = self._json_list(("pr", "list"), ["--state", "open", "--limit", str(limit), "--json", fields], "pull requests")

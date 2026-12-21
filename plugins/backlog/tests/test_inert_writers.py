@@ -21,6 +21,8 @@ SUBCOMMANDS = {
     "catchup-check-apply": ["catchup", "check", "--proposals", "/nonexistent/p.json", "--apply", "--confirm", "x"],
     "set": ["set", "--issue", "1", "--status", "needs-info"],
     "set-apply": ["set", "--issue", "1", "--status", "needs-info", "--apply"],
+    "promote-pass": ["promote-pass"],
+    "promote-pass-apply": ["promote-pass", "--apply"],
 }
 
 
@@ -63,7 +65,7 @@ class TestInertWithoutConfig(Base):
         self._run_all()
 
     def test_help_never_reaches_gh(self):
-        for name in ("label-sync", "snapshot", "rollback", "catchup", "set"):
+        for name in ("label-sync", "snapshot", "rollback", "catchup", "set", "promote-pass"):
             with self.subTest(subcommand=name):
                 proc = _support.run_cli([name, "--help"], self.project, self.env)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)

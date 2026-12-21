@@ -45,11 +45,12 @@ class TestOneWriteSurface(unittest.TestCase):
     def test_the_write_path_never_reads_the_free_text_of_an_issue(self):
         # Only these modules name an issue's free text (`body`): the config (a reserved word list), the intake that
         # WRITES a new issue, the read chokepoint (`fetch_issue(with_body=)` and the PR field list), the promotion
-        # check (the one reader of one issue's text) and the queue reader. The applier, the single-issue `set`,
+        # check (the one reader of one issue's text), the queue reader and the promotion pass (it hashes the text
+        # for the seasoning record and hands it to the check; it never prints or journals it). The applier, `set`,
         # catch-up, triage, snapshot and label-sync never name it.
         self.assertEqual(
             files_matching(r"\bbody\b"),
-            ["backlog_config.py", "backlog_file.py", "backlog_gh.py", "backlog_promote.py", "next_item.py"],
+            ["backlog_config.py", "backlog_file.py", "backlog_gh.py", "backlog_promote.py", "backlog_promote_pass.py", "next_item.py"],
         )
 
     def test_the_single_issue_set_reaches_the_write_chokepoint_only_through_the_applier(self):
