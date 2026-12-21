@@ -15,8 +15,8 @@
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=df66715a1257a7916cb32497e44bbdf514f65cc3191bac4c2d724df1217b55fc cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
     },
     "probe-804-provision-provision-r0": {
-      "line": "PROBE name=provision exit=0 sha=6a53faffc682ff23ac09011e330cfd4d706b6cd81cf5a2ad7ab5728d74c7cba7 cmd=a4e254f0640e05c069f6a854c51255b1c04d163f42a10a31cf7c6d88d6d0b60d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
-      "verify": "VERIFY ok linesha=2e366fed93910a359233bba44171617442c91e580a0bc5f5dc6951b4cc0c6552"
+      "line": "PROBE name=provision exit=0 sha=6a53faffc682ff23ac09011e330cfd4d706b6cd81cf5a2ad7ab5728d74c7cba7 cmd=241b3225a153fbf06dc9bc074978f38837f7e4a93b4b2247a6cef64b240dc7c3 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok linesha=3bc5c407c1884839b96522137cabd6ea47aef8f40e32245e84e0b1d6163c5d41"
     },
     "probe-804-provision-freshness-provision-freshness-r0": {
       "line": "PROBE name=provision-freshness exit=0 sha=47980a108d8c5e479fdd724133b7c1caa0a1dae18048d1e11a26769aa3b5a6d1 cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",

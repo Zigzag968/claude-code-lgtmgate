@@ -130,8 +130,8 @@
   },
   "calls": {
     "probe-962-provision-provision-r0": {
-      "line": "PROBE name=provision exit=0 sha=4d92447c1231bc682cf29d4d5f85736a8470e7370052ea69f089d2969ad9da16 cmd=b682d374969f61b09bdf7f8b1763aeecbd0b0ef69e20c82a7ba0a3feda832f34 json={\"version\":2,\"linked\":[\"node_modules\",\".venv\"],\"missing\":[],\"skipped\":false}",
-      "verify": "VERIFY ok linesha=6d59fb1ad5a594955082cc87f751043cebc5af0e41a276b9e03dd58affff3a4c"
+      "line": "PROBE name=provision exit=0 sha=4d92447c1231bc682cf29d4d5f85736a8470e7370052ea69f089d2969ad9da16 cmd=a20b7f036319f8a8696a88a9af0b1fe5dff259c3be658c08fb3aa03c251cbfdb json={\"version\":2,\"linked\":[\"node_modules\",\".venv\"],\"missing\":[],\"skipped\":false}",
+      "verify": "VERIFY ok linesha=a9669ccb88a7b6f836c4c417a9a4afcde55ea7c2c67665f60b384e75f5a41d1a"
     },
     "probe-962-provision-freshness-provision-freshness-r0": {
       "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=f1db17be7a8211bd104f01abd7bd27aebba93be5fb2a85adfe7754b5a7a9b1da json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",

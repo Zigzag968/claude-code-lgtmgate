@@ -3340,6 +3340,7 @@ await testCase('T195d the check runs first, only when the templates come from pl
     eq('gate precedes the provision probe', indexGate < indexProvision, true),
     eq('gate reads the manifest through probe(lines) with noReuse', body.includes("probe('lines', pluginVersionCommand(pluginRoot), { label: 'plugin-version', noReuse: true, b64: true"), true),
     eq('the session-root probe is delivered as --cmd-b64 too (#338)', source.includes("probe('lines', sessionRootCommand(sessionRoot), { label: 'session-root', noReuse: true, b64: true"), true),
+    eq('the provision probe is delivered as --cmd-b64 too, never as nested quotes (#1008)', source.includes("{ label: 'provision', b64: true, onFail"), true),
     eq('gate escalates on the existing status', body.includes("finish(STATUS['escalate'], { reason: skew.reason"), true),
     eq('the root path travels in its own result field, not in the reason', body.includes("{ reason: skew.reason, issue, pluginRoot, trace }"), true),
     eq('a failure of the probe itself keeps the provision-failed signature', body.includes("reason: 'provision-failed', issue, missing: [], exitCode: null, probeReason: pv.probeFailed, probeStderr: pv.probeStderr || null, probeHint: PROBE_REASON_HINTS[pv.probeFailed]"), true),
