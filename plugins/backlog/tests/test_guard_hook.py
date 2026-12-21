@@ -263,6 +263,7 @@ APPLY_COMMANDS = (
     "cd /repo && python3 backlog_cli.py catchup check --proposals p --apply",
     "bash -c \"python3 backlog_cli.py label-sync --apply\"",
     "python3 -B /x/backlog_cli.py set --issue 5 --status needs-info --apply",
+    "python3 -B /x/backlog_cli.py promote-pass --apply",
     "python3 -B /x/backlog_cli.py --project-dir /work/repo set --issue 5 --size S --apply --reason x",
 )
 NOT_APPLY_COMMANDS = (

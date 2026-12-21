@@ -27,7 +27,7 @@ All three are user-invoked (`disable-model-invocation: true`): nothing about the
 
 `/backlog:file` also accepts `--blocked-by N` (repeatable) to declare GitHub native dependencies of the new issue. The dry run prints one `[backlog-file] planned blocked-by: #N` line per link and creates nothing; the sorted list is part of the payload digest, so `--confirm` covers it. After a successful create, each link is written through the REST dependencies endpoint (`DepGh`, never GraphQL; needs mode `write-supervised` or `free` AND `repo:`, checked BEFORE the create). A link that fails after the create prints an error naming the created issue and the missing links, exit 1. At most 10 links per call.
 
-They run `python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/backlog_cli.py" <subcommand>` (subcommands: `config`, `next`, `lint`, `file`, `inbox`, `triage-check`, `label-sync`, `snapshot`, `rollback`, `catchup`, `set`, `guard`). Python 3.9+, standard library only: no PyYAML, no pip install.
+They run `python3 -B "${CLAUDE_PLUGIN_ROOT}/scripts/backlog_cli.py" <subcommand>` (subcommands: `config`, `next`, `lint`, `file`, `inbox`, `triage-check`, `label-sync`, `snapshot`, `rollback`, `catchup`, `set`, `promote-pass`, `guard`). Python 3.9+, standard library only: no PyYAML, no pip install.
 
 ## Modes
 
@@ -70,6 +70,7 @@ The plugin's GitHub writes are exactly six: `gh issue create` (through `Gh`, `/b
 | `label_colors` | optional block `axis: hex`, 6 hex characters without `#` (quote all-digit colors, an unquoted `123456` is refused). Default `ededed`. Used by `label-sync` |
 | `apply_prompt` | `none` (default, silent) or `ask`. With `ask`, an agent Bash command that runs an apply subcommand of the plugin CLI gets a human confirmation prompt (hook rule H2). Any other value puts the repo in mode `off` |
 | `promotion` | `none` (default) or `checked`. With `checked`, the single-issue `set` may add `status:ready` or an agent executor when the deterministic check passes (section "Single-issue changes and promotion"). `none` keeps every promotion a human decision. Any other value puts the repo in mode `off` |
+| `promote_cap` | integer 0-1000, default `10`: the most promotions `promote-pass` writes per repo and per UTC day, counted in `set-journal.jsonl` (`0` = the pass promotes nothing). Only `promote-pass` reads it. Any other value puts the repo in mode `off` |
 | `exec_gating` | `promotion` (default) or `triage`. `promotion` keeps today's behaviour: `status:ready` OR an agent executor both require the deterministic promotion check. `triage`: an agent-executor add is a plain triage label, only `status:ready` still runs the check. Either way, a labelless issue's first `set --apply` is exempt from promotion as long as it isn't requesting `status:ready` itself (the bootstrap carve-out). Any other value puts the repo in mode `off` |
 | `intake_required` | inline list of axes (default `[type]`); `/backlog:file` refuses to create an issue (dry run and apply) missing any of them. `status` is always covered by `lint()`'s own check regardless of this list. Any entry outside `type`/`status`/`priority`/`exec`/`size`/`area` puts the repo in mode `off` |
 | `status_source` | `labels` (default) or `native`. With `native`, `next`, `inbox` and `lint` read intake and ready from the native issue status (section "Native statuses") and `set --status ready|inbox` writes it. Any other value puts the repo in mode `off` |
@@ -166,7 +167,7 @@ It is a dry run unless `--apply`. The change is validated like a triage proposal
 
 **What changed about reading issue text.** Until 0.3.0 the write path never read the free text of an issue. Now exactly one module, `backlog_promote.py`, interprets it. With `status_source: native`, `next` also has it count the checkboxes of the ready (`Todo`) issues. In `set` it does so for one issue per call, and only when that call asks for `status:ready` or an agent executor (a demotion or a lateral change never fetches it; the read is `gh issue view` with a fixed field list, `body` added only for a promotion). The text is never printed, never placed in a command line and never journaled: only the count of checkboxes is. A test keeps the list of modules that name it.
 
-**Residual risk, stated plainly.** A checkbox is typed by whoever wrote the issue: no regex can tell a real acceptance list from a forged one, so the checkbox condition can be satisfied by an author who wants it to be. The check strips the cheap forgeries (a checkbox inside a code fence or an HTML comment, an empty item, a `[ ]` with no list marker, text beyond 65536 characters) and it is one condition of seven; the others read structured data an author cannot forge by typing. What remains: an agent that files or edits an issue and then promotes it in the same session passes the check by writing its own checkboxes. The opt-in default, the mode ceiling, the human prompt of rule H2 (when enabled), the journal and the fact that `nightly` is never set bound the damage; they do not remove it. No skill names or calls `set`: an agent reaches it only through a Bash command.
+**Residual risk, stated plainly.** A checkbox is typed by whoever wrote the issue: no regex can tell a real acceptance list from a forged one, so the checkbox condition can be satisfied by an author who wants it to be. The check strips the cheap forgeries (a checkbox inside a code fence or an HTML comment, an empty item, a `[ ]` with no list marker, text beyond 65536 characters) and it is one condition of seven (`promote-pass`, below, adds seasoning, an author guard and a daily cap around it); the others read structured data an author cannot forge by typing. What remains: an agent that files or edits an issue and then promotes it in the same session passes the check by writing its own checkboxes. The opt-in default, the mode ceiling, the human prompt of rule H2 (when enabled), the journal and the fact that `nightly` is never set bound the damage; they do not remove it. No skill names or calls `set`: an agent reaches it only through a Bash command.
 
 ## The hook
 
@@ -192,6 +193,34 @@ Measured offline by `tests/test_skills.py` (`test_context_cost_report`). The alw
 | `next` | 61 |
 | `triage` | 71 |
 
+## Promotion pass (`promote-pass`)
+
+`backlog_cli.py promote-pass` is the one place where qualified inbox issues become ready without a person typing each `set`. It is a dry run unless `--apply`, needs `promotion: checked`, and `--apply` needs mode `write-supervised` or `free` plus `repo:` (mode `propose` may run the dry run, never `--apply`; mode `off` reaches nothing). It writes no label and no status by itself: each promotion is the existing `set --issue N --status ready --apply` call, so the journal line still comes before the write and the mode gate is unchanged. It sets no `nightly`, posts no comment, and prints the digest only.
+
+**What it reads (REST only, never GraphQL).** The open issues (pull requests skipped), the open pull requests, the native blockers of each issue that reaches the check, the events of an issue touched today, and the login the CLI is authenticated as. `set` keeps its own single-issue read (`gh issue view`) when it promotes.
+
+**What an issue must satisfy** (every miss is listed, nothing is forced):
+
+| Code | Miss |
+|------|------|
+| `no-agent-executor` | no label of `roles.agent` on the issue |
+| `open-pr:<n>` | an open pull request names the issue (`#N` in its title or text, or `issue-N` in its branch; deliberately wide) |
+| the codes of the table above | `check_promotion` of `set`, on the issue as it would read ready |
+| `author-guard:*` | see below |
+| `set-refused: <line>` | `set` refused at apply time; the issue stays inbox |
+
+Epics, `L` issues and issues waiting for information are refused by that check or are not inbox, and stay where they are.
+
+**Anti-forgery guards.** They raise the cost of a forged checklist; they do not remove it.
+
+- **Seasoning.** A local state file `<project>/.claude/.backlog-snapshots/promote-pass-state.json` (`0600`, gitignored) keeps `{body_sha256, first_seen}` per issue. An issue is promotable only when a pass of an EARLIER UTC day recorded it with the same body hash. First sight, a changed body, or a record made today only records (`recorded` in the digest, or `deferred: seasoning:recorded-today`). An issue created or edited and promoted the same day is therefore impossible; an urgent issue waits for the next day. A dry run records nothing; a missing or malformed state file means everything is a first sight.
+- **Author.** REST gives the creator, `updated_at` and the actor of each event, but no history of body edits. The pass refuses an issue (`author-guard:touched-today-by-actor`) updated today while the authenticated login created it or made its last event, an issue the local `set-journal.jsonl` shows as touched today (`author-guard:journal-touched-today`), and any issue when the login cannot be read (`author-guard:actor-unknown`). Limit: when people and agents share one GitHub account, this reads as "no activity today" and cannot tell two sessions of that account apart; only a separate account or app for the agents can. A body edit is caught by the seasoning hash, not by this guard.
+- **Daily cap.** At most `promote_cap` promotions per repo and per UTC day, counted in `set-journal.jsonl` (an `intent` line with a promotion record followed by `applied`; manual promotions count). Past it, issues are `deferred: cap` and listed. The journal is per checkout, so the cap is per checkout and day.
+
+**Digest.** A text block (promoted or `would-promote`, refused with codes, deferred, newly recorded, counts, actor) and one line of JSON (`[promote-pass] json: {...}`); `--format text|json|both` picks (default `both`). Issue numbers and codes only: never any issue text. At most 300 inbox issues are examined per pass (the rest is `deferred: scan-limit`).
+
+The pass does not decide when it runs: the caller (a daily routine, or a parent before it launches a run on one issue) runs it. The pass-through hook of a pipeline still only reads the ready label; the provenance is the journal.
+
 ## Reserved: cadence contract (not implemented)
 
 A later phase may add an iteration cadence. It is reserved, not built: the `cadence` key is accepted only when empty (any content puts the repo in mode `off`), and the status values `in-review` and `done` are refused. The reserved contract is a `Status` field including `in-review` and `done`, a `Size` field, an empty `Iteration` field and `contract: 1`.
@@ -204,7 +233,7 @@ The pipeline's Sam and Morgan agents file non-blocking findings with a raw `gh i
 
 1. Route the `tech-debt:` issue creation of the pipeline agents through `/backlog:file` once the plugin is published and an agent-callable path is decided.
 2. Triage apply (label edits from `/backlog:triage` proposals) behind `write-supervised`, journaled. The catch-up write path shipped in 0.3.0 and the single-issue `set` in 0.4.0; triage still has none.
-3. Optional hardening of promotion, not built: an author allow-list (the issue author must be listed) and a per-day promotion cap read from the `set` journal.
+3. Optional hardening of promotion, not built: an author allow-list (the issue author must be listed). The per-day promotion cap shipped with `promote-pass`.
 
 ## Development
 

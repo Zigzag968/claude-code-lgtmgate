@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Single entry point of the backlog plugin: `python3 -B backlog_cli.py [--project-dir DIR] <subcommand> ...`.
 
-Subcommands: config, next, lint, file, inbox, triage-check, label-sync, snapshot, rollback, catchup, set, guard.
-label-sync, rollback, `catchup check` and `set` (one issue) are dry runs unless `--apply` (gated by backlog_apply.py);
+Subcommands: config, next, lint, file, inbox, triage-check, label-sync, snapshot, rollback, catchup, set, promote-pass, guard.
+label-sync, rollback, `catchup check`, `set` (one issue) and `promote-pass` are dry runs unless `--apply` (gated by backlog_apply.py);
 snapshot and `catchup propose --out` write local files outside any repo.
 
 The config is loaded first. For every subcommand except `config` and `guard`, mode `off` (which is what a
@@ -25,12 +25,13 @@ import backlog_file
 import backlog_guard
 import backlog_labelsync
 import backlog_lint
+import backlog_promote_pass
 import backlog_set
 import backlog_snapshot
 import backlog_triage
 import next_item
 
-USAGE = "usage: backlog_cli.py [--project-dir DIR] {config,next,lint,file,inbox,triage-check,label-sync,snapshot,rollback,catchup,set,guard} ..."
+USAGE = "usage: backlog_cli.py [--project-dir DIR] {config,next,lint,file,inbox,triage-check,label-sync,snapshot,rollback,catchup,set,promote-pass,guard} ..."
 
 _HELP_PARSERS = {
     "lint": lambda cfg: backlog_lint.build_parser(),
@@ -43,6 +44,7 @@ _HELP_PARSERS = {
     "rollback": lambda cfg: backlog_snapshot.build_rollback_parser(),
     "catchup": lambda cfg: backlog_catchup.build_parser(),
     "set": lambda cfg: backlog_set.build_parser(cfg),
+    "promote-pass": lambda cfg: backlog_promote_pass.build_parser(),
 }
 _RUNNERS = {
     "lint": backlog_lint.main,
@@ -55,6 +57,7 @@ _RUNNERS = {
     "rollback": backlog_snapshot.main_rollback,
     "catchup": backlog_catchup.main,
     "set": backlog_set.main,
+    "promote-pass": backlog_promote_pass.main,
 }
 
 

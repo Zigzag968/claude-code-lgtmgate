@@ -26,7 +26,7 @@ same approach as the lgtmgate destructive-git hook.
 
 Rule H2 (`check_ask`) is OPT-IN through `apply_prompt: ask` in the config (default `none`: silent). When enabled, an
 agent Bash command that runs the plugin CLI with an apply subcommand (`label-sync --apply`, `catchup ... --apply`,
-`rollback --apply`, `set ... --apply`, or the generated `rollback.sh --apply`) is NOT denied: the hook answers `permissionDecision: ask`,
+`rollback --apply`, `set ... --apply`, `promote-pass --apply`, or the generated `rollback.sh --apply`) is NOT denied: the hook answers `permissionDecision: ask`,
 so the human confirms in the permission prompt. It applies in every mode except `off`. By default no prompt is raised:
 the human validation happens on the dry-run table, whose digest `--confirm` must equal. Both checks are best effort
 (a regex, not a shell parser): the real gate is the applier itself.
@@ -46,7 +46,7 @@ _LABEL_WRITE = re.compile(r"(?:^|[^\w-])gh\s+label\s+(?:create|edit|delete)\b(" 
 _LABEL_FLAG = re.compile(r"""(?:--label|-l|--add-label|--remove-label|--name|-n)(?:=|\s+)("[^"]*"|'[^']*'|[^\s;&|]+)""")
 _TOKEN = r"""(?:"[^"]*"|'[^']*'|\S+)"""
 _APPLY_CLI = re.compile(
-    r"backlog_cli\.py\s+(?:--project-dir(?:=|\s+)" + _TOKEN + r"\s+)?(?:label-sync|catchup|rollback|set)\b(" + _SEGMENT_END + ")"
+    r"backlog_cli\.py\s+(?:--project-dir(?:=|\s+)" + _TOKEN + r"\s+)?(?:label-sync|catchup|rollback|set|promote-pass)\b(" + _SEGMENT_END + ")"
 )
 _APPLY_WRAPPER = re.compile(r"rollback\.sh\b(" + _SEGMENT_END + ")")
 _APPLY_FLAG = re.compile(r"(?:^|\s)--apply(?:[\s=\"']|$)")
