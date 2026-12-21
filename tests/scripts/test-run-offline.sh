@@ -166,6 +166,9 @@ if out=$(node scripts/run-offline.cjs "$TMP/b64-excludes.json" 2>&1); then bad "
 # the write the 846 fixture carries decodes to pr-write.sh body-splice (kept here: the merge gate replays the fixture with the base runner)
 node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/846-list-sync-quoted-command.json","utf8"));f.expect.promptIncludes={label:f.expect.promptIncludes.label,includes:["pr-write.sh","body-splice"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-includes.json"
 if out=$(node scripts/run-offline.cjs "$TMP/b64-includes.json" 2>&1); then ok "the 846 list-sync write decodes to pr-write.sh body-splice"; else bad "decoded promptIncludes: $out"; fi
+# #1008: the provisioning command of the 1008 fixture decodes to the provision script call (no quote left to drop)
+node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("fixtures/incidents/1008-provision-quoted-command.json","utf8"));f.expect.promptIncludes={label:f.expect.promptIncludes.label,includes:["provision-worktree.sh","PROVISION-SKIPPED-NO-SCRIPT"]};fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$TMP/b64-provision.json"
+if out=$(node scripts/run-offline.cjs "$TMP/b64-provision.json" 2>&1); then ok "the 1008 provisioning probe decodes to the provision script call"; else bad "decoded provision promptIncludes: $out"; fi
 
 # Two-run fixtures (#185): runs[] replays each run against its own calls; carry hands run N-1's result to run N; phases and
 # callLabelsAbsent are the relaunch assertions. mk2.cjs derives mutants of the committed relaunch fixture.

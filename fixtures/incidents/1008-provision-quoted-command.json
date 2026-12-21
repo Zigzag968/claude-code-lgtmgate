@@ -1,0 +1,37 @@
+{
+  "name": "1008-provision-quoted-command",
+  "note": "#1008: the provisioning probe reached the probe agent as a quoted --cmd with nested quotes; the agent re-typed the line without its final quote, the merge-read hook refused the unterminated command, probe-run.cjs never ran and no record exists (empty line, verify says no-record), twice in a row on a consumer run. The run ends as the documented provision-failed with probeReason command-not-run. The command now travels as one --cmd-b64 token gated by --expect-cmd, so there is no quote left to drop; the assertion on the decoded command lives in tests/scripts/test-run-offline.sh.",
+  "args": {
+    "issue": 1008,
+    "brief": "the provisioning probe command must not travel as nested quotes a copier can truncate",
+    "worktreePath": "/wt/root/issue-1008",
+    "config": { "probeRunPath": "/plugin/scripts/runtime/probe-run.cjs" },
+    "mode": "auto"
+  },
+  "calls": {
+    "probe-1008-provision-provision-r0": {
+      "line": "",
+      "verify": "VERIFY fail reason=no-record"
+    }
+  },
+  "expect": {
+    "status": "escalate",
+    "reason": "provision-failed",
+    "logsInclude": [
+      "Provisioning probe failed (command-not-run)"
+    ],
+    "promptIncludes": {
+      "label": "probe-1008-provision-provision-r0",
+      "includes": [
+        " --cmd-b64 ",
+        " --expect-cmd "
+      ]
+    },
+    "promptExcludes": {
+      "label": "probe-1008-provision-provision-r0",
+      "excludes": [
+        " --cmd "
+      ]
+    }
+  }
+}

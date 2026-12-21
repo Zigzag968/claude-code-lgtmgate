@@ -74,8 +74,8 @@
   },
   "calls": {
     "probe-624-provision-provision-r0": {
-      "line": "PROBE name=provision exit=0 sha=4d92447c1231bc682cf29d4d5f85736a8470e7370052ea69f089d2969ad9da16 cmd=0b1d19835b001ff7a0f81fa6f3a92e3993ab133d8d696b3a4078b5279202d930 json={\"version\":2,\"linked\":[\"node_modules\",\".venv\"],\"missing\":[],\"skipped\":false}",
-      "verify": "VERIFY ok linesha=1e3f20890a34f292126b9013e30afa9b5a06fa0c6bf2b8ca8f7ff50397d43261"
+      "line": "PROBE name=provision exit=0 sha=4d92447c1231bc682cf29d4d5f85736a8470e7370052ea69f089d2969ad9da16 cmd=d18495a549c7fe1720534333bf052194ac4482c8aa191ba8b6b086e832c7e027 json={\"version\":2,\"linked\":[\"node_modules\",\".venv\"],\"missing\":[],\"skipped\":false}",
+      "verify": "VERIFY ok linesha=bdd2fe18829b5d16e68d057bdfa0456ff453ad405b2e9f446863e3e20d813eb9"
     },
     "probe-624-provision-freshness-provision-freshness-r0": {
       "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=06a2a97d539f3e951dc00ff846111b786b78749c22106807f9f38ec65c2ba7c5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",

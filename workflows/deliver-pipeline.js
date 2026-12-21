@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.88', cutFrom: 'a907c79e' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.89', cutFrom: '6f9fc019' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -4560,7 +4560,7 @@ if (entryStage !== 'plan') {
     ? simulate.probes?.provision
     : await (async () => {
         const result = await probe('provision', `(${provisionCommand}) 2>&1`,
-          { label: 'provision', onFail: (reason, stderr) => ({ probeFailed: reason, probeStderr: stderr || null }) })
+          { label: 'provision', b64: true, onFail: (reason, stderr) => ({ probeFailed: reason, probeStderr: stderr || null }) })
         if (result.probeFailed) return result
         return {
           ok: result.exit === 0 && !result.json.error,

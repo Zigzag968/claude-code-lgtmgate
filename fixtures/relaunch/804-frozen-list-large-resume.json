@@ -22,8 +22,8 @@
       "verify": "VERIFY ok linesha=d7e92c369092fef465865af03a95b336df606afeafe0eb1ab7536a184ae886d3"
     },
     "probe-804-provision-provision-r0": {
-      "line": "PROBE name=provision exit=0 sha=6a53faffc682ff23ac09011e330cfd4d706b6cd81cf5a2ad7ab5728d74c7cba7 cmd=a4e254f0640e05c069f6a854c51255b1c04d163f42a10a31cf7c6d88d6d0b60d json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
-      "verify": "VERIFY ok linesha=2e366fed93910a359233bba44171617442c91e580a0bc5f5dc6951b4cc0c6552"
+      "line": "PROBE name=provision exit=0 sha=6a53faffc682ff23ac09011e330cfd4d706b6cd81cf5a2ad7ab5728d74c7cba7 cmd=241b3225a153fbf06dc9bc074978f38837f7e4a93b4b2247a6cef64b240dc7c3 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+      "verify": "VERIFY ok linesha=3bc5c407c1884839b96522137cabd6ea47aef8f40e32245e84e0b1d6163c5d41"
     },
     "probe-804-lines-frozen-list-resume-r0": {
       "line": "PROBE name=lines exit=0 sha=65a8b45bec7b749735758ba6ae7946dec2a3188ac0a3df84e5b1a5993856c206 cmd=7d790a18b3534f36788e127c2e11a523b8381eb41770f435371abfccb29668d7 json={\"lines\":[\"{\\\"pages\\\":7,\\\"digest\\\":\\\"38e7537d71799869c728816ad27644fec79200934f57859e68bcda2c9d9892c0\\\"}\"]}",

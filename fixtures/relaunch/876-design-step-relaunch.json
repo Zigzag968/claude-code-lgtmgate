@@ -26,8 +26,8 @@
           "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
         },
         "probe-753-provision-provision-r0": {
-          "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
-          "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+          "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=7e7d18926688c000eabecdca8f412532ca61af96ac1a49bb7dcc6da03afca5a2 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+          "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=7e7d18926688c000eabecdca8f412532ca61af96ac1a49bb7dcc6da03afca5a2 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
         },
         "probe-753-provision-freshness-provision-freshness-r0": {
           "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
@@ -137,8 +137,8 @@
           "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
         },
         "probe-753-provision-provision-r0": {
-          "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
-          "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+          "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=7e7d18926688c000eabecdca8f412532ca61af96ac1a49bb7dcc6da03afca5a2 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+          "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=7e7d18926688c000eabecdca8f412532ca61af96ac1a49bb7dcc6da03afca5a2 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
         },
         "probe-753-provision-freshness-provision-freshness-r0": {
           "line": "PROBE name=provision-freshness exit=0 sha=9881b69aaf2e7f974dda4381bb7a986222b926e28d0348e6b20ff535a6bd736b cmd=dcac5514ab4159934c58638fb79f28afd7ceb4a1a05a26f43d5b5ab6b0f3abb5 json={\"state\":\"fresh\",\"behind\":0,\"own\":0}",
@@ -254,8 +254,8 @@
           "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=4b0b2f33b20b777393f4cb55ea1d47c45786b52ad36822582a5ed67647e54ed5 cmd=7880357778fbb84100c0b3af12d7ed192d7bd5ff32aa75e7337521dce2c696d7 json={\"lines\":[\"PLUGIN-VERSION:@@ENGINE_VERSION@@\"]}"
         },
         "probe-753-provision-provision-r0": {
-          "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
-          "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=9112d3fc7aaa39ca04fcdcfba5bb540b09d1854b9547a13eb5a84888a198e534 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
+          "line": "PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=7e7d18926688c000eabecdca8f412532ca61af96ac1a49bb7dcc6da03afca5a2 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}",
+          "verify": "VERIFY ok line=PROBE name=provision exit=0 sha=30ad404e7bf922808eeb13427c66400303e810a9392f80082fb0abe2fc6fc271 cmd=7e7d18926688c000eabecdca8f412532ca61af96ac1a49bb7dcc6da03afca5a2 json={\"version\":1,\"linked\":[],\"missing\":[],\"skipped\":true}"
         },
         "probe-753-preflight-dev-r0": {
           "line": "PROBE name=preflight exit=0 sha=0acd6243a89b98b4bb2d70cb70c8f020921b3ba8feae419783c1e32c54be75dd cmd=d23a0c0e0105171bb9c19f7caba6b377e565e3e194ad7ba8ddd6fdbcdc02e5dd json={\"mode\":\"dev\",\"planStale\":[],\"openSubIssues\":[],\"gitDir\":\"/wt/root/.git/worktrees/issue-753\",\"writable\":true}",
