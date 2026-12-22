@@ -95,6 +95,17 @@ expect_merge "merge: the tied account's list still merges"
 # no agent prompt reads the comments unfiltered, and every copy of the trusted set is the same
 hits="$(cd "$ROOT" && command grep -nE 'gh (issue|pr) view [^`]*--comments' agents/*.md workflows/deliver-pipeline.js skills/*/SKILL.md)"
 same "prompts: no unfiltered comment read" "" "$hits"
+# a replay that names no box points at a comment only through the filtered command
+fallback() { # [read command]
+  node -e 'const source = require("fs").readFileSync(process.argv[1], "utf8"); const block = source.slice(source.indexOf("// --- readyReplay:start"), source.indexOf("// --- readyReplay:end")); console.log(new Function(block + "\nreturn replayBoxLines")()(null, "", process.argv[2])[0])' "$ROOT/workflows/deliver-pipeline.js" "$@"
+}
+same "prompts: no read is asked without the filtered command" "the proof replay names no box" "$(fallback)"
+case "$(fallback 'filtered read')" in
+  *'read with `filtered read`') ok "prompts: a replay that names no box gives the filtered command" ;;
+  *) bad "prompts: a replay that names no box gives the filtered command ($(fallback 'filtered read'))" ;;
+esac
+calls="$(command grep -F 'replayBoxLines(' "$ROOT/workflows/deliver-pipeline.js" | command grep -vF 'function replayBoxLines' | command grep -vF 'trustedCommentsCommand(')"
+same "prompts: every caller passes the filtered command" "" "$calls"
 for file in scripts/runtime/pr-write.sh workflows/deliver-pipeline.js agents/nick.md agents/morgan.md agents/sam.md; do
   command grep -qF 'IN("OWNER","MEMBER","COLLABORATOR")' "$ROOT/$file" && ok "trusted set: $file" || bad "trusted set: $file"
 done

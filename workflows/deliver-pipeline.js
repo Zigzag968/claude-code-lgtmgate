@@ -3980,7 +3980,7 @@ function hollowBoxIds(codes) {
 }
 // #824: the red boxes of a replay as the lines Nick, Theo and Sam read. `items` is the frozen list when the run holds it,
 // `codes` the `id:expected:first:final:old` entries of the replay.
-function replayBoxLines(items, codes) {
+function replayBoxLines(items, codes, readCommand) {
   const known = (value) => value !== undefined && value !== '' && value !== '-'
   const lines = String(codes || '').split(',').filter(Boolean).map((entry) => {
     const [id, expected, first, final, old] = entry.split(':')
@@ -3989,7 +3989,8 @@ function replayBoxLines(items, codes) {
     const got = known(final) ? `got ${final} (first ${first})` : 'no final code'
     return `<!-- ac:${id} --> ${proof ? `${proof}, ` : ''}expected ${known(expected) ? expected : 'unknown'}, ${got}, old version ${known(old) ? old : 'not run'}`
   })
-  return lines.length > 0 ? lines : ['the proof replay names no box: read the latest proof replay comment on the pull request']
+  if (lines.length > 0) return lines
+  return [readCommand ? `the proof replay names no box: the latest proof replay comment of the PR says why, read with \`${readCommand}\`` : 'the proof replay names no box']
 }
 // --- readyReplay:end ---
 
@@ -4663,7 +4664,7 @@ if (after('plan', entryStage)) {
     const record = branchRecord?.replay
     if (record?.verdict === 'proof-wrong') {
       wrongProofBlock = `\nPROOF REPLAY of PR #${prNumber}: it reads proof-wrong for the box(es) below; either the code or the proof is at fault, presume neither. ` +
-        `The commands are in the latest proof replay comment of the PR, read with \`${trustedCommentsCommand(prNumber)}\`.\n${replayBoxLines(null, record.boxes).join('\n')}\n`
+        `The commands are in the latest proof replay comment of the PR, read with \`${trustedCommentsCommand(prNumber)}\`.\n${replayBoxLines(null, record.boxes, trustedCommentsCommand(prNumber)).join('\n')}\n`
     }
   }
   diag = await callAgentSafe(
@@ -5773,7 +5774,7 @@ if (after('review', entryStage)) {
   // #824 (P-57): a review relaunch on a head whose replay is red starts from that record instead of calling Morgan
   let resumedRed = null
   if (entryStage === 'review' && standingReplay?.current && standingReplay.list === publishedListVersion) {
-    const items = replayBoxLines(samAcceptanceItems, standingReplay.boxes)
+    const items = replayBoxLines(samAcceptanceItems, standingReplay.boxes, trustedCommentsCommand(pr))
     trace.push(`replay-standing:${standingReplay.verdict}`)
     if (standingReplay.verdict === 'red') resumedRed = { verdict: 'REQUIRED_CHANGES', items, replayOf: { verdict: 'LGTM', resumed: true } }
     else if (standingReplay.proofWrong >= 2) return proofWrongTwiceStop(0, items)
@@ -6576,7 +6577,7 @@ if (after('review', entryStage)) {
   // #824: what a refused replay leads to. `origin` is the verdict it was reached from -> { next: verdict } | { done: result }
   const afterReplayRefusal = async (replayed, origin) => {
     const gates = gatesOf(origin)
-    const items = replayBoxLines(samAcceptanceItems, replayed.boxCodes)
+    const items = replayBoxLines(samAcceptanceItems, replayed.boxCodes, trustedCommentsCommand(pr))
     if (replayed.reason === 'replay-proof-wrong') return { done: await proofWrongStop(round, items, { ...gates, decisionLog }) }
     if (replayed.reason === 'replay-proof-wrong-twice') return { done: await proofWrongTwiceStop(round, items, { ...gates, decisionLog }) }
     if (!['replay-red', 'replay-timeout', 'replay-fixture'].includes(replayed.reason)) return { done: await escalateReplay({ ...replayed, ...gates }) }
@@ -6641,7 +6642,7 @@ if (after('review', entryStage)) {
     if (verdict.check !== 'hollow') return null
     log(`Hollow check of PR #${pr}: a change box already gives its expected code on the old version — needs-revision before the review`)
     return finish(STATUS['needs-revision'], {
-      reason: 'hollow-change-box', pr, issue, round, items: replayBoxLines(samAcceptanceItems, verdict.boxCodes), trace,
+      reason: 'hollow-change-box', pr, issue, round, items: replayBoxLines(samAcceptanceItems, verdict.boxCodes, trustedCommentsCommand(pr)), trace,
       leadAction: `in ${worktreePath} run \`git merge origin/${baseBranch}\`, then relaunch at plan with the same args and prNumber ${pr} (--stage plan --pr ${pr}), without planRef; see docs/consumer-reference.md (hollow-change-box)`,
     })
   }
