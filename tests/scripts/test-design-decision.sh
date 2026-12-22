@@ -38,7 +38,7 @@ chmod +x "$BIN/gh"
 
 new_fix() { FIX="$(mktemp -d "$WORK/fx.XXXXXX")"; export FIX; cd "$FIX" || exit 1; }
 comment() { # comment <parent> <id> <json body string>
-  printf '["https://github.com/acme/widgets/issues/%s#issuecomment-%s",%s]\n' "$1" "$2" "$3" >> "$FIX/comments-$1.jsonl"
+  printf '["https://github.com/acme/widgets/issues/%s#issuecomment-%s",%s,"OWNER"]\n' "$1" "$2" "$3" >> "$FIX/comments-$1.jsonl"
 }
 run() { PATH="$BIN:$PATH" node "$SCRIPT" "${1:-627}" 2>/dev/null; }
 
@@ -102,7 +102,7 @@ check "hostile-comment-nothing-executed" 'no' "$([ -e "$FIX/pwned" ] || [ -e "$F
 # 9. a candidate whose html_url is not a github.com issue-comment URL -> nothing
 new_fix
 printf '652\n' > "$FIX/parent-627.txt"
-printf '["https://evil.example/x#issuecomment-1","Decision: x"]\n' > "$FIX/comments-652.jsonl"
+printf '["https://evil.example/x#issuecomment-1","Decision: x","OWNER"]\n' > "$FIX/comments-652.jsonl"
 check "foreign-url" '' "$(run)"
 
 # 10. a non numeric issue argument -> nothing

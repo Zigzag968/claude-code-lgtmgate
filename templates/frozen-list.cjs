@@ -5,7 +5,7 @@
 // repository), keeps the ones whose FIRST line starts with `<!-- pipeline-frozen-list:issue-<issue> v=` (a mention of the marker
 // later in a comment, or another issue's marker, is not a version), takes the fenced `json` block of the highest version and
 // prints ONE compact JSON line (#804: above 3000 code points, a pages header `{"pages":P,"digest":...}` instead, then `read <issue> <k>` prints page k, encoded by the engine): {"version":K,"items":[...]} (with "expectedBranchName" after the version when the published json carries a string one, #755). No version published prints nothing and exits 0, except (#725) when the issue body states acceptance criteria: then ONE line `{"criteria":[<head>,...]}` (the engine's `issueCriteriaOf` of the issue body; a body that cannot be read prints nothing). Any failure prints
-// the single line FROZEN-LIST-ERROR. Never prints a path, `read` never writes. Run as a module (`require`), it only exports versionOfFirstLine, fencedJson, pickLatest, fileFingerprint (#804) and printPaged (#990) (the merge gate reads
+// the single line FROZEN-LIST-ERROR. Never prints a path, `read` never writes. Run as a module (`require`), it only exports versionOfFirstLine, fencedJson, pickLatest, fileFingerprint (#804), printPaged (#990) and isTrustedComment (the merge gate reads
 // the full comment objects with it: scripts/lib/list-check.cjs). The engine owns the shape check (latestFrozenList).
 //
 // #798: the publication, so no list body travels on a command line (op `frozen-list` of scripts/runtime/pr-write.sh):
@@ -49,12 +49,17 @@ function fencedJson(body) {
 }
 
 
+// The comments the engine reads as data: those of an account tied to the repository (REST `author_association`, `authorAssociation`
+// in `gh ... --json comments`; same set as scripts/lib/review-check.sh). Any other comment, or one without the field, is not read.
+const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR']
+const isTrustedComment = (comment) => TRUSTED_ASSOCIATIONS.includes(comment.author_association ?? comment.authorAssociation)
+
 // The latest published list among full comment objects ({ body, id?, created_at?, updated_at? }) of the issue: { version, items,
 // expectedBranchName?, reasons?, diff?, id, created_at, updated_at, duplicate } or null; `duplicate` is true when two comments carry the highest version.
 function pickLatest(comments, issue) {
   const prefix = `<!-- pipeline-frozen-list:issue-${issue} v=`
   let best = null
-  for (const comment of comments) {
+  for (const comment of comments.filter(isTrustedComment)) {
     const body = typeof comment.body === 'string' ? comment.body : ''
     const version = versionOfFirstLine(body.split('\n')[0].replace('\r', ''), prefix)
     if (version === null) continue
@@ -73,18 +78,18 @@ function pickLatest(comments, issue) {
 }
 
 
-// The comment bodies of the issue ({ body } objects), of the current directory's repository unless `repository` is given.
+// The trusted comments of the issue ({ body, author_association } objects), of the current directory's repository unless `repository` is given.
 function fetchBodies(issue, repository) {
   const route = `repos/${repository || '{owner}/{repo}'}/issues/${issue}/comments`
-  const raw = execFileSync('gh', ['api', route, '--paginate', '--jq', '.[] | (.body // "") | @json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+  const raw = execFileSync('gh', ['api', route, '--paginate', '--jq', '.[] | {body: (.body // ""), author_association} | @json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
   const bodies = []
   for (const row of raw.split('\n')) {
     if (row.trim() === '') continue
-    const body = JSON.parse(row)
-    if (typeof body !== 'string') throw new Error('body')
-    bodies.push({ body })
+    const comment = JSON.parse(row)
+    if (typeof comment?.body !== 'string') throw new Error('body')
+    bodies.push(comment)
   }
-  return bodies
+  return bodies.filter(isTrustedComment)
 }
 
 // #725: the body of the issue itself, or '' when it cannot be read (the criteria row is then simply not printed).
@@ -184,7 +189,7 @@ function fileFingerprint(issue) {
   return `FILE-ITEMS ${read.digest} ${decoded.digest} ${read.boxes.join(',')} ${read.reasons}`
 }
 
-module.exports = { versionOfFirstLine, fencedJson, pickLatest, fileFingerprint, printPaged }
+module.exports = { versionOfFirstLine, fencedJson, pickLatest, fileFingerprint, printPaged, isTrustedComment }
 
 function main([command, ...parameters]) {
   if (command === 'digest') {

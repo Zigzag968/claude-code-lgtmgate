@@ -13,6 +13,7 @@
 // from PATH (the tests stub it), the repository is the current directory's. Writes no file. No GraphQL, no model.
 
 const { execFileSync } = require('child_process')
+const { isTrustedComment } = require('./frozen-list.cjs')
 
 const TIMEOUT_MS = 8000
 const LINK = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/issues\/[0-9]+#issuecomment-[0-9]+$/
@@ -68,12 +69,12 @@ function isCandidate(body) {
 
 // -> the link of the latest candidate comment of the issue, or null.
 function candidateLink(parent) {
-  const raw = gh(['api', `repos/{owner}/{repo}/issues/${parent}/comments`, '--paginate', '--jq', '.[] | [.html_url, (.body // "")] | @json'])
+  const raw = gh(['api', `repos/{owner}/{repo}/issues/${parent}/comments`, '--paginate', '--jq', '.[] | [.html_url, (.body // ""), .author_association] | @json'])
   let latest = null
   for (const row of raw.split('\n')) {
     if (row.trim() === '') continue
     const entry = JSON.parse(row)
-    if (Array.isArray(entry) && typeof entry[0] === 'string' && isCandidate(entry[1])) latest = entry[0]
+    if (Array.isArray(entry) && typeof entry[0] === 'string' && isTrustedComment({ 'author_association': entry[2] }) && isCandidate(entry[1])) latest = entry[0]
   }
   return latest !== null && LINK.test(latest) ? latest : null
 }

@@ -6,6 +6,8 @@
 #   <!-- pipeline-review-round pr=<N> sha=<40hex> -->
 # (Morgan's verdict; the commit-hygiene squash note re-attests the squashed head the same way). Nick's push-notes keep the
 # bare marker `<!-- pipeline-review-round pr=<N> -->` and are never a review: only the sha-bearing form counts.
+# Only a comment written by an account tied to the repository is read (_REV_TRUSTED below; same set as templates/frozen-list.cjs):
+# `author_association` (REST) or `authorAssociation` (`gh ... --json comments`). A comment with neither is not read.
 #
 #   review_fresh_state <pr> <head-sha>   comments JSON on stdin (`gh api repos/<r>/issues/<pr>/comments --paginate`:
 #                                        one JSON array per page, concatenated)
@@ -47,18 +49,21 @@
 
 # the marker line of a verdict, as a python pattern with %s for the PR number: one definition for both readers below
 _REV_MARKER_PAT='^<!--\s*pipeline-review-round\s+pr=%s\s+sha=([0-9a-fA-F]{40})\s*-->$'
+# the author associations whose comments are read
+_REV_TRUSTED='OWNER MEMBER COLLABORATOR'
 
 review_fresh_state() {
   python3 -c '
 import json, re, sys
 pr, head = sys.argv[1], sys.argv[2].lower()
-marker = sys.argv[3]
+marker, trusted = sys.argv[3], sys.argv[4].split()
 raw, dec, i, comments = sys.stdin.read(), json.JSONDecoder(), 0, []
 while i < len(raw):
     if raw[i].isspace():
         i += 1; continue
     obj, i = dec.raw_decode(raw, i)
     comments.extend(obj if isinstance(obj, list) else [obj])
+comments = [c for c in comments if (c.get("author_association") or c.get("authorAssociation")) in trusted]
 pat = re.compile(marker % re.escape(pr))
 reviewed = None
 for c in comments:
@@ -67,19 +72,20 @@ for c in comments:
     if m:
         reviewed = m.group(1).lower()
 print("none" if reviewed is None else ("ok " if reviewed == head else "stale ") + reviewed)
-' "$1" "$2" "$_REV_MARKER_PAT"
+' "$1" "$2" "$_REV_MARKER_PAT" "$_REV_TRUSTED"
 }
 
 review_verdict_state() {
   python3 -c '
 import json, re, sys
-pr, marker = sys.argv[1], sys.argv[2]
+pr, marker, trusted = sys.argv[1], sys.argv[2], sys.argv[3].split()
 raw, dec, i, comments = sys.stdin.read(), json.JSONDecoder(), 0, []
 while i < len(raw):
     if raw[i].isspace():
         i += 1; continue
     obj, i = dec.raw_decode(raw, i)
     comments.extend(obj if isinstance(obj, list) else [obj])
+comments = [c for c in comments if (c.get("author_association") or c.get("authorAssociation")) in trusted]
 pat = re.compile(marker % re.escape(pr))
 last = None
 for c in comments:
@@ -110,7 +116,7 @@ elif lead.startswith("lgtm") or lead.startswith("ready to merge"):
 else:
     verdict = "unknown"
 print("%s %s %s" % (verdict, last[0], last[1]))
-' "$1" "$_REV_MARKER_PAT"
+' "$1" "$_REV_MARKER_PAT" "$_REV_TRUSTED"
 }
 
 # --- replay of the script's own commits (#931) ---------------------------------------------------------------------------------------------

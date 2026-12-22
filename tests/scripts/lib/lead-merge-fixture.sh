@@ -38,7 +38,7 @@ case "$1 $2" in
     fi ;;
   "pr edit") all="$*"; cp "${all##*--body-file }" "$FAKE_BODY" && cp "$FAKE_BODY" "$FAKE_LOG.patch" ;; # the body write of pr-write.sh (#831)
   "issue view") echo '{"comments":[]}' ;; # pr-write.sh op frozen-list (#831): the post is then served back as the issue's comments
-  "issue comment") all="$*"; jq -n --rawfile b "${all##*--body-file }" '[{body: $b}]' > "$FAKE_ISSUES/$3.comments" ;;
+  "issue comment") all="$*"; jq -n --rawfile b "${all##*--body-file }" '[{author_association: "OWNER", body: $b}]' > "$FAKE_ISSUES/$3.comments" ;;
   "pr update-branch") echo "fake gh: update-branch must not be called" >&2; exit 98 ;;
   "pr checks")
     if [ -f "$FAKE_LOG.append" ]; then # a line a person adds to the block while CI runs (#756), once
@@ -256,7 +256,7 @@ setup() {
 }
 
 review_at() { # <dir> <sha>: $d/comments.json = one multi-line verdict whose marker carries <sha> (pages concatenated like gh --paginate)
-  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nevery box proven"}]\n' "$2" > "$1/comments.json"
+  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nevery box proven"}]\n' "$2" > "$1/comments.json"
 }
 head_of() { git --git-dir="$1/origin.git" rev-parse "${LM_BRANCH:-feat/x}"; }
 run() { # <dir> <body-file> [checks-rc]; serves a review on the CURRENT head unless $d/comments.keep pins the fixture (#157)

@@ -80,12 +80,12 @@ stale_refused "$R" "$H" && [ "$(git -C "$D/work" log --format=%s | head -1)" = l
 D="$(setup rs-none)"; echo '[]' > "$D/comments.json"; : > "$D/comments.keep"; run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && grep -qF 'FAIL: review-stale' "$D/out" && grep -qF 'no review marker' "$D/out" && [ ! -s "$D/pushes" ] && ! grep -qE 'pr merge|pr checks' "$D/log" \
   && ok "review-stale: no review marker: refused" || bad "review-stale: no review marker (rc=$rc): $(tail -3 "$D/out")"
-D="$(setup rs-bare)"; printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 -->\\nLGTM\\nno sha in the marker"}]\n' > "$D/comments.json"; : > "$D/comments.keep"
+D="$(setup rs-bare)"; printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 -->\\nLGTM\\nno sha in the marker"}]\n' > "$D/comments.json"; : > "$D/comments.keep"
 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -ne 0 ] && grep -qF 'no review marker' "$D/out" && ! grep -qE 'pr merge|pr checks' "$D/log" \
   && ok "review-stale: a bare marker (no sha) is not a review: refused" || bad "review-stale: bare marker (rc=$rc): $(tail -3 "$D/out")"
 D="$(setup rs-latest)"; H="$(head_of "$D")"
-printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREQUIRED_CHANGES\\nold verdict"}][{"id":2,"created_at":"2026-01-02T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nnew verdict"},{"id":3,"created_at":"2026-01-03T00:00:00Z","body":"<!-- pipeline-review-round pr=7 -->\\nNick push-note"}]\n' \
+printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREQUIRED_CHANGES\\nold verdict"}][{"id":2,"created_at":"2026-01-02T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nnew verdict"},{"id":3,"created_at":"2026-01-03T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 -->\\nNick push-note"}]\n' \
   "1111111111111111111111111111111111111111" "$H" > "$D/comments.json"; : > "$D/comments.keep"
 run "$D" "$BASE/good.md"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'pr merge' "$D/log" && ok "review-stale: the latest verdict wins over an older one; a bare push-note after it is ignored" || bad "review-stale: latest verdict (rc=$rc): $(tail -3 "$D/out")"

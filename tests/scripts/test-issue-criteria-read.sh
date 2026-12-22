@@ -85,7 +85,7 @@ set_body "$A/body-prose.md"
 set_body "$A/body-heading.md"
 node -e '
 const body = "<!-- pipeline-frozen-list:issue-725 v=1 -->\nAgent note\n\n```json\n" + JSON.stringify({ version: 1, items: [{ id: 1, text: "one box", humanGate: false }], reasons: [], diff: {} }) + "\n```\n"
-process.stdout.write(JSON.stringify([{ body }]))' > "$GHSTATE/comments.json"
+process.stdout.write(JSON.stringify([{ author_association: "OWNER", body }]))' > "$GHSTATE/comments.json"
 OUT="$(read_out)"
 [ "$OUT" = '{"version":1,"items":[{"id":1,"text":"one box","humanGate":false}]}' ] && ok "a published list prints the list line only (no criteria row)" || bad "published list ($OUT)"
 echo '[]' > "$GHSTATE/comments.json"
