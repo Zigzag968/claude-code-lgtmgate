@@ -37,6 +37,7 @@ tests/scripts/test-eval-credential.sh	scripts/run-probe-evals-docker.sh
 tests/scripts/test-eval-freshness.sh	scripts/eval-digest.cjs
 tests/scripts/test-eval-isolation.sh	scripts/run-probe-evals-docker.sh
 tests/scripts/test-eval-preflight.sh	scripts/eval-preflight.sh
+tests/scripts/test-comment-authors.sh	templates/frozen-list.cjs
 tests/scripts/test-frozen-list.sh	scripts/runtime/pr-write.sh
 tests/scripts/test-frozen-list-pages.sh	templates/frozen-list.cjs
 tests/scripts/test-pr-files.sh	templates/pr-files.cjs

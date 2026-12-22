@@ -125,7 +125,7 @@ What the replay covers:
 
 - It proves the criteria that have a command. Whether those criteria describe the right work, and whether the code is correct beyond them, remains a judgement.
 - The replay runs the pull request's code on your machine, with your access: during the run, and again at merge unless a green record is reused. The merge replay runs outside the Claude Code sandbox. The replay of the run stays in the sandbox when the session has one, with the proxy credentials it injects; if it goes red there, the run stops (`replay-sandbox-red`) and the Lead replays it outside ([entry](docs/consumer-reference.md#run-reasons)). A `sandbox.excludedCommands` entry for `lgtmgate-ready-replay` takes the replay of the run out of the sandbox. In a sandbox, which hides the SSH keys, an SSH `origin` that cannot be fetched is read over HTTPS with the GitHub CLI credential helper, for that run only. Read the diff and the list of commands, not only the results ([SECURITY.md](SECURITY.md), [docs/proof-replay.md](docs/proof-replay.md)).
-- The list of criteria is an issue comment written from an agent's plan, and is not authenticated.
+- The list of criteria is an issue comment written from an agent's plan. It is read only from accounts tied to the repository, and is not authenticated beyond that.
 - At merge, the base branch is read again just before merging, and a race remains between that read and the merge. A branch ruleset that requires an up-to-date branch narrows it.
 
 What guards the merge:

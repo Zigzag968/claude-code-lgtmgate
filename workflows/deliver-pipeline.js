@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.91', cutFrom: 'df52845c' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.92', cutFrom: 'a219af1e' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -585,6 +585,11 @@ const SANDBOX_INSTALL_HINT =
 // 'dev'/'review') Sam did not run in this process, so the plan is re-materialized
 // from `planText` arg, else the agent re-reads the artifact file at `planPath`.
 // ---------------------------------------------------------------------------
+
+// A comment is read as data only when its author is tied to the repository (same set as templates/frozen-list.cjs):
+// every `gh api .../comments` command an agent is given filters on it.
+const TRUSTED_COMMENT = 'select(.author_association|IN("OWNER","MEMBER","COLLABORATOR"))'
+const trustedCommentsCommand = (number) => `gh api repos/${repository || '{owner}/{repo}'}/issues/${number}/comments --paginate --jq '.[]|${TRUSTED_COMMENT}|.body'`
 
 const planPath = `.pipeline/plans/issue-${issue}-sam.md`
 // Hidden HTML marker on the pipeline's OWN plan comment (same idiom as reviewMarker):
@@ -3975,7 +3980,7 @@ function hollowBoxIds(codes) {
 }
 // #824: the red boxes of a replay as the lines Nick, Theo and Sam read. `items` is the frozen list when the run holds it,
 // `codes` the `id:expected:first:final:old` entries of the replay.
-function replayBoxLines(items, codes) {
+function replayBoxLines(items, codes, readCommand) {
   const known = (value) => value !== undefined && value !== '' && value !== '-'
   const lines = String(codes || '').split(',').filter(Boolean).map((entry) => {
     const [id, expected, first, final, old] = entry.split(':')
@@ -3984,7 +3989,8 @@ function replayBoxLines(items, codes) {
     const got = known(final) ? `got ${final} (first ${first})` : 'no final code'
     return `<!-- ac:${id} --> ${proof ? `${proof}, ` : ''}expected ${known(expected) ? expected : 'unknown'}, ${got}, old version ${known(old) ? old : 'not run'}`
   })
-  return lines.length > 0 ? lines : ['the proof replay names no box: read the latest proof replay comment on the pull request']
+  if (lines.length > 0) return lines
+  return [readCommand ? `the proof replay names no box: the latest proof replay comment of the PR says why, read with \`${readCommand}\`` : 'the proof replay names no box']
 }
 // --- readyReplay:end ---
 
@@ -4658,7 +4664,7 @@ if (after('plan', entryStage)) {
     const record = branchRecord?.replay
     if (record?.verdict === 'proof-wrong') {
       wrongProofBlock = `\nPROOF REPLAY of PR #${prNumber}: it reads proof-wrong for the box(es) below; either the code or the proof is at fault, presume neither. ` +
-        `The commands are in the latest proof replay comment of the PR.\n${replayBoxLines(null, record.boxes).join('\n')}\n`
+        `The commands are in the latest proof replay comment of the PR, read with \`${trustedCommentsCommand(prNumber)}\`.\n${replayBoxLines(null, record.boxes, trustedCommentsCommand(prNumber)).join('\n')}\n`
     }
   }
   diag = await callAgentSafe(
@@ -4675,7 +4681,7 @@ if (after('plan', entryStage)) {
       `DESIGN-STEP-TRIGGER CLASSIFICATION: independently classify this issue's ACTUAL scope from the real code — never trust the issue's own stated risk tag, or its silence, as ground truth. Set each signal only on evidence you checked (same bar as confirmed/evidence): ` +
       `persistentStateSignal (creates/modifies data with a multi-request lifecycle), authSecurityBoundarySignal (decides who may do what, or opens new attack surface), deployConfigSignal (touches infra/production config whose blast radius is the whole service), immatureVendorApiSignal (depends on a vendor/API primitive a CITED source calls preview/beta/not-production-ready, or one nothing in this codebase has used in production before). Cite the code/doc grounding each true signal in designStepSignalEvidence. ` +
       `If your independent read disagrees with what the issue states (or the issue states nothing about this), set issueClassificationMismatch=true and correct the record AT THE SOURCE: look for an existing marked comment with ` +
-      `\`gh api repos/{owner}/{repo}/issues/${issue}/comments --paginate --jq '.[]|select(.body|startswith("${designStepMarker}"))|.id'\` — if an id comes back, EDIT it in place with ` +
+      `\`gh api repos/{owner}/{repo}/issues/${issue}/comments --paginate --jq '.[]|${TRUSTED_COMMENT}|select(.body|startswith("${designStepMarker}"))|.id'\` — if an id comes back, EDIT it in place with ` +
       `\`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@.pipeline/issue-${issue}-design-step.md\`; otherwise create it with \`gh issue comment ${issue} --body-file .pipeline/issue-${issue}-design-step.md\`. The comment body is exactly: ${designStepMarker} on its first line, then the four signals with your evidence, one line each. Never stack a second one.\n` +
       `BLAST-RADIUS: no destructive git (git clean, reset --hard, checkout -- <path>, forced -f/-D deletes) — you diagnose, you never reset the shared worktree's state. ` +
       `Never read/probe a real credential path (~/.ssh/*, ~/.aws/*, .env*, **/*secret*, keychains) — to verify a sandbox deny-rule empirically, create a SYNTHETIC file in $TMPDIR named after the pattern, never the real one. ` +
@@ -4897,7 +4903,7 @@ const samScoutPrompt = ({ fixBlock = '', auditFixBlock = '', reviewFixBlock = ''
     `Then post an INDEX comment on issue #${issue} — never the full plan, whatever its size. The index comment is exactly: ${planMarker} alone on its first line, a condensed summary (~15 lines max), the acceptance checklist VERBATIM, and a pointer to the canonical artifact "${planPath}" in the shared worktree. ` +
     `HARD CAP: keep that comment under ${planCommentMaxChars} characters (GitHub rejects an issue-comment body over 65536 chars); it is an index, so the bound holds by construction — if you approach it, cut summary prose, never the checklist. ` +
     `POST IDEMPOTENTLY: write the index body to ".pipeline/issue-${issue}-comment.md", then look for an existing marked comment with ` +
-    `\`gh api repos/{owner}/{repo}/issues/${issue}/comments --paginate --jq '.[]|select(.body|startswith("${planMarker}"))|.id'\` — if an id comes back, EDIT that comment in place with ` +
+    `\`gh api repos/{owner}/{repo}/issues/${issue}/comments --paginate --jq '.[]|${TRUSTED_COMMENT}|select(.body|startswith("${planMarker}"))|.id'\` — if an id comes back, EDIT that comment in place with ` +
     `\`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@.pipeline/issue-${issue}-comment.md\`; otherwise create it with \`gh issue comment ${issue} --body-file .pipeline/issue-${issue}-comment.md\`. Reuse the id returned by the listing; never reconstruct it. Never stack a second plan comment on the issue. ` +
     `Then return GO/NO-GO, the COMPLETE text of the artifact in the \`plan\` field (NEVER a summary or pointer to the artifact; the plan gate judges only this field and refuses a plan lacking an acceptance item's line, see the ACCEPTANCE ITEMS RULE below), and the artifact path in \`planPath\` (use "${planPath}"), and \`targetFiles\`: the worktree-RELATIVE paths your steps modify, delete or create (repo-relative, no absolute path, no \`..\`; at most 25 paths, more is refused; when your plan touches no file, return an empty list AND write the line \`targetFiles: none\` in the plan). ${ACCEPTANCE_ITEMS_RULE}\n\n` +
     `OUTPUT-SPEC GATE: if this is a human-facing deliverable (asset/render/copy/UI-visible), the plan MUST start from a concrete OUTPUT EXAMPLE with named content contracts, and MUST cite any existing corpus/asset spec (precedent: a similar prior deliverable, if one exists). If no spec exists, propose the contract for human validation — do not skip it.\n` +
@@ -5768,7 +5774,7 @@ if (after('review', entryStage)) {
   // #824 (P-57): a review relaunch on a head whose replay is red starts from that record instead of calling Morgan
   let resumedRed = null
   if (entryStage === 'review' && standingReplay?.current && standingReplay.list === publishedListVersion) {
-    const items = replayBoxLines(samAcceptanceItems, standingReplay.boxes)
+    const items = replayBoxLines(samAcceptanceItems, standingReplay.boxes, trustedCommentsCommand(pr))
     trace.push(`replay-standing:${standingReplay.verdict}`)
     if (standingReplay.verdict === 'red') resumedRed = { verdict: 'REQUIRED_CHANGES', items, replayOf: { verdict: 'LGTM', resumed: true } }
     else if (standingReplay.proofWrong >= 2) return proofWrongTwiceStop(0, items)
@@ -5777,7 +5783,7 @@ if (after('review', entryStage)) {
 
   // PR comment hygiene — hidden HTML marker the pipeline injects into its OWN posted
   // comments (Morgan's verdicts, Nick's push-notes). All agents share ONE GitHub token, so
-  // author filtering is useless/dangerous — targeting is marker-only. Unmarked (human)
+  // no author filter can tell them apart — targeting is marker-only. Unmarked (human)
   // comments are never touched.
   const reviewMarker = `<!-- pipeline-review-round pr=${pr} -->`
   // Review-freshness marker (#157): Morgan's verdict, and the commit-hygiene squash note (which re-attests the squashed
@@ -6571,7 +6577,7 @@ if (after('review', entryStage)) {
   // #824: what a refused replay leads to. `origin` is the verdict it was reached from -> { next: verdict } | { done: result }
   const afterReplayRefusal = async (replayed, origin) => {
     const gates = gatesOf(origin)
-    const items = replayBoxLines(samAcceptanceItems, replayed.boxCodes)
+    const items = replayBoxLines(samAcceptanceItems, replayed.boxCodes, trustedCommentsCommand(pr))
     if (replayed.reason === 'replay-proof-wrong') return { done: await proofWrongStop(round, items, { ...gates, decisionLog }) }
     if (replayed.reason === 'replay-proof-wrong-twice') return { done: await proofWrongTwiceStop(round, items, { ...gates, decisionLog }) }
     if (!['replay-red', 'replay-timeout', 'replay-fixture'].includes(replayed.reason)) return { done: await escalateReplay({ ...replayed, ...gates }) }
@@ -6636,7 +6642,7 @@ if (after('review', entryStage)) {
     if (verdict.check !== 'hollow') return null
     log(`Hollow check of PR #${pr}: a change box already gives its expected code on the old version — needs-revision before the review`)
     return finish(STATUS['needs-revision'], {
-      reason: 'hollow-change-box', pr, issue, round, items: replayBoxLines(samAcceptanceItems, verdict.boxCodes), trace,
+      reason: 'hollow-change-box', pr, issue, round, items: replayBoxLines(samAcceptanceItems, verdict.boxCodes, trustedCommentsCommand(pr)), trace,
       leadAction: `in ${worktreePath} run \`git merge origin/${baseBranch}\`, then relaunch at plan with the same args and prNumber ${pr} (--stage plan --pr ${pr}), without planRef; see docs/consumer-reference.md (hollow-change-box)`,
     })
   }
@@ -6947,7 +6953,7 @@ if (after('review', entryStage)) {
       const before = await prSignature('before', round)
       const fixTask = replayOf
         ? `The proof replay of the frozen acceptance list is red on PR #${pr}: change the code so that each box listed below gives its expected exit code, while staying faithful to the plan below. Never edit a box, its command or the acceptance block; when no code change can make a box pass, change nothing and say why. Then`
-        : `Read Morgan's review on PR #${pr} (gh pr view ${pr}${prFlag} --comments), address every REQUIRED_CHANGES item${planRouted ? ' listed below (the other blockers on this PR are handled by a plan amendment — do NOT touch them)' : ''} while staying faithful to the plan below,`
+        : `Read Morgan's review on PR #${pr} (\`${trustedCommentsCommand(pr)}\`, never an unfiltered read of the comments), address every REQUIRED_CHANGES item${planRouted ? ' listed below (the other blockers on this PR are handled by a plan amendment — do NOT touch them)' : ''} while staying faithful to the plan below,`
       const nickFixRound = await callAgentSafe(
         'nick',
         `Work in the shared worktree "${worktreePath}". ${fixTask} re-run the green bar (${greenBarLines()}), and push. When deleting repo-tracked files, use \`git rm <file>\` instead of bare \`rm\` — bare rm is sandbox-denied and burns permission rounds. ${SANDBOX_INSTALL_HINT} After pushing, post a ONE-LINE push-note comment on PR #${pr} (only there, not on the issue) prefixed EXACTLY with the pipeline-review-round marker \`${reviewMarker}\` as its own first line, summarizing the change you just made.${planRouted || replayOf || nickItems.includes(ciConflictLine()) ? `\n\nItems to address:\n${nickItems.map(index => `- ${index}`).join('\n')}` : ''}\n\n${planBlock}`,

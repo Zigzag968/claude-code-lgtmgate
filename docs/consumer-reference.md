@@ -346,6 +346,8 @@ Reasons the pattern does not reach. Probe failures reach the result as `probeRea
 
 Printed by `scripts/lead-merge.sh` (step 1a2, `scripts/lib/list-gates.sh`) as `lead-merge: FAIL: list-check: <reason>`; nothing is bumped, pushed or merged. The verdict check applies to every pull request, the list checks to a pull request linked to an issue (`<branchPrefix>issue-<N>`, or the branch recorded in the frozen list of an issue it closes). An `exception:` line dispenses none of them.
 
+Comment authors: the merge script, the merge hook, the replay scripts and the run read a pull request or issue comment only when its author is tied to the repository (`author_association` is `OWNER`, `MEMBER` or `COLLABORATOR`); any other comment counts as absent, so a verdict or a list posted by such an account reads as missing. An app token, or a token that cannot see a private organization membership, reads as not tied: post from an account invited to the repository. Every account so tied is trusted, a read-only collaborator included.
+
 Limit: the merge does not detect a stale list that differs only on `command`, `expectedExit` or `type` from the list the latest plan approved: it reads the latest published version, and the PR body lines carry the id, tag and text alone.
 
 | name | raised at | what the user sees | remedy |

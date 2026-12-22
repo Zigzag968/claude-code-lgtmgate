@@ -147,12 +147,13 @@ comment_op() {
   if ! is_num "$num" || [ -z "$MARKER" ] || [ -z "$BODY" ]; then emit failed bad-args; return; fi
   pii_check "$BODY" || return
   view="$(gh "$kind" view "$num" ${REPO:+-R "$REPO"} --json comments 2>"$ERRF")" || { read_failed; return; }
-  n="$(printf '%s' "$view" | jq -e --arg m "$MARKER" '.comments | map(select((.body // "") | startswith($m))) | length' 2>/dev/null)" || { emit failed read-failed; return; }
+  # only a comment of an account tied to the repository holds a marker (same set as templates/frozen-list.cjs)
+  n="$(printf '%s' "$view" | jq -e --arg m "$MARKER" '.comments | map(select((.authorAssociation | IN("OWNER","MEMBER","COLLABORATOR")) and ((.body // "") | startswith($m)))) | length' 2>/dev/null)" || { emit failed read-failed; return; }
   total="$(printf '%s' "$view" | jq -e '.comments | length' 2>/dev/null)" || { emit failed read-failed; return; }
   if [ "$total" -ge 100 ]; then
     path="repos/{owner}/{repo}/issues/$num/comments"
     [ -n "$REPO" ] && path="repos/$REPO/issues/$num/comments"
-    all="$(gh api "$path" --paginate --jq '.[] | {body: (.body // "")}' 2>"$ERRF")" || { read_failed; return; }
+    all="$(gh api "$path" --paginate --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR")) | {body: (.body // "")}' 2>"$ERRF")" || { read_failed; return; }
     n="$(printf '%s\n' "$all" | jq -s --arg m "$MARKER" 'map(select(.body | startswith($m))) | length' 2>/dev/null)" || { emit failed read-failed; return; }
   fi
   if [ "$n" -gt 0 ]; then emit skipped marker-present; return; fi

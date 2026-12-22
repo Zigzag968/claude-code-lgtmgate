@@ -40,7 +40,7 @@ for number, spec in enumerate(specs, 1):
 data = {"version": version, "items": items, "reasons": [], "diff": {"kept": [], "changed": [], "added": []}}
 data.update(json.loads(extra or "{}"))
 body = "<!-- pipeline-frozen-list:issue-9 v=%d -->\nAgent note: the list.\n\n```json\n%s\n```\n" % (version, json.dumps(data))
-json.dump([{"id": version * 100, "created_at": "2025-12-31T00:00:00Z", "updated_at": "2025-12-31T00:00:00Z", "body": body}], open(out, "w"))
+json.dump([{"id": version * 100, "author_association": "OWNER", "created_at": "2025-12-31T00:00:00Z", "updated_at": "2025-12-31T00:00:00Z", "body": body}], open(out, "w"))
 json.dump(items, open(out + ".items", "w"))
 PY
 }

@@ -79,7 +79,7 @@ FAKE
 chmod +x "$T/bin/gh"
 H1=1111111111111111111111111111111111111111
 printf '%s\n' "$H1" > "$T/head"
-printf '[{"id":1,"body":"<!-- pipeline-review-round pr=5 sha=%s -->\\nLGTM\\nproven"}]\n' "$H1" > "$T/c-fresh.json"
+printf '[{"id":1,"author_association":"OWNER","body":"<!-- pipeline-review-round pr=5 sha=%s -->\\nLGTM\\nproven"}]\n' "$H1" > "$T/c-fresh.json"
 # bodies
 AS='<!-- acceptance:start -->'; AE='<!-- acceptance:end -->'
 GATE_OK='- [x] <!-- ac:2 --> **ac:2** [human-gate] Alex confirms the wording'
@@ -100,11 +100,11 @@ python3 - "$T/c9-custom.json" <<'PY'
 import json, sys
 items = [{"id": 1, "text": "the tests pass", "humanGate": False, "expectedExit": 0, "type": "change", "command": "bash t.sh"}]
 body = "<!-- pipeline-frozen-list:issue-9 v=1 -->\nAgent note: the list.\n\n```json\n" + json.dumps({"version": 1, "expectedBranchName": "custom/x", "items": items}) + "\n```\n"
-json.dump([{"id": 1, "created_at": "2025-12-31T00:00:00Z", "updated_at": "2025-12-31T00:00:00Z", "body": body}], open(sys.argv[1], "w"))
+json.dump([{"id": 1, "created_at": "2025-12-31T00:00:00Z", "updated_at": "2025-12-31T00:00:00Z", "author_association": "OWNER", "body": body}], open(sys.argv[1], "w"))
 PY
-printf '[{"id":1,"body":"<!-- pipeline-review-round pr=5 sha=0000000000000000000000000000000000000000 -->\\nLGTM\\nproven"}]\n' > "$T/c-old.json"
+printf '[{"id":1,"author_association":"OWNER","body":"<!-- pipeline-review-round pr=5 sha=0000000000000000000000000000000000000000 -->\\nLGTM\\nproven"}]\n' > "$T/c-old.json"
 printf '[]\n' > "$T/c-none.json"
-printf '[{"id":1,"body":"<!-- pipeline-review-round pr=6 sha=%s -->\\nLGTM\\nproven"}]\n' "$H1" > "$T/c6.json"
+printf '[{"id":1,"author_association":"OWNER","body":"<!-- pipeline-review-round pr=6 sha=%s -->\\nLGTM\\nproven"}]\n' "$H1" > "$T/c6.json"
 PASS=0; FAIL=0
 reset() { REF=features/issue-9; CMTS=c-fresh.json; XENV=""; C9="$T/none"; WD="$T/cwd"; HPATH="$T/bin:$PATH"; HK="$HOOK"; RAW=""; }
 reset

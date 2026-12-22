@@ -31,10 +31,10 @@ FAKE
 chmod +x "$T/bin/gh"
 H1=1111111111111111111111111111111111111111; H0=0000000000000000000000000000000000000000
 printf '%s\n' "$H1" > "$T/head"; : > "$T/nohead"
-printf '[{"id":1,"body":"<!-- pipeline-review-round pr=5 sha=%s -->\\nLGTM\\nproven"}]\n' "$H1" > "$T/c-fresh.json"
-printf '[{"id":1,"body":"<!-- pipeline-review-round pr=5 sha=%s -->\\nLGTM\\nproven"}]\n' "$H0" > "$T/c-old.json"
+printf '[{"id":1,"author_association":"OWNER","body":"<!-- pipeline-review-round pr=5 sha=%s -->\\nLGTM\\nproven"}]\n' "$H1" > "$T/c-fresh.json"
+printf '[{"id":1,"author_association":"OWNER","body":"<!-- pipeline-review-round pr=5 sha=%s -->\\nLGTM\\nproven"}]\n' "$H0" > "$T/c-old.json"
 printf '[]\n' > "$T/c-none.json"
-printf '[{"id":1,"body":"<!-- pipeline-review-round pr=5 -->\\nLGTM\\nno sha"}]\n' > "$T/c-bare.json"
+printf '[{"id":1,"author_association":"OWNER","body":"<!-- pipeline-review-round pr=5 -->\\nLGTM\\nno sha"}]\n' > "$T/c-bare.json"
 printf 'x\n<!-- acceptance:start -->\n- [x] a\n<!-- acceptance:end -->\n' > "$T/ok.md"
 printf 'x\n<!-- acceptance:start -->\n- [x] <!-- ac:1 --> a\n<!-- acceptance:end -->\n' > "$T/ok-id.md"
 printf 'x\n<!-- acceptance:start -->\n- [x] <!-- ac:1 --> a\n- [ ] <!-- ac:2 --> b\n<!-- acceptance:end -->\n' > "$T/open-id.md"

@@ -41,7 +41,7 @@ Project-specific rules, when the repo provides any, arrive in a `<project_specif
 
 ## Steps
 0. `[PROGRESS] dev: preflight` — confirm you are NOT in the main tree (worktree `worktreePath`). `git log --oneline -3`, `git status --short`, `git branch --show-current`. Commits already on the branch → resumed session: read the log, continue from the last completed step.
-1. `[PROGRESS] dev: read plan` — read Sam's plan from the issue: `gh issue view <N> --comments`. Restate it. Significant inconsistency with the codebase → stop and report to the Lead before writing code.
+1. `[PROGRESS] dev: read plan` — read Sam's plan from the issue: `gh issue view <N>` for the issue, `gh api repos/{owner}/{repo}/issues/<N>/comments --paginate --jq '.[]|select(.author_association|IN("OWNER","MEMBER","COLLABORATOR"))|.body'` for its comments (never an unfiltered read of the comments). Restate it. Significant inconsistency with the codebase → stop and report to the Lead before writing code.
 2. **Implement** per the plan and the project's conventions rule. UI-visible change → before/after screenshot (or the project's equivalent preview).
 3. `[PROGRESS] dev: tests` — write >= 1 test that makes sense, mocks for services/dependencies. No trivial assertions. New test file → reference it in the build system if the project requires it.
 4. **Green bar**: build OK (`commands.build`) → unit tests (`commands.test`) → format of modified files (`commands.format`). Paste the green output in your report.
@@ -61,7 +61,7 @@ Project-specific rules, when the repo provides any, arrive in a `<project_specif
 7. `gh issue comment <N> --body "PR opened: <URL>"`. Return: `PR #NN opened. Tests: N passed.` Then **idle**.
 
 ## On Morgan's review (posted on the PR)
-Read Morgan's comment on the PR (`gh pr view <N> --comments`). Implement each REQUIRED_CHANGES item, re-run the green bar, push. Return: `fixes review pushes`.
+Read Morgan's comment on the PR (`gh api repos/{owner}/{repo}/issues/<N>/comments --paginate --jq '.[]|select(.author_association|IN("OWNER","MEMBER","COLLABORATOR"))|.body'`, never an unfiltered read of the comments). Implement each REQUIRED_CHANGES item, re-run the green bar, push. Return: `fixes review pushes`.
 
 ## FRICTIONS (3) before shutdown
 ```

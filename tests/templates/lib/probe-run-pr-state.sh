@@ -53,9 +53,9 @@ case "$*" in
       SHA2=2222222222222222222222222222222222222222
       case "$GH_MARKER" in
         bare) CM='[]' ;;
-        two) CM="[{\"id\":\"IC_a\",\"node_id\":\"n1\",\"created_at\":\"2026-01-01T00:10:00Z\",\"body\":\"<!-- pipeline-review-round pr=7 sha=$SHA1 -->\\nREQUIRED_CHANGES\"},{\"id\":\"IC_b\",\"node_id\":\"n2\",\"created_at\":\"2026-01-01T00:20:00Z\",\"body\":\"<!-- pipeline-review-round 1 -->\\nnote\"},{\"id\":\"IC_c\",\"node_id\":\"n3\",\"created_at\":\"2026-01-01T00:30:00Z\",\"body\":\"<!-- pipeline-review-round pr=7 sha=$SHA2 -->\\nLGTM\"}]" ;;
-        other-pr) CM="[{\"id\":\"IC_d\",\"node_id\":\"n4\",\"created_at\":\"2026-01-01T00:30:00Z\",\"body\":\"<!-- pipeline-review-round pr=8 sha=$SHA2 -->\\nLGTM\"}]" ;;
-        badsha) CM='[{"id":"IC_e","node_id":"n5","created_at":"2026-01-01T00:30:00Z","body":"<!-- pipeline-review-round pr=7 sha=ZZZZ -->\nLGTM"}]' ;;
+        two) CM="[{\"id\":\"IC_a\",\"node_id\":\"n1\",\"created_at\":\"2026-01-01T00:10:00Z\",\"authorAssociation\":\"OWNER\",\"body\":\"<!-- pipeline-review-round pr=7 sha=$SHA1 -->\\nREQUIRED_CHANGES\"},{\"id\":\"IC_b\",\"node_id\":\"n2\",\"created_at\":\"2026-01-01T00:20:00Z\",\"authorAssociation\":\"OWNER\",\"body\":\"<!-- pipeline-review-round 1 -->\\nnote\"},{\"id\":\"IC_c\",\"node_id\":\"n3\",\"created_at\":\"2026-01-01T00:30:00Z\",\"authorAssociation\":\"OWNER\",\"body\":\"<!-- pipeline-review-round pr=7 sha=$SHA2 -->\\nLGTM\"}]" ;;
+        other-pr) CM="[{\"id\":\"IC_d\",\"node_id\":\"n4\",\"created_at\":\"2026-01-01T00:30:00Z\",\"authorAssociation\":\"OWNER\",\"body\":\"<!-- pipeline-review-round pr=8 sha=$SHA2 -->\\nLGTM\"}]" ;;
+        badsha) CM='[{"id":"IC_e","node_id":"n5","created_at":"2026-01-01T00:30:00Z","authorAssociation":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=ZZZZ -->\nLGTM"}]' ;;
         nocomments) jq -nc '{headRefName:"feat/issue-84",headRefOid:"abc123",body:"hello body",commits:[]}'; exit 0 ;;
       esac
       jq -nc --argjson c "$CM" '{headRefName:"feat/issue-84",headRefOid:"abc123",body:"hello body",commits:[],comments:$c}'
@@ -71,8 +71,8 @@ case "$*" in
  "files":[{"path":"a.md","additions":1,"deletions":1,"changeType":"MODIFIED"},{"path":"dir/b.md","additions":2,"deletions":0,"changeType":"ADDED"}],
  "statusCheckRollup":[{"__typename":"CheckRun","conclusion":"SUCCESS","name":"guards","status":"COMPLETED","workflowName":"guards"},{"__typename":"CheckRun","conclusion":"SKIPPED","name":"extra","status":"COMPLETED"}],
  "commits":[{"committedDate":"2026-01-01T00:10:00Z"},{"committedDate":"2026-01-01T00:20:00Z"}],
- "comments":[{"id":"IC_1","isMinimized":false,"body":"<!-- pipeline-review-round 1 -->\nverdict"},
-             {"id":"IC_2","isMinimized":true,"body":"<!-- pipeline-review-round 0 -->\nold"},
+ "comments":[{"id":"IC_1","isMinimized":false,"authorAssociation":"OWNER","body":"<!-- pipeline-review-round 1 -->\nverdict"},
+             {"id":"IC_2","isMinimized":true,"authorAssociation":"OWNER","body":"<!-- pipeline-review-round 0 -->\nold"},
              {"id":"IC_3","isMinimized":false,"body":"unrelated comment"}]}
 JSON
     ;;

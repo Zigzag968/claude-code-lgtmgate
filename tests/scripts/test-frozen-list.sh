@@ -34,7 +34,7 @@ case "$1 $2" in
   "issue view") jq -c '{comments: .}' "$CF" ;;
   "issue comment")
     f=""; while [ $# -gt 0 ]; do [ "$1" = "--body-file" ] && f="$2"; shift; done
-    jq --rawfile b "$f" '. + [{body: $b}]' "$CF" > "$GHSTATE/comments.next" && mv "$GHSTATE/comments.next" "$CF" ;;
+    jq --rawfile b "$f" '. + [{author_association: "OWNER", authorAssociation: "OWNER", body: $b}]' "$CF" > "$GHSTATE/comments.next" && mv "$GHSTATE/comments.next" "$CF" ;;
   "api repos/{owner}/{repo}/issues/753/comments"|"api repos/acme/widgets/issues/753/comments")
     expr=""; while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && expr="$2"; shift; done
     jq -r "$expr" "$CF" ;;
@@ -154,7 +154,7 @@ LOOK1="$(printf '<!-- pipeline-frozen-list:issue-75 v=9 -->\nnot ours\n```json\n
 LOOK2="$(printf 'a note\n<!-- pipeline-frozen-list:issue-753 v=8 -->\n```json\n{"version":8,"items":[]}\n```\n')"
 LOOK3="$(printf '<!-- pipeline-frozen-list:issue-753 v=3 -->\nno block here\n')"
 for body in "$LOOK1" "$LOOK2" "$LOOK3"; do
-  jq --arg b "$body" '. + [{body: $b}]' "$GHSTATE/comments.json" > "$GHSTATE/comments.next" && mv "$GHSTATE/comments.next" "$GHSTATE/comments.json"
+  jq --arg b "$body" '. + [{author_association: "OWNER", authorAssociation: "OWNER", body: $b}]' "$GHSTATE/comments.json" > "$GHSTATE/comments.next" && mv "$GHSTATE/comments.next" "$GHSTATE/comments.json"
 done
 ( cd "$A/wt" && node "$FL" read 753 ) > "$A/read.out" 2>&1
 [ "$(wc -l < "$A/read.out" | tr -d ' ')" = 1 ] && ok "the read prints one line" || bad "the read prints one line ($(cat "$A/read.out"))"
@@ -267,7 +267,7 @@ const fs = require('fs')
 const filler = 'quotes " and backslashes \\ and a tilde ~ and café — and spaces; '
 const items = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, text: ('case ' + (i + 1) + ': ' + filler.repeat(3)).trim(), humanGate: false, expectedExit: 0, type: 'change', command: 'command grep -F "é — x" f' + (i + 1) }))
 const body = '<!-- pipeline-frozen-list:issue-753 v=1 -->\nAgent note\n\n```json\n' + JSON.stringify({ version: 1, items }) + '\n```\n'
-fs.writeFileSync(process.argv[2], JSON.stringify([{ body }]))
+fs.writeFileSync(process.argv[2], JSON.stringify([{ author_association: 'OWNER', body }]))
 fs.writeFileSync(process.argv[3], JSON.stringify(items))
 JS
 node "$A/paged-make.js" "$A/paged-comments.json" "$A/paged-items.json"

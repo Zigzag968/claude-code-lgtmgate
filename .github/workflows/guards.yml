@@ -251,6 +251,8 @@ jobs:
         run: bash tests/scripts/test-run-configured.sh
       - name: tick equivalence test
         run: bash tests/scripts/test-tick-equivalence.sh
+      - name: comment authors test
+        run: bash tests/scripts/test-comment-authors.sh
       - name: frozen acceptance list test
         run: bash tests/scripts/test-frozen-list.sh
       - name: frozen list page encoding test

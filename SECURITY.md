@@ -33,8 +33,9 @@ install it on a repository with anything sensitive in it:
 - **The proof replay runs the commands of the frozen acceptance list on the maintainer's machine.**
   `scripts/lead-merge.sh` runs them outside the harness sandbox, with the real `HOME` and `PATH` and, among
   the allowed variables, the GitHub token and the SSH agent socket (`docs/proof-replay.md`). The list is a
-  comment written from an agent's plan and is not authenticated: read it before you merge, as you would a
-  script you are about to run. The command boxes and `replayPrepare` also run the code of the pull request,
+  comment written from an agent's plan. It is read only from an account tied to the repository (owner,
+  organization member or collaborator) and is not authenticated beyond that: read it before you merge, as you
+  would a script you are about to run. The command boxes and `replayPrepare` also run the code of the pull request,
   with open network and your credentials: review the diff, not only the list.
   `scripts/ready-replay.sh` runs the same commands with the same access, before any merge order. Inside a
   harness sandbox it stays in it, and those commands also receive the proxy credentials and the credential

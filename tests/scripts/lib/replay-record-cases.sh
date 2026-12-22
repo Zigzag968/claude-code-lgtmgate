@@ -47,13 +47,13 @@ comments_json() {
   python3 - "$@" <<'PY'
 import json, sys
 out, review, entries = sys.argv[1], sys.argv[2], sys.argv[3:]
-comments = [{"id": 1, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "user": {"login": "lead"},
+comments = [{"id": 1, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z", "user": {"login": "lead"}, "author_association": "OWNER",
              "body": "<!-- pipeline-review-round pr=7 sha=%s -->\nLGTM\nevery box proven" % review}]
 for number, entry in enumerate(entries, 2):
     path, login, updated = entry.rsplit(":", 2)
     created = "2026-01-02T00:00:%02dZ" % number
     comments.append({"id": number, "created_at": created, "updated_at": created if updated == "same" else "2026-01-03T00:00:00Z",
-                     "user": {"login": login}, "body": open(path).read()})
+                     "user": {"login": login}, "author_association": "OWNER", "body": open(path).read()})
 json.dump(comments, open(out, "w"))
 PY
 }

@@ -56,11 +56,11 @@ GHEOF
   for kind in issue pr; do
     if [ "$kind" = "issue" ]; then FLAG="--number"; else FLAG="--pr"; fi
     MK='<!-- pipeline-reviewer-window pr=7 -->'
-    OUT="$(GH_COMMENTS='{"comments":[{"body":"hello"}]}' run_pw "$kind-comment" "$FLAG" 501 --marker "$MK" --body "$MK
+    OUT="$(GH_COMMENTS='{"comments":[{"authorAssociation":"OWNER","body":"hello"}]}' run_pw "$kind-comment" "$FLAG" 501 --marker "$MK" --body "$MK
 text")"
     ok=0; [ "$(res "$OUT")" = "written/-" ] && [ "$(one_line "$OUT")" = 1 ] && [ "$(read_first "$kind view" "$kind comment")" = 1 ] && ok=1
     check "pr-write.sh $kind-comment: read-before-write (view, then comment)" "$ok"
-    OUT="$(GH_COMMENTS="{\"comments\":[{\"body\":\"$MK\\ntext\"}]}" run_pw "$kind-comment" "$FLAG" 501 --marker "$MK" --body "$MK
+    OUT="$(GH_COMMENTS="{\"comments\":[{\"authorAssociation\":\"OWNER\",\"body\":\"$MK\\ntext\"}]}" run_pw "$kind-comment" "$FLAG" 501 --marker "$MK" --body "$MK
 text")"
     ok=0; [ "$(res "$OUT")" = "skipped/marker-present" ] && [ "$(no_call "$kind comment")" = 1 ] && ok=1
     check "pr-write.sh $kind-comment: skips when already applied (marker present, no comment call)" "$ok"
@@ -71,8 +71,8 @@ text")"
   done
 
   # [151] marker lookup past the 100-comment cap: the view serves 100 marker-less comments, REST serves 101
-  C100="$(node -e 'console.log(JSON.stringify({comments:Array.from({length:100},(_, i)=>({body:"c"+i}))}))')"
-  PAG="$(node -e 'const a=Array.from({length:100},(_, i)=>({body:"c"+i}));a.push({body:process.argv[1]+"\ntext"});a.forEach(o=>console.log(JSON.stringify(o)))' "$MK")"
+  C100="$(node -e 'console.log(JSON.stringify({comments:Array.from({length:100},(_, i)=>({authorAssociation:"OWNER",body:"c"+i}))}))')"
+  PAG="$(node -e 'const a=Array.from({length:100},(_, i)=>({author_association:"OWNER",body:"c"+i}));a.push({author_association:"OWNER",body:process.argv[1]+"\ntext"});a.forEach(o=>console.log(JSON.stringify(o)))' "$MK")"
   OUT="$(GH_COMMENTS="$C100" GH_PAGINATED="$PAG" run_pw issue-comment --number 501 --marker "$MK" --body "$MK
 text")"
   ok=0; [ "$(res "$OUT")" = "skipped/marker-present" ] && [ "$(no_call 'issue comment')" = 1 ] && [ -n "$(first_line 'api repos/o/r/issues/501/comments')" ] && ok=1

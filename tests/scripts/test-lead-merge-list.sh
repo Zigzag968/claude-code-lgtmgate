@@ -39,7 +39,7 @@ if branch:
     data["expectedBranchName"] = branch
 data.update({"items": items, "reasons": [], "diff": {"kept": [], "changed": [], "added": []}})
 body = "<!-- pipeline-frozen-list:issue-%s v=%s -->\nAgent note: the list.\n\n```json\n%s\n```\n" % (issue, version, json.dumps(data))
-json.dump([{"id": int(version) * 100, "created_at": created, "updated_at": updated, "body": body}], open(out, "w"))
+json.dump([{"id": int(version) * 100, "created_at": created, "updated_at": updated, "author_association": "OWNER", "body": body}], open(out, "w"))
 PY
 }
 mkbody() { # <file> <closes-issue|-> <box-line>...: a PR body with an acceptance block
@@ -69,21 +69,21 @@ mklist "$BASE/bad1.json" 9 1 "$BAD_ITEMS"
 
 if sect verdict; then
   LM_BRANCH=""; D="$(setup v-changes)"; H="$(head_of "$D")"
-  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nok"}][{"id":2,"created_at":"2026-01-02T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREQUIRED_CHANGES\\nfix it"}]\n' "$H" "$H" > "$D/comments.json"; : > "$D/comments.keep"
+  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM\\nok"}][{"id":2,"created_at":"2026-01-02T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREQUIRED_CHANGES\\nfix it"}]\n' "$H" "$H" > "$D/comments.json"; : > "$D/comments.keep"
   run "$D" "$BASE/plain.md"; rc=$?
   refused "verdict: REQUIRED_CHANGES posted after an older LGTM refuses" "'changes', not LGTM"
   D="$(setup v-regression)"; H="$(head_of "$D")"
-  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREGRESSION_DETECTED\\nboom"}]\n' "$H" > "$D/comments.json"; : > "$D/comments.keep"
+  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREGRESSION_DETECTED\\nboom"}]\n' "$H" > "$D/comments.json"; : > "$D/comments.keep"
   run "$D" "$BASE/plain.md"; rc=$?
   refused "verdict: REGRESSION_DETECTED refuses" "'regression', not LGTM"
   D="$(setup v-unknown)"; H="$(head_of "$D")"
-  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nlooks fine to me\\nok"}]\n' "$H" > "$D/comments.json"; : > "$D/comments.keep"
+  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nlooks fine to me\\nok"}]\n' "$H" > "$D/comments.json"; : > "$D/comments.keep"
   run "$D" "$BASE/plain.md"; rc=$?
   refused "verdict: a first line that names no verdict refuses" "'unknown', not LGTM"
   D="$(setup v-lgtm)"; run "$D" "$BASE/plain.md"; rc=$?
   merged "verdict: a fresh LGTM on the head passes"
   D="$(setup v-ready)"; H="$(head_of "$D")"
-  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\n\\n✅ **Ready to merge** (re-attested on the squashed head)\\nsame tree"}]\n' "$H" > "$D/comments.json"; : > "$D/comments.keep"
+  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\n\\n✅ **Ready to merge** (re-attested on the squashed head)\\nsame tree"}]\n' "$H" > "$D/comments.json"; : > "$D/comments.keep"
   run "$D" "$BASE/plain.md"; rc=$?
   merged "verdict: the squash note first line (Ready to merge) reads as LGTM"
   # the tick state of the body never enters the verdict: a comments list with LGTM reads lgtm whatever the body holds
@@ -99,7 +99,7 @@ if sect verdict-not-ready; then
     python3 - "$D/comments.json" "$H" "$2" <<'PY'
 import json, sys
 body = "<!-- pipeline-review-round pr=7 sha=%s -->\n%s\nok" % (sys.argv[2], sys.argv[3])
-json.dump([{"id": 1, "created_at": "2026-01-01T00:00:00Z", "body": body}], open(sys.argv[1], "w"))
+json.dump([{"id": 1, "created_at": "2026-01-01T00:00:00Z", "author_association": "OWNER", "body": body}], open(sys.argv[1], "w"))
 PY
     : > "$D/comments.keep"; run "$D" "$BASE/plain.md"; rc=$?
   }
@@ -121,7 +121,7 @@ if sect verdict-attribution; then
     python3 - "$D/comments.json" "$H" "$@" <<'PY'
 import json, sys
 body = "\n".join(["<!-- pipeline-review-round pr=7 sha=%s -->" % sys.argv[2]] + sys.argv[3:])
-json.dump([{"id": 1, "created_at": "2026-01-01T00:00:00Z", "body": body}], open(sys.argv[1], "w"))
+json.dump([{"id": 1, "created_at": "2026-01-01T00:00:00Z", "author_association": "OWNER", "body": body}], open(sys.argv[1], "w"))
 PY
     : > "$D/comments.keep"; run "$D" "$BASE/plain.md"; rc=$?
   }
@@ -158,14 +158,14 @@ PY
 import json, sys
 marker = "<!-- pipeline-review-round pr=7 sha=%s -->" % sys.argv[2]
 bodies = [marker + "\nLGTM", "\n".join([marker, sys.argv[3], "", sys.argv[4]])]
-json.dump([{"id": i, "created_at": "2026-01-0%dT00:00:00Z" % i, "body": b} for i, b in enumerate(bodies, 1)], open(sys.argv[1], "w"))
+json.dump([{"id": i, "created_at": "2026-01-0%dT00:00:00Z" % i, "author_association": "OWNER", "body": b} for i, b in enumerate(bodies, 1)], open(sys.argv[1], "w"))
 PY
   : > "$D/comments.keep"; run "$D" "$BASE/plain.md"; rc=$?
   refused "verdict-attribution: a newer attributed 'Changes requested' wins over an older LGTM" "'changes', not LGTM"
   # the marker must stay the first line: a note above it makes the comment no review at all
   # shellcheck source=../../scripts/lib/review-check.sh
   . "$ROOT/scripts/lib/review-check.sh"
-  got="$(printf '[{"body":"%s\\n<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM"}]\n' "$SHORT" "$H" | review_verdict_state 7 2>&1)"
+  got="$(printf '[{"author_association":"OWNER","body":"%s\\n<!-- pipeline-review-round pr=7 sha=%s -->\\nLGTM"}]\n' "$SHORT" "$H" | review_verdict_state 7 2>&1)"
   [ "$got" = none ] && ok "verdict-attribution: a note above the marker reads none" || bad "verdict-attribution: note above the marker ($got)"
 fi
 
@@ -228,7 +228,7 @@ if sect link-forced; then
   merged "link-forced: a forced branch with a conforming list merges"
   # the verdict applies to it as it does to every pull request
   LM_BRANCH=custom/x; D="$(setup f-verdict)"; mkdir -p "$D/issues"; cp "$BASE/f-good.json" "$D/issues/9.comments"; H="$(head_of "$D")"
-  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREQUIRED_CHANGES\\nfix it"}]\n' "$H" > "$D/comments.json"; : > "$D/comments.keep"
+  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER","body":"<!-- pipeline-review-round pr=7 sha=%s -->\\nREQUIRED_CHANGES\\nfix it"}]\n' "$H" > "$D/comments.json"; : > "$D/comments.keep"
   run "$D" "$BASE/linked.md"; rc=$?; LM_BRANCH=""
   refused "link-forced: the verdict applies to a forced-branch pull request" "'changes', not LGTM"
   mklist "$BASE/f-other.json" 9 1 "$BAD_ITEMS" other/y
@@ -476,7 +476,7 @@ JS
   mkdir -p "$BASE/pub/bin"
   cat > "$BASE/pub/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
-node -e 'process.stdout.write(JSON.stringify(require("fs").readFileSync(process.env.PUB_BODY, "utf8")) + "\n")'
+node -e 'process.stdout.write(JSON.stringify({ author_association: "OWNER", body: require("fs").readFileSync(process.env.PUB_BODY, "utf8") }) + "\n")'
 FAKE
   chmod +x "$BASE/pub/bin/gh"
   PATH="$BASE/pub/bin:$PATH" PUB_BODY="$BASE/pub/with.txt" node "$ROOT/templates/frozen-list.cjs" read 9 > "$BASE/pub/read-with.out" 2>&1
@@ -514,7 +514,7 @@ JS
   WANT="$(node "$E/engine.js" "$ROOT" "$E")"
   R2='{"issueType":"bug","paths":["workflows/"],"fixtureDir":"fixtures/incidents"}'
   comments_of() { # <rendered> <out>: one page holding the rendered comment
-    node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],JSON.stringify([{id:1,created_at:"2025-12-31T00:00:00Z",updated_at:"2025-12-31T00:00:00Z",body:fs.readFileSync(process.argv[1],"utf8")}]))' "$1" "$2"
+    node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],JSON.stringify([{id:1,created_at:"2025-12-31T00:00:00Z",updated_at:"2025-12-31T00:00:00Z",author_association:"OWNER",body:fs.readFileSync(process.argv[1],"utf8")}]))' "$1" "$2"
   }
   render with.md '' fixtures/incidents && render without.md || bad "engine-list: the renderer failed"
   comments_of "$E/with.md" "$E/with.json"; comments_of "$E/without.md" "$E/without.json"
