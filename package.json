@@ -8,7 +8,7 @@
   "devDependencies": {
     "@ls-lint/ls-lint": "2.3.2",
     "eslint": "10.17.0",
-    "eslint-plugin-unicorn": "80.0.0",
+    "eslint-plugin-unicorn": "81.0.2",
     "shellcheck": "4.1.0"
   },
   "scripts": {
