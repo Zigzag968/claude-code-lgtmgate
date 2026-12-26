@@ -24,6 +24,8 @@
     "format": "<format command/instruction>"
   },
   "ciChecks": ["<check1>", "<check2>"],
+  "replayPrepare": "",
+  "testPaths": [],
   "regressionGuard": {
     "testGlob": "<test dirs/glob>",
     "testFnPattern": "<ex: func test>",

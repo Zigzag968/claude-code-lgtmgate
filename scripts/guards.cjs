@@ -575,7 +575,7 @@ function checkConsumerReference() {
   if (baseText === null && !originResolves()) { bad(`FAIL: consumer-reference: cannot read base ${CONSUMER_BASELINE} (origin/main not resolvable) - run 'git fetch origin main' first`); return }
   if (baseText === null) out('SKIP: consumer-reference baseline-vs-origin (no base baseline)')
   const names = consumerReference.extractNames(ROOT)
-  const found = consumerReference.problems({ names, rows: consumerReference.parseReference(reference), baseline, baseBaseline: baseText === null ? null : parseJsonOr(baseText) || {} })
+  const found = consumerReference.problems({ names, rows: consumerReference.parseReference(reference), baseline, baseBaseline: baseText === null ? null : parseJsonOr(baseText) || {} }).concat(consumerReference.bareMergeCommands(reference))
   if (found.length) { for (const problem of found) bad(problem); return }
   const total = Object.values(names).reduce((sum, list) => sum + list.length, 0)
   const gaps = Object.values(baseline).reduce((sum, list) => sum + list.length, 0)

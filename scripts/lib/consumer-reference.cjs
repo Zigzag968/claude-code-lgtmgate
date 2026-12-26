@@ -131,6 +131,13 @@ function parseReference(markdown) {
   return families
 }
 
+// A consumer has no scripts/lead-merge.sh, so a remedy never tells them to run that path: it is `<plugin>/scripts/lead-merge.sh`.
+function bareMergeCommands(markdown) {
+  return markdown.split('\n').flatMap((line, index) => (/\b([Rr]un|through) `scripts\/lead-merge\.sh/.test(line)
+    ? [`FAIL: consumer-reference: line ${index + 1} tells a consumer to run scripts/lead-merge.sh, write <plugin>/scripts/lead-merge.sh (${REFERENCE_PATH})`]
+    : []))
+}
+
 // One message per failure. `names` and `baseline` map a family key to a list; `rows` maps a heading to its rows;
 // `baseBaseline` is the baseline on origin/main (null when it does not exist there yet: nothing to compare with).
 function problems({ names, rows, baseline, baseBaseline }) {
@@ -155,4 +162,4 @@ function problems({ names, rows, baseline, baseBaseline }) {
   return found
 }
 
-module.exports = { REFERENCE_PATH, FAMILIES, PREREQUISITES_HEADING, extractNames, extractConfig, parseReference, problems }
+module.exports = { REFERENCE_PATH, FAMILIES, PREREQUISITES_HEADING, extractNames, extractConfig, parseReference, problems, bareMergeCommands }

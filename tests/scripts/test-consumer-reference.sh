@@ -50,6 +50,10 @@ if [ "$rc" -eq 0 ] && has 'PASS: consumer-reference: ' && has ", $gaps baseline 
 fresh c2; drop_row c2 folder-absent; run c2
 if [ "$rc" -ne 0 ] && has "FAIL: consumer-reference: Assembler refusals 'folder-absent' has no row and is not in the baseline"; then ok "2 a name without a row fails and is named"; else bad "2 rc=$rc $(cat "$TMP/out")"; fi
 
+# 2b a remedy that tells a consumer to run a path only the engine repository holds
+fresh c2b; echo 'Then run `scripts/lead-merge.sh <N>` again.' >> "$TMP/c2b/docs/consumer-reference.md"; run c2b
+if [ "$rc" -ne 0 ] && has "tells a consumer to run scripts/lead-merge.sh"; then ok "2b a bare merge script command fails"; else bad "2b rc=$rc $(cat "$TMP/out")"; fi
+
 # 3 a row for a name the code does not emit
 fresh c3
 node -e 'const fs=require("fs");const p=process.argv[1];const t=fs.readFileSync(p,"utf8");fs.writeFileSync(p,t.replace("## Other reasons","| `ghost-reason` | nowhere | nothing | nothing to do |\n\n## Other reasons"))' "$TMP/c3/docs/consumer-reference.md"
