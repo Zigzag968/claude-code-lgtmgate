@@ -307,6 +307,52 @@ ok13="false"
 assert_case "#814 one exclude entry per unmatched link, none for an ignored or disallowed dst" "$ok13" \
   "lines=$count13 (want 1), ignored_adds_none=$ignored13, nested_and_env_clean=$clean13, prior_line_kept=$newline13, warned=$warned13, glob_not_written=$noglob13"
 
+# --- #1011 a failed .env link fails provisioning unless preflight.envSymlink=ignore --------
+#
+# `ln` is stubbed on PATH: exit 1 (refused), or exit 0 creating nothing (unverified).
+
+stub_fail="$(mktemp -d -p "$FIXTURE_ROOT" "provision-ln-fail.XXXXXX")"
+stub_noop="$(mktemp -d -p "$FIXTURE_ROOT" "provision-ln-noop.XXXXXX")"
+printf '#!/bin/sh\nexit 1\n' > "$stub_fail/ln"
+printf '#!/bin/sh\nexit 0\n' > "$stub_noop/ln"
+chmod +x "$stub_fail/ln" "$stub_noop/ln"
+
+pair14="$(new_git_pair)"
+main14="${pair14% *}"; wt14="${pair14#* }"
+echo "FAKE=1" > "$main14/.env"
+out14a="$(PATH="$stub_fail:$PATH" bash "$PROVISION" "$wt14" 2>&1)"
+exit14a=$?
+PATH="$stub_noop:$PATH" bash "$PROVISION" "$wt14" >/dev/null 2>&1
+exit14b=$?
+out14c="$(PATH="$stub_fail:$PATH" bash "$PROVISION" "$wt14" --soft .env .env 2>&1)"
+exit14c=$?
+missing14="$(bool bash -c 'printf "%s" "$1" | grep -q "^MISSING-SRC "' _ "$out14a")"
+code14a="$(bool bash -c 'printf "%s" "$1" | grep -q "^ENV-LINK-FAILED:"' _ "$out14a")"
+code14c="$(bool bash -c 'printf "%s" "$1" | grep -q "^ENV-LINK-FAILED:"' _ "$out14c")"
+nolink14="$(bool test ! -L "$wt14/.env")"
+ok14="false"
+[ "$exit14a" -eq 2 ] && [ "$exit14b" -eq 2 ] && [ "$exit14c" -eq 2 ] && [ "$missing14" = "true" ] \
+  && [ "$code14a" = "true" ] && [ "$code14c" = "true" ] && [ "$nolink14" = "true" ] && ok14="true"
+assert_case "#1011 failed .env link exits 2" "$ok14" \
+  "failing=$exit14a no-op=$exit14b soft=$exit14c (want 2), missing_src=$missing14, code=$code14a/$code14c, no_link=$nolink14"
+
+pair15="$(new_git_pair)"
+main15="${pair15% *}"; wt15="${pair15#* }"
+echo "FAKE=1" > "$main15/.env"
+mkdir -p "$main15/cache"
+PATH="$stub_fail:$PATH" PROVISION_ENV_SYMLINK=ignore bash "$PROVISION" "$wt15" >/dev/null 2>&1
+exit15a=$?
+PATH="$stub_fail:$PATH" PROVISION_ENV_SYMLINK=forbidden bash "$PROVISION" "$wt15" --soft cache cache >/dev/null 2>&1
+exit15b=$?
+bash "$PROVISION" "$wt15" >/dev/null 2>&1
+out15c="$(PATH="$stub_fail:$PATH" bash "$PROVISION" "$wt15" 2>&1)"
+exit15c=$?
+linked15="$(bool bash -c 'printf "%s" "$1" | grep -q "^LINKED \.env "' _ "$out15c")"
+ok15="false"
+[ "$exit15a" -eq 0 ] && [ "$exit15b" -eq 0 ] && [ "$exit15c" -eq 0 ] && [ "$linked15" = "true" ] && ok15="true"
+assert_case "#1011 failed link tolerated" "$ok15" \
+  "ignore=$exit15a soft non-.env=$exit15b existing link=$exit15c (want 0), linked_line=$linked15"
+
 # --- summary -------------------------------------------------------------
 
 status="ok"

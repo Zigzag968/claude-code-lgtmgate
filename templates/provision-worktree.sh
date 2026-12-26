@@ -37,16 +37,19 @@
 #   explicit pair with dst=".env", in which case the caller's (hard) pair wins.
 #
 # Env var: PROVISION_ENV_SYMLINK=required|forbidden|ignore (default: required,
-#   claude-agent-pipeline#72). Only 'forbidden' has an effect: it skips the IMPLICIT
-#   ".env" link above so provisioning doesn't fight preflight.envSymlink=forbidden
-#   (workflows/deliver-pipeline.js), which asserts NO ".env" symlink is present. An
-#   explicit argv dst=".env" pair is unaffected — it always wins.
+#   claude-agent-pipeline#72). 'forbidden' skips the IMPLICIT ".env" link above so
+#   provisioning doesn't fight preflight.envSymlink=forbidden
+#   (workflows/deliver-pipeline.js), which asserts NO ".env" symlink is present; an
+#   explicit argv dst=".env" pair is still linked. Unless the value is 'ignore', a link
+#   to dst=".env" (implicit or explicit, hard or soft) that cannot be created or verified
+#   for an existing source fails the run (#1011). An absent soft source still only warns.
 #
 # Exit codes:
 #   0 — every HARD link created (or none configured); SOFT misses only warn.
 #   1 — usage error: bad/missing worktree path, not a git worktree, odd arg
 #       count before or after `--soft`, or worktree resolves to MAIN itself (never self-link).
-#   2 — at least one HARD source was missing, rejected, or failed to link — see stderr.
+#   2 — at least one HARD source was missing, rejected, or failed to link, or the ".env" link
+#       failed (see PROVISION_ENV_SYMLINK) — see stderr.
 #
 # stdout (first line on every path, then one line per successfully created link):
 #   PROVISION-VERSION:2                      — output format version (#82); a script without
@@ -60,6 +63,7 @@
 #   MISSING-SRC <abs path> (source escapes MAIN)     — src dir containment reject
 #   MISSING-SRC <abs path> (link escapes MAIN)       — src is itself a symlink whose
 #                                                       target escapes MAIN
+#   ENV-LINK-FAILED: <message>              — the .env link failed and is fatal (#1011)
 #   PROVISION-FAILED: <n> link(s)           — summary, only printed on exit 2
 #   WARN link not excluded from git: <dst>  — the created link could not be added to info/exclude (#814),
 #                                             never fails the run
@@ -229,10 +233,10 @@ argv_n=${#argv_dsts[@]}
 
 # PROVISION_ENV_SYMLINK (claude-agent-pipeline#72) — env var seam, not an argv flag (keeps
 # the positional <src> <dst> pair contract untouched). Mirrors workflows/deliver-pipeline.js's
-# preflight.envSymlink enum ('required' default here matches that config default). Only
-# 'forbidden' has an effect: it skips the IMPLICIT .env link below. An EXPLICIT argv pair
-# targeting dst=".env" is caller-authored and always wins regardless of this var — see
-# has_explicit_env below, unchanged.
+# preflight.envSymlink enum ('required' default here matches that config default).
+# 'forbidden' skips the IMPLICIT .env link below; 'ignore' tolerates a failed .env link (#1011).
+# An EXPLICIT argv pair targeting dst=".env" is caller-authored and always wins over the
+# implicit one — see has_explicit_env below.
 PROVISION_ENV_SYMLINK="${PROVISION_ENV_SYMLINK:-required}"
 
 has_explicit_env=0
@@ -386,12 +390,18 @@ while [ "$k" -lt "$final_n" ]; do
   # link atomically instead.
   # Verify via src_exists too — the destination path can match the same
   # sandbox-denied filenames as the source (e.g. "<worktree>/.env").
-  if ln -sfn "$abs_src" "$abs_dst" 2>/dev/null && src_exists "$abs_dst"; then
+  # A link that is already right is not recreated: a sandbox may refuse `ln` on that name (#1011).
+  if { [ "$(readlink "$abs_dst" 2>/dev/null)" = "$abs_src" ] || ln -sfn "$abs_src" "$abs_dst" 2>/dev/null; } && src_exists "$abs_dst"; then
     echo "LINKED $dst -> $abs_src"
     keep_out_of_git "$dst"
   else
     echo "MISSING-SRC $abs_src (link creation/verification failed)" >&2
-    if [ "$hard" -eq 1 ]; then
+    fatal="$hard"
+    if [ "$dst" = ".env" ] && [ "$PROVISION_ENV_SYMLINK" != "ignore" ]; then
+      echo "ENV-LINK-FAILED: the .env link was not created or verified (preflight.envSymlink=$PROVISION_ENV_SYMLINK); see docs/consumer-reference.md, entry provision-failed" >&2
+      fatal=1
+    fi
+    if [ "$fatal" -eq 1 ]; then
       missing+=("$abs_src")
     fi
   fi
