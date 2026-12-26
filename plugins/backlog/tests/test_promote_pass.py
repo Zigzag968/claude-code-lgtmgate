@@ -73,10 +73,11 @@ class PassBase(_support.ApplyBase):
     def state(self):
         return json.loads(self.paths()[0].read_text())["issues"]
 
-    def run_pass(self, specs, argv=(), now=DAY1, cfg=None, **kw):
+    def run_pass(self, specs, argv=(), now=DAY1, cfg=None, labels=None, **kw):
         cfg = cfg or self.cfg
         issues, rest = world(*specs)
-        runner = PassRunner(issues=issues, rest_issues=rest, labels=list(_support.APPLY_LIVE_LABELS), **kw)
+        runner = PassRunner(issues=issues, rest_issues=rest,
+                            labels=list(_support.APPLY_LIVE_LABELS if labels is None else labels), **kw)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = bpp.main(list(argv), cfg, gh=Gh(cfg, runner=runner, max_calls=200), apply_runner=runner, now=now,
@@ -115,6 +116,7 @@ class TestSeasoning(PassBase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.digest(out)["promoted"], [1])
         self.assertEqual(len(runner.writes()), 2)  # set: add status:ready, then remove status:inbox
+        self.assertIn("status:ready", " ".join(" ".join(c) for c in runner.writes()))
         lines = [json.loads(l) for l in self.paths()[1].read_text().splitlines()]
         self.assertEqual([l["status"] for l in lines], ["intent", "applied"])
         self.assertEqual(lines[0]["reason"], "promote-pass")
@@ -394,6 +396,37 @@ class TestNative(PassBase):
         self.assertEqual(rc, 0)
         d = self.digest(buf.getvalue())
         self.assertEqual((d["scanned"], d["recorded"]), (1, [{"issue": 1, "reason": "first-seen"}]))
+
+    def test_native_apply_writes_the_ready_status(self):
+        cfg = self.make_cfg(extra="promotion: checked\nstatus_source: native\n")
+        issues, rest = world((1, ("type:feature", "size:S", "exec:agent"), BODY, STALE, "someone"))
+        rest[0]["status"] = {"id": 1, "name": "Backlog"}
+        runner = PassRunner(issues=issues, rest_issues=rest, labels=list(_support.APPLY_LIVE_LABELS),
+                            native_statuses={1: "Backlog"},
+                            statuses=[{"id": 1, "name": "Backlog", "category": "x"},
+                                      {"id": 2, "name": "Todo", "category": "y"}])
+        for now in (DAY1, DAY2):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = bpp.main(["--apply"], cfg, gh=Gh(cfg, runner=runner, max_calls=200), apply_runner=runner, now=now,
+                              set_gh=lambda: Gh(cfg, runner=runner))
+            self.assertEqual(rc, 0, buf.getvalue())
+        self.assertEqual(self.digest(buf.getvalue())["promoted"], [1])
+        writes = runner.status_writes()
+        self.assertEqual(len(writes), 1)
+        self.assertIn("status=Todo", writes[0])
+
+
+class TestMappedReady(PassBase):
+    def test_apply_writes_the_mapped_ready_value(self):
+        cfg = self.make_cfg(extra="promotion: checked\nlabels:\n  status: [inbox, needs-info, dev-ready]\n"
+                                  "roles:\n  ready: dev-ready\n")
+        live = _support.APPLY_LIVE_LABELS + ["status:dev-ready"]
+        self.run_pass([good(1)], ["--apply"], cfg=cfg, labels=live)
+        rc, out, runner = self.run_pass([good(1)], ["--apply"], now=DAY2, cfg=cfg, labels=live)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.digest(out)["promoted"], [1])
+        self.assertIn("status:dev-ready", " ".join(" ".join(c) for c in runner.writes()))
 
 
 class TestGhReads(PassBase):

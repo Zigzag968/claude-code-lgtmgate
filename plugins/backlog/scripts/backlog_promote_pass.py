@@ -3,7 +3,7 @@
 Dry run unless `--apply`. The pass lists the open inbox issues with REST only (never GraphQL), and for each one
 asks the same deterministic check as `set` (`backlog_promote.check_promotion`) plus two conditions of its own:
 the issue carries an agent executor label, and no open pull request names it. The promotion itself is the
-existing `set --status ready --apply` code path (journal line before the write, mode gate unchanged): this module
+existing `set --status <ready role> --apply` code path (journal line before the write, mode gate unchanged): this module
 writes no label and no status by itself. It never promotes in mode `off` or `propose`, and never sets `nightly`
 (no path of the plugin does).
 
@@ -86,7 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Promote the qualified inbox issues to ready through `set` (dry run unless --apply). Needs "
         "`promotion: checked`; --apply needs mode write-supervised or free and `repo:`.",
     )
-    parser.add_argument("--apply", action="store_true", help="write (state file, then `set --status ready --apply`)")
+    parser.add_argument("--apply", action="store_true", help="write (state file, then `set --status <ready role> --apply`)")
     parser.add_argument("--format", choices=("both", "text", "json"), default="both", help="digest format (default both)")
     parser.add_argument("--repo", help="OWNER/NAME: an assertion that must match `repo:` of the config, never a selector")
     return parser
@@ -226,11 +226,12 @@ def _author_codes(gh, entry: dict, actor: Optional[str], day: str, touched: Set[
 
 
 def _promote_one(cfg, number: int, set_gh, apply_runner) -> Tuple[bool, str]:
-    """`set --status ready --apply` of one issue; (ok, last printed line)."""
+    """`set --status <ready role> --apply` of one issue; (ok, last printed line)."""
+    ready = cfg.role_label("ready").partition(":")[2]
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         rc = backlog_set.main(
-            ["--issue", str(number), "--status", "ready", "--apply", "--reason", REASON],
+            ["--issue", str(number), "--status", ready, "--apply", "--reason", REASON],
             cfg, gh=set_gh() if set_gh else None, apply_runner=apply_runner,
         )
     lines = [line for line in out.getvalue().splitlines() if line.strip()]
