@@ -35,7 +35,7 @@ LM_REPLAY_NAMES=""
 lm_replay_remedy() {
   case "$1" in
     replay-sandbox) echo "run it outside the harness sandbox: from a terminal, or from a Bash call the maintainer lets run outside the sandbox" ;;
-    replay-config) echo "fix the key in .claude/pipeline.config.json on the default branch" ;;
+    replay-config) echo "fix the key in .claude/pipeline.config.json on the default branch, or on the base branch when the line above names it" ;;
     replay-disk) echo "free at least 2 GiB where TMPDIR points" ;;
     replay-network)
       if [ -n "${SANDBOX_RUNTIME:-}" ]; then
@@ -111,6 +111,16 @@ lm_replay_preflight() {
   node "$SCRIPT_DIR/lib/list-check.cjs" list "$LM_ISSUE" "$lm_tmp/issue-$LM_ISSUE.json" "$r2" "$lm_tmp/rendered.txt" > "$lm_tmp/list.json" \
     || die "the frozen list of issue #$LM_ISSUE cannot be read for the replay; nothing bumped, nothing merged"
   lm_replay_stray "$body" # the PR body read by the caller (step 1)
+}
+
+# lm_replay_base_keys (#1022): after LM_BASE_SHA is set, before any push. The keys the default branch leaves unset, among
+# replayPrepare and testPaths, come from the base commit of the pull request (replay-base-keys.cjs), never from its branch.
+lm_replay_base_keys() {
+  [ "$LM_BASE" != "$LM_DEFAULT" ] || return 0
+  git show "$LM_BASE_SHA:.claude/pipeline.config.json" > "$lm_tmp/base-keys.json" 2>/dev/null || return 0
+  node "$SCRIPT_DIR/lib/proof-replay.cjs" config "$lm_tmp/base-keys.json" < "$lm_tmp/default-config.json" > "$lm_tmp/settings.json" 2> "$lm_tmp/settings.err" \
+    || lm_replay_refuse replay-config "$(head -n 1 "$lm_tmp/settings.err") (origin/$LM_BASE)" 3 # the default branch passed the preflight
+  cat "$lm_tmp/settings.err" >&2
 }
 
 # the merge gate on the ticked body: no box may stay open, the one rendered line of a waived fixture box apart

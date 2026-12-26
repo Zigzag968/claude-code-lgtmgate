@@ -4,7 +4,7 @@ For a pull request linked to an issue, the commands of the issue's frozen accept
 
 ## Order
 
-1. Before any push: refuse inside a detected harness sandbox, read the replay keys from the default branch, read the frozen list, check that every id box of the pull request body is a line of the list (same id, tag and text, each list line once).
+1. Before any push: refuse inside a detected harness sandbox, read the replay keys (Where the keys come from), read the frozen list, check that every id box of the pull request body is a line of the list (same id, tag and text, each list line once).
 2. Merge the base of the pull request into the branch, bump, push.
 3. Rewrite the acceptance block of the pull request body from the list, command boxes unticked. A human gate keeps its tick when its id and text are identical. The body id boxes are checked against the list before every rewrite. Then read the pull request comments again: a valid replay record (below) stands for steps 4 to 8, so no command runs and no comment is posted.
 4. Make a full clone of `origin` in a temporary folder (2 GiB free required), fetch the base as `origin/<base>`, check out the pushed SHA, run `replayPrepare`.
@@ -16,6 +16,19 @@ For a pull request linked to an issue, the commands of the issue's frozen accept
 10. Read the base tip again.
 11. Tick the proven boxes. The ticked body is checked by the merge gate before it is written: no box may stay open, the waived fixture line apart (`replay-body`).
 12. Merge the replayed head.
+
+## Where the keys come from
+
+The keys are read from `.claude/pipeline.config.json`:
+
+| key | default branch | base branch of the pull request | pull request branch |
+|---|---|---|---|
+| `replayPrepare`, `testPaths` | wins when set | used when the default branch leaves it unset (absent, blank or empty) | never read |
+| `replayEnv`, `replayPath`, `replayTimeout` | read | never read | never read |
+
+The base values are those of the base commit merged into the head (a resumed slice keeps its pinned base). The replay comment and the output of the run name the keys taken from the base, and those of the base ignored because the default branch sets another value.
+
+Limit: when the default branch leaves a key unset, whoever can push to the base branch without review chooses a command the replay runs with the maintainer's access. Set `replayPrepare` and `testPaths` on the default branch to close this, or protect the base branch.
 
 ## Replay record
 

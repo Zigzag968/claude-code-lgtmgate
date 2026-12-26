@@ -57,6 +57,46 @@ case_config() {
   check_that "config: nothing pushed" test ! -s "$D/pushes"
 }
 
+# base_config <name> <default json> <develop json>: a pull request whose base is develop, both configurations set
+base_config() {
+  rsetup "$1"; rcfg "$2"
+  git --git-dir="$D/origin.git" branch -q develop main
+  rmain .claude/pipeline.config.json "$3" develop
+}
+
+case_config_base() {
+  local on_develop='{"replayPrepare": "echo base-prep > prep.txt", "testPaths": ["tests/"], "replayEnv": ["BASE_SECRET"]}' out
+  base_config config-base '{"replayPrepare": "", "testPaths": []}' "$on_develop"
+  rlist 'change|0|bash t.sh' 'non-regression|0|test "$(cat prep.txt)" = base-prep' 'non-regression|0|test -z "${BASE_SECRET:-}"'; rbody
+  RUN_ENV="FAKE_BASE=develop BASE_SECRET=1" rrun
+  expect_merge "config-base: the keys the default branch leaves unset come from the base, replayEnv does not"
+  check_that "config-base: the comment names the keys of the base" said 'Replay keys taken from the base branch (unset on the default branch): replayPrepare, testPaths'
+  check_that "config-base: testPaths of the base overlays the old version" said 'Old version: base overlaid with testPaths (tests/)'
+  base_config config-default-wins '{"replayPrepare": "echo main-prep > prep.txt"}' '{"replayPrepare": "exit 4"}'
+  rlist 'change|0|bash t.sh' 'non-regression|0|test "$(cat prep.txt)" = main-prep'; rbody
+  RUN_ENV="FAKE_BASE=develop" rrun
+  expect_merge "config-base: the default branch wins over the base"
+  check_that "config-base: the comment names the ignored key" said 'Replay keys of the base branch ignored (the default branch sets them): replayPrepare'
+  base_config config-base-type '{}' '{"replayPrepare": 4}'
+  rlist 'change|0|bash t.sh'; rbody
+  RUN_ENV="FAKE_BASE=develop" rrun
+  expect_refusal "config-base: a wrong type on the base refuses before any push" replay-config 3
+  check_that "config-base: the refusal gives the cause and names the base only" has 'REFUSED replay-config: replayPrepare must be a string (origin/develop)'
+  check_that "config-base: nothing pushed" test ! -s "$D/pushes"
+  rsetup config-branch; rcfg '{}'
+  ( cd "$D/work" && git fetch -q origin && git merge -q --no-edit origin/main ) >/dev/null 2>&1
+  rbranch .claude/pipeline.config.json '{"replayPrepare": "exit 4"}'
+  git --git-dir="$D/origin.git" branch -q develop main
+  rlist 'change|0|bash t.sh'; rbody
+  RUN_ENV="FAKE_BASE=develop" rrun
+  expect_merge "config-base: a value set only on the pull request branch is ignored"
+  printf 'not json' > "$D/broken.json"
+  printf '{}' | node "$ROOT/scripts/lib/proof-replay.cjs" config "$D/broken.json" > /dev/null 2>&1; rc=$?
+  check_that "config-base: an unreadable base refuses when a key would come from it" test "$rc" -eq 1
+  out="$(printf '{"replayPrepare": "true", "testPaths": ["t"]}' | node "$ROOT/scripts/lib/proof-replay.cjs" config "$D/broken.json" 2>/dev/null)"; rc=$?
+  check_that "config-base: an unreadable base is not read when the default sets both keys" test "$rc:$out" = '0:{"replayPrepare":"true","replayEnv":[],"replayTimeout":600,"testPaths":["t"],"replayPath":[]}'
+}
+
 case_hollow() {
   local count
   rsetup hollow; count="$D/count"

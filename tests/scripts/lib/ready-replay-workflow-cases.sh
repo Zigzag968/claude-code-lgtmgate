@@ -138,6 +138,16 @@ case_ready_empty_prepare() {
   expect_ready_refusal "empty-prepare: control, a replayPrepare keeps replay-red" 'ready-replay: REFUSED replay-red: box ac:1' 1
 }
 
+# ---- base-keys (#1022): the ready replay reads the unset keys on the base of the pull request --
+case_ready_base_keys() {
+  qsetup base-keys; rlist 'change|0|bash t.sh' 'non-regression|0|test -f prep.txt'; rbody
+  git --git-dir="$D/origin.git" branch -q develop main
+  rmain .claude/pipeline.config.json '{"replayPrepare": "echo x > prep.txt"}' develop
+  RUN_ENV="FAKE_BASE=develop" qrun
+  expect_ready "base-keys: replayPrepare of the base runs when the default branch sets none"
+  check_that "base-keys: the comment names the key of the base" said 'Replay keys taken from the base branch (unset on the default branch): replayPrepare'
+}
+
 # ---- engine-version (#889): the engine tells the script its own version ------------------------
 engine_command_versioned() { # <worktree> <token> <engine version>
   node -e '

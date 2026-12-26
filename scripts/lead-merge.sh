@@ -53,7 +53,7 @@
 #      is visible through the config-key diff only.
 #   3c. guard surface visibility (#308): the diff against origin/<base> of eslint.config.js, .ls-lint.yml, ruff.toml,
 #      scripts/guards.cjs, scripts/audit.cjs, .github/workflows/guards.yml and tests/templates/test-canonical-guards.sh, and of the
-#      `commands` and `oneWayDoorPaths` keys of `.claude/pipeline.config.json`, is printed under one `lead-merge: Guard surface changed`
+#      `commands`, `oneWayDoorPaths`, `replayPrepare` and `testPaths` keys of `.claude/pipeline.config.json`, is printed under one `lead-merge: Guard surface changed`
 #      line when non-empty. Never blocks, no flag.
 #   3d. audit on the merged tree (#526): `GUARDS_ONLY=audit node scripts/guards.cjs` (the entry CI runs) on the tree just merged from
 #      origin/<base>; refuses before the bump and the push, naming the file and the count over. Engine repo only (needs scripts/guards.cjs).
@@ -240,6 +240,7 @@ fi
 # --- 3. bring the base in locally (merge only) -----------------------------------
 git fetch origin "+refs/heads/$LM_BASE:refs/remotes/origin/$LM_BASE" || die "git fetch origin $LM_BASE failed"
 LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || die "cannot resolve origin/$LM_BASE"
+[ -z "$LM_ISSUE" ] || lm_replay_base_keys # #1022: replay keys of the base, before any push
 lm_merge_base_in "$LM_BASE" \
   || die "merging origin/$LM_BASE conflicts (${LM_CONFLICTS:-unknown}); resolve in the worktree, push, have the new head reviewed, re-run. Nothing pushed."
 
@@ -268,7 +269,7 @@ def load(name):
         data = {}
     if not isinstance(data, dict):
         data = {}
-    return json.dumps({k: data.get(k) for k in ("commands", "oneWayDoorPaths") if k in data}, indent=2, sort_keys=True).splitlines()
+    return json.dumps({k: data.get(k) for k in ("commands", "oneWayDoorPaths", "replayPrepare", "testPaths") if k in data}, indent=2, sort_keys=True).splitlines()
 print("\n".join(difflib.unified_diff(load("GUARD_BASE_CFG"), load("GUARD_HEAD_CFG"), os.environ["GUARD_BASE_NAME"] + ":.claude/pipeline.config.json", "HEAD:.claude/pipeline.config.json", lineterm="")))
 ' 2>/dev/null || true)"
 if [ -n "$guard_diff" ] || [ -n "$guard_cfg" ]; then
