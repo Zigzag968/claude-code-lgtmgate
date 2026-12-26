@@ -119,7 +119,6 @@ If section 2ter created any of the direction docs, add them too (1 command, only
 ```bash
 git add VISION.md ARCHITECTURE.md docs/codemap.md
 ```
-If section 4 edited `.claude/settings.json`, add it too (`git add .claude/settings.json`).
 If section 2ter appended the import lines, add the CLAUDE.md that received them (1 command, only the path that exists and changed):
 ```bash
 git add CLAUDE.md .claude/CLAUDE.md
@@ -152,7 +151,7 @@ Ask which channel the project runs on (the installed plugin's marketplace name: 
 
 Offer to do it for them (Edit the settings) after confirmation; otherwise show the diff to paste.
 
-**Permission of the proof replay.** Tell the user that an unattended run needs the rule `Bash(lgtmgate-ready-replay:*)` under `permissions.allow` of `.claude/settings.json`, else a run with a frozen list ends `replay-not-run`; a project allow rule is ignored until the folder is trusted. It lets any agent of the session run the replay, whose commands run with the user's access. In a sandbox, or for the exception that lifts it, give the entry `lgtmgate-ready-replay` under Prerequisites of `${CLAUDE_PLUGIN_ROOT}/docs/consumer-reference.md`. Offer to add the rule (AskUserQuestion); never add it without a yes, and when the edit is refused show the line to paste.
+**Permission of the proof replay.** Tell the user that an unattended run needs the rule `Bash(lgtmgate-ready-replay:*)` under `permissions.allow` of `.claude/settings.json`, else a run with a frozen list ends `replay-not-run`; a project allow rule is ignored until the folder is trusted. It lets any agent of the session run the replay, whose commands run with the user's access. In a sandbox, or for the exception that lifts it, give the entry `lgtmgate-ready-replay` under Prerequisites of `${CLAUDE_PLUGIN_ROOT}/docs/consumer-reference.md`. Offer to add the rule (AskUserQuestion); never add it without a yes, and when the edit is refused show the line to paste. An added rule is committed and pushed like the files of section 2quater (`git add .claude/settings.json`, then the same commit and push commands).
 
 ## 5. (Optional) Create the GH "Pipeline Status" field
 If the project uses a GH Project but doesn't have the field, offer to create it:

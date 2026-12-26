@@ -91,7 +91,7 @@ All optional. They are used when the repository has no `.claude/pipeline.config.
 | `preflight.envSymlink` | `required` or `ignore` | `required` if `.env` or `.env.example` exists at the root, else `ignore` |
 | `ciChecks` | array of strings | `[]` |
 | `replayPrepare` | non-empty one-line string | the install command of the lockfile at the root (`npm ci`, `pnpm`, `yarn` or `bun`); `true` when the root holds no dependency manifest; empty, with the config check warning, when a manifest has no such lockfile |
-| `testPaths` | array of non-empty strings | the folders at the root named `test`, `tests`, `spec`, `__tests__` or ending in `Tests`; else `[]` |
+| `testPaths` | array of non-empty strings | the folders at the root named `test`, `tests`, `__tests__` or ending in `Tests`, and `spec` beside a `Gemfile` or `package.json`; else `[]` |
 | `regressionGuard` | object of strings `testGlob`, `testFnPattern`, `baselineCmd` | empty strings |
 | `ghProject` | object, written as given | key omitted |
 | `planAudit` | boolean | `false` |

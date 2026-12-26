@@ -149,7 +149,7 @@ function detectBranchPrefix(root) {
 // The install command a fresh clone needs, from the lockfile at the root; 'true' when there is no dependency manifest; ''
 // (the config check then warns) when a manifest has no lockfile this knows. Declared limit: the root only.
 const LOCKFILES = [['package-lock.json', 'npm ci'], ['pnpm-lock.yaml', 'pnpm install --frozen-lockfile'], ['yarn.lock', 'yarn install --frozen-lockfile'], ['bun.lock', 'bun install --frozen-lockfile'], ['bun.lockb', 'bun install --frozen-lockfile']]
-const MANIFESTS = ['package.json', 'requirements.txt', 'pyproject.toml', 'Gemfile', 'composer.json']
+const MANIFESTS = ['package.json', 'requirements.txt', 'pyproject.toml', 'Pipfile', 'setup.py', 'Gemfile', 'composer.json']
 function detectReplayPrepare(root) {
   const present = (name) => Boolean(lstatOr(nodePath.join(root, name)))
   const found = LOCKFILES.find(([name]) => present(name))
@@ -158,9 +158,11 @@ function detectReplayPrepare(root) {
 }
 
 // The test folders at the root, overlaid on the old version of a `change` box. Declared limit: tests beside the sources are not found.
+// `spec/` counts only beside a Gemfile or a package.json: elsewhere it often holds documents.
 function detectTestPaths(root) {
+  const specIsTests = ['Gemfile', 'package.json'].some((name) => Boolean(lstatOr(nodePath.join(root, name))))
   return fs.readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^(tests?|spec|__tests__)$|Tests$/.test(entry.name))
+    .filter((entry) => entry.isDirectory() && /^(tests?|spec|__tests__)$|Tests$/.test(entry.name) && (entry.name !== 'spec' || specIsTests))
     .map((entry) => entry.name)
     .sort()
 }

@@ -119,6 +119,10 @@ R=$(tree)
 run "$R" "$MIN"
 [ "$RC" -eq 0 ] && js "$R/$CFG" 'j.replayPrepare==="" && j.testPaths.length===0'; check "full-replay-prepare-unknown"
 R=$(tree)
+: > "$R/Pipfile"; mkdir "$R/spec"
+run "$R" "$MIN"
+[ "$RC" -eq 0 ] && js "$R/$CFG" 'j.replayPrepare==="" && j.testPaths.length===0'; check "full-spec-documents-not-tests"
+R=$(tree)
 edit "$MIN" "$TMP/replay.json" 'j.replayPrepare="make deps";j.testPaths=["src/t"]'
 run "$R" "$TMP/replay.json"
 [ "$RC" -eq 0 ] && js "$R/$CFG" 'j.replayPrepare==="make deps" && j.testPaths.join()==="src/t"'; check "full-replay-keys-given"
