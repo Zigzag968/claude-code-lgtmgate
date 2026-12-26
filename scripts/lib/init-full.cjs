@@ -45,6 +45,8 @@ const DATA_KEYS = {
   worktreeRoot: TEXT,
   'preflight.envSymlink': [orDefault((v) => v === 'required' || v === 'ignore'), '"required", "ignore" or "default"'],
   ciChecks: [orDefault(isTextList), 'an array of non-empty strings, or "default"'],
+  replayPrepare: TEXT,
+  testPaths: [orDefault(isTextList), 'an array of non-empty strings, or "default"'],
   regressionGuard: [orDefault((v) => isObject(v) && Object.keys(v).every((k) => GUARD_KEYS.includes(k) && isLine(v[k]))), `an object of strings among ${GUARD_KEYS.join(', ')}, or "default"`],
   ghProject: [orDefault(isObject), 'an object, or "default"'],
   planAudit: [orDefault((v) => typeof v === 'boolean'), 'true, false or "default"'],
@@ -144,6 +146,27 @@ function detectBranchPrefix(root) {
   return first[0]
 }
 
+// The install command a fresh clone needs, from the lockfile at the root; 'true' when there is no dependency manifest; ''
+// (the config check then warns) when a manifest has no lockfile this knows. Declared limit: the root only.
+const LOCKFILES = [['package-lock.json', 'npm ci'], ['pnpm-lock.yaml', 'pnpm install --frozen-lockfile'], ['yarn.lock', 'yarn install --frozen-lockfile'], ['bun.lock', 'bun install --frozen-lockfile'], ['bun.lockb', 'bun install --frozen-lockfile']]
+const MANIFESTS = ['package.json', 'requirements.txt', 'pyproject.toml', 'Pipfile', 'setup.py', 'Gemfile', 'composer.json']
+function detectReplayPrepare(root) {
+  const present = (name) => Boolean(lstatOr(nodePath.join(root, name)))
+  const found = LOCKFILES.find(([name]) => present(name))
+  if (found) return found[1]
+  return MANIFESTS.some(present) ? '' : 'true'
+}
+
+// The test folders at the root, overlaid on the old version of a `change` box. Declared limit: tests beside the sources are not found.
+// `spec/` counts only beside a Gemfile or a package.json: elsewhere it often holds documents.
+function detectTestPaths(root) {
+  const specIsTests = ['Gemfile', 'package.json'].some((name) => Boolean(lstatOr(nodePath.join(root, name))))
+  return fs.readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^(tests?|spec|__tests__)$|Tests$/.test(entry.name) && (entry.name !== 'spec' || specIsTests))
+    .map((entry) => entry.name)
+    .sort()
+}
+
 // The config of a repository that has none: the template, every data field assigned, no placeholder left.
 function buildConfig(root, data, stacks) {
   const given = (key) => (has(data, key) && data[key] !== DEFAULT ? data[key] : undefined)
@@ -160,6 +183,8 @@ function buildConfig(root, data, stacks) {
   const hasEnvironmentFile = ['.env', '.env.example'].some((name) => lstatOr(nodePath.join(root, name)))
   config.preflight.envSymlink = given('preflight.envSymlink') ?? (hasEnvironmentFile ? 'required' : 'ignore')
   config.ciChecks = given('ciChecks') ?? []
+  config.replayPrepare = given('replayPrepare') ?? detectReplayPrepare(root)
+  config.testPaths = given('testPaths') ?? detectTestPaths(root)
   config.regressionGuard = { testGlob: '', testFnPattern: '', baselineCmd: '', ...given('regressionGuard') }
   config.planAudit = given('planAudit') ?? false
   config.stack = given('stack') ?? stacks.join(', ')

@@ -66,7 +66,7 @@ const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"))
 const version=JSON.parse(fs.readFileSync(process.argv[2],"utf8")).version
 const t=JSON.parse(fs.readFileSync(process.argv[3],"utf8"))
 assert.deepStrictEqual(c,{ baseBranch:"trunk", branchPrefix:"work/", worktreeRoot:"../wt",
-  commands:{build:"npm run build",test:"npm test",format:"npx prettier -w"}, ciChecks:["build"],
+  commands:{build:"npm run build",test:"npm test",format:"npx prettier -w"}, ciChecks:["build"], replayPrepare:"true", testPaths:[],
   regressionGuard:{testGlob:"*.test.js",testFnPattern:"",baselineCmd:""}, provision:t.provision,
   preflight:{canonicalStringBan:[],envSymlink:"required"}, planAudit:true, planFreshness:t.planFreshness, issueStatus:false, stack:"Node",
   projectSpecifics:".claude/lgtmgate", agentContext:{"*":[],Sam:["rules/git.md"],Nick:["rules/git.md"]}, specifics:t.specifics,
@@ -107,6 +107,25 @@ printf '{}' > "$D/package.json"
 edit "$MIN" "$TMP/det.json" 'delete j.baseBranch;delete j.branchPrefix;j.ciChecks="default";j.stack="default"'
 run "$D" "$TMP/det.json"
 [ "$RC" -eq 0 ] && js "$D/$CFG" 'j.baseBranch==="develop" && j.branchPrefix==="feature/" && j.worktreeRoot==="../worktrees/proj" && j.stack==="node" && j.ciChecks.length===0 && j.planAudit===false && j.preflight.envSymlink==="ignore" && !("ghProject" in j) && !("repo" in j) && !JSON.stringify(j).includes("<")'; check "full-defaults"
+
+# full-replay-keys: the lockfile gives the install command and the test folders give testPaths; an unknown manifest
+# leaves replayPrepare empty (the config check then warns); a given value wins
+R=$(tree)
+: > "$R/package.json"; : > "$R/package-lock.json"; mkdir "$R/tests" "$R/AppUITests" "$R/src"; : > "$R/spec"
+run "$R" "$MIN"
+[ "$RC" -eq 0 ] && js "$R/$CFG" 'j.replayPrepare==="npm ci" && j.testPaths.join()==="AppUITests,tests"'; check "full-replay-keys-detected"
+R=$(tree)
+: > "$R/pyproject.toml"
+run "$R" "$MIN"
+[ "$RC" -eq 0 ] && js "$R/$CFG" 'j.replayPrepare==="" && j.testPaths.length===0'; check "full-replay-prepare-unknown"
+R=$(tree)
+: > "$R/Pipfile"; mkdir "$R/spec"
+run "$R" "$MIN"
+[ "$RC" -eq 0 ] && js "$R/$CFG" 'j.replayPrepare==="" && j.testPaths.length===0'; check "full-spec-documents-not-tests"
+R=$(tree)
+edit "$MIN" "$TMP/replay.json" 'j.replayPrepare="make deps";j.testPaths=["src/t"]'
+run "$R" "$TMP/replay.json"
+[ "$RC" -eq 0 ] && js "$R/$CFG" 'j.replayPrepare==="make deps" && j.testPaths.join()==="src/t"'; check "full-replay-keys-given"
 
 # full-env-file-required: an environment example file at the root makes the preflight require the link
 C=$(tree)

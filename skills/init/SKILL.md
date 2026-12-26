@@ -18,6 +18,7 @@ Work from the project root (`${CLAUDE_PROJECT_DIR}`). The plugin lives under `${
 - `claude --version` — confirm Claude Code is 2.1.294 or later, the version this repository's tests and devcontainer pin (every run is a `Workflow`, which needs a paid plan with dynamic workflows on). Older -> stop, say it is older than the minimum 2.1.294, ask to update Claude Code.
 - `git rev-parse --show-toplevel` — confirm we're in a git repo. If not, stop and ask.
 - If `.claude/pipeline.config.json` already exists → **AskUserQuestion 3-way**: (a) **complete** — only reinstall the missing machinery artifacts (workflows/rules/scripts), validate the existing config against the template schema, **without overwriting it** (recommended default if the existing config is valid); (b) **re-init** — regenerate everything, overwrites the config; (c) **abort**. (friction F1)
+  - With `complete`, a config that lacks `replayPrepare` or `testPaths` gets the absent key only: propose the value as in section 2, add it with Edit on confirmation, never change a present key.
   - Note (legacy#73): `complete` NEVER refreshes a file that's already present (e.g. `.claude/scripts/blocked-by-check.sh`) even if its template has been hardened since the initial provisioning. After every `claude plugin update lgtmgate`, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/template-drift.cjs --root "${CLAUDE_PROJECT_DIR}"`: it lists each copy that differs from the current template with the `diff` command to run. Propagate by hand what you want to keep in sync; a deliberate customisation stays. The three direction docs of section 2ter (`VISION.md`, `ARCHITECTURE.md`, `docs/codemap.md`) are also kept when present.
 
 ## 0bis. With `--answers <file>`
@@ -26,7 +27,7 @@ No AskUserQuestion at all. In this order:
 1. Run the prerequisite checks of section 0, not its 3-way question.
 2. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --propose --plugin-version <version of ${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json>` and show it, then run without waiting `node ${CLAUDE_PLUGIN_ROOT}/scripts/runtime/init-specifics.cjs --root "${CLAUDE_PROJECT_DIR}" --answers <file> --full`. On exit 2 print the refusal and stop. It writes the config from the file and does the create-if-absent and append-only writes the file asks for (keys and refusals: `docs/consumer-reference.md`, entry "Init answers file").
 3. Run section 1 with the `complete` rule (a present file is kept) and section 3bis as written: both are unprompted steps of every init, and 3bis keeps the fast launches by reference (#520).
-4. Print the JSON line of step 2, then, without running them: the commit and push commands of section 2quater (add `.gitignore` when 3bis wrote it, and the other paths of `written`), the reminders of sections 4 and 5, and, when a config existed before, that re-init is by hand. End here: sections 1 to 6 below are the interactive run.
+4. Print the JSON line of step 2, then, without running them: the commit and push commands of section 2quater (add `.gitignore` when 3bis wrote it, and the other paths of `written`), the reminders of sections 4 and 5 (the permission rule of section 4 included), `replayPrepare` when the config holds no value for it, and, when a config existed before, that re-init is by hand. End here: sections 1 to 6 below are the interactive run.
 
 ## 1. Copy the templates
 Create the target folder if missing (`.claude/scripts`), then copy:
@@ -64,6 +65,8 @@ Fields to fill in:
 - **worktreeRoot**: root where shared worktrees will be created (e.g. `/Users/you/Worktrees/<repo>` or `../worktrees/<repo>`). Ask if not obvious. **Versioned value = LOGICAL default only** (legacy#61): a machine-specific root goes into `$LGTMGATE_WORKTREE_ROOT` (env) or into `.claude/pipeline.config.local.json` (gitignored, precedence `env > local > versioned`) — add this path to the consuming project's `.gitignore`.
 - **ciChecks**: check-run names required green before LGTM, written exactly as `gh pr checks` prints them on a PR of this repo (matrix suffix included, e.g. `["build-and-test", "build (ubuntu-latest)"]`); a configured name GitHub does not report keeps the run from `ready` (the blocker names it). Take them from the workflows that trigger on `baseBranch` (cf introspection). If the chosen base is covered by no workflow → **`ciChecks: []`** (the ready gate counts every check the head reports; with none reported Morgan's own CI report decides, so an absent CI does not block; her prompt then names every check the PR head reports).
 - **regressionGuard**: `testGlob` (e.g. `*Tests.swift`, `*.test.ts`, `test_*.py`) + `testFnPattern` (e.g. `func test`, `it(`, `def test_`).
+- **replayPrepare**: the command a fresh clone needs before the proofs run, since the replay starts with nothing installed (`npm ci`, `pnpm install --frozen-lockfile`, a venv and `pip install`); `true` when it needs none. Detect it from the lockfile, confirm by AskUserQuestion when unsure. Never leave it empty.
+- **testPaths**: the repo's test folders or files (e.g. `["tests"]`), overlaid on the old version so that a `change` box running a new test fails there; `[]` when the tests sit beside the sources.
 - **ghProject**: `number`, `id`, the "Pipeline Status" field (`fieldId`) + `statusOptions` (name→optionId map). See §5 if the field doesn't exist. If the project doesn't use a GH Project, leave `ghProject` empty — the workflow degrades gracefully (skips updateStatus).
 - **planAudit**: adversarial plan-soundness audit before Dev, default `false`. Enable it explicitly if the project wants this gate.
 - **stack**: free-text string describing the target stack, passed to the plan auditor (e.g. `Django 5 / Python 3.12`). Empty → the auditor infers it from the worktree.
@@ -148,6 +151,8 @@ Ask which channel the project runs on (the installed plugin's marketplace name: 
 
 Offer to do it for them (Edit the settings) after confirmation; otherwise show the diff to paste.
 
+**Permission of the proof replay.** Tell the user that an unattended run needs the rule `Bash(lgtmgate-ready-replay:*)` under `permissions.allow` of `.claude/settings.json`, else a run with a frozen list ends `replay-not-run`; a project allow rule is ignored until the folder is trusted. It lets any agent of the session run the replay, whose commands run with the user's access. In a sandbox, or for the exception that lifts it, give the entry `lgtmgate-ready-replay` under Prerequisites of `${CLAUDE_PLUGIN_ROOT}/docs/consumer-reference.md`. Offer to add the rule (AskUserQuestion); never add it without a yes, and when the edit is refused show the line to paste. An added rule is committed and pushed like the files of section 2quater (`git add .claude/settings.json`, then the same commit and push commands).
+
 ## 5. (Optional) Create the GH "Pipeline Status" field
 If the project uses a GH Project but doesn't have the field, offer to create it:
 ```bash
@@ -156,4 +161,4 @@ gh project field-create <number> --owner <owner> --name "Pipeline Status" --data
 Then fetch the `optionId`s (via `gh project field-list ... --format json`) and fill in `ghProject.statusOptions` in the config.
 
 ## 6. Final summary
-Show: files copied, config path, CI checks retained, the `.gitignore` line added (if any), the direction docs created or kept (section 2ter) and whether the CLAUDE.md imports were added, and the next action (`/lgtmgate:deliver <issue> "<brief>"`). If a source template is missing under `${CLAUDE_PLUGIN_ROOT}/templates/`, report it clearly (don't pretend to have copied it).
+Show: files copied, config path, CI checks retained, `replayPrepare` and `testPaths`, whether the permission rule of section 4 is in place, the `.gitignore` line added (if any), the direction docs created or kept (section 2ter) and whether the CLAUDE.md imports were added, and the next action (`/lgtmgate:deliver <issue> "<brief>"`). If a source template is missing under `${CLAUDE_PLUGIN_ROOT}/templates/`, report it clearly (don't pretend to have copied it).
