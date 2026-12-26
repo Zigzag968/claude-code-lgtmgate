@@ -4,7 +4,7 @@
 // linked pull request in a fresh, full clone of the pushed SHA, and renders the pull request comment. Stdlib only, string operations only.
 //
 //   node proof-replay.cjs keys                     the five configuration keys the replay reads, one per line
-//   node proof-replay.cjs config < config.json     the replay settings of a pipeline.config.json, defaults applied; rc 1 names a wrong type
+//   node proof-replay.cjs config [<base.json>] < config.json   the replay settings of a pipeline.config.json, defaults applied (base: #1022, replay-base-keys.cjs); rc 1 names a wrong type
 //   node proof-replay.cjs run <list.json> <settings.json> <base> <base-sha> <sha> <results.json>   (cwd: a checkout whose origin is cloned)
 //        rc 0 every box passed; rc 1 a proof refusal, rc 3 an environment refusal, each printed on stdout as `<name><TAB><cause>`
 //        optional flags after the results file (#822): `--source <dir>` fetches <sha> from that folder (it need not be on origin);
@@ -35,6 +35,7 @@ const { claim, clearFolder, readProgress, writeProgress, keyOf, pinnedBase } = r
 const { replayGitEnvironment, sandboxNames } = require('./sandbox-env.cjs')
 const { hollowCodes } = require('./hollow-codes.cjs')
 const { RECORD_START, RECORD_END, recordsOf, redIdsOf, boxCodes } = require('./replay-history.cjs')
+const { resolveConfig, sourceLines, oldVersionLine } = require('./replay-base-keys.cjs')
 
 const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths', 'replayPath']
 const DEFAULT_TIMEOUT = 600
@@ -435,11 +436,6 @@ function boxLine(item, box) {
   return `- ac:${item.id} ${item.type}: ${code(item.command)} expected ${item.expectedExit}, ${finalCode(box)}${old}`
 }
 
-function oldVersionLine(testPaths) {
-  if (testPaths.length > 0) return `Old version: base overlaid with testPaths (${testPaths.join(', ')})`
-  return 'Old version: base alone (testPaths is not set, so a change box whose command needs a new test file fails there whatever it checks)'
-}
-
 function diffLines(list) {
   const diff = list.diff && typeof list.diff === 'object' ? list.diff : {}
   const changed = Array.isArray(diff.changed) ? diff.changed : []
@@ -483,6 +479,7 @@ function renderComment(facts, list, results) {
     'Boxes (command, expected, final code, old version):',
     ...commandItems(list).map((item) => boxLine(item, boxes[item.id] || {})),
     oldVersionLine(results.testPaths || []),
+    ...sourceLines(facts.settings || {}),
     `Fixture box: ${facts.fixture || 'none'}`,
     gatesLine(list, facts['gates-open']),
     `Exceptions: ${facts.exceptionLines.length > 0 ? facts.exceptionLines.join('; ') : 'none'}`,
@@ -565,9 +562,11 @@ function idsCommandLine(parameters) {
   return 0
 }
 
-function configCommandLine() {
+// baseFile (#1022): the configuration of the base of the pull request, which fills the keys the default branch leaves unset.
+function configCommandLine(baseFile) {
   try {
-    console.log(JSON.stringify(settingsOf(JSON.parse(fs.readFileSync(0, 'utf8')))))
+    const { config, source } = resolveConfig(JSON.parse(fs.readFileSync(0, 'utf8')), baseFile)
+    console.log(JSON.stringify({ ...settingsOf(config), ...source }))
     return 0
   } catch (error) {
     console.error(error.message)
@@ -578,7 +577,7 @@ function configCommandLine() {
 async function main(argv) {
   const [command, ...parameters] = argv
   if (command === 'keys') { console.log(KEYS.join('\n')); return 0 }
-  if (command === 'config') return configCommandLine()
+  if (command === 'config') return configCommandLine(parameters[0])
   if (command === 'run') return runCommandLine(parameters)
   if (command === 'pinned') { console.log(pinnedBase(parameters[0], parameters[1])); return 0 }
   if (command === 'ids') return idsCommandLine(parameters)

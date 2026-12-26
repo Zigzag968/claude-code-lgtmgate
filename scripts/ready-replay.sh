@@ -303,6 +303,7 @@ rr_merge_and_fixture() {
   LM_BASE_SHA="$(git rev-parse "origin/$LM_BASE")" || env_die "cannot resolve origin/$LM_BASE"
   RR_BASE_TIP="$LM_BASE_SHA"
   [ -z "$RR_SLICE" ] || rr_pin_base
+  lm_replay_base_keys # #1022, on the base the replay keeps
   lm_merge_base_in "$LM_BASE" >/dev/null \
     || lm_replay_refuse mergeable-conflicting "merging $LM_BASE at $LM_BASE_SHA into the head conflicts ($(printf '%s' "${LM_CONFLICTS:-unknown}" | tr '\n' ' '))" 1
   if lm_recount_applies; then lm_recount_readme >/dev/null || env_die "the README test recount failed on the merged head"; fi

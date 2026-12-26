@@ -37,6 +37,8 @@ install it on a repository with anything sensitive in it:
   organization member or collaborator) and is not authenticated beyond that: read it before you merge, as you
   would a script you are about to run. The command boxes and `replayPrepare` also run the code of the pull request,
   with open network and your credentials: review the diff, not only the list.
+  `replayPrepare` and `testPaths` are read on the default branch; when it leaves one unset, the replay reads it on
+  the base branch of the pull request. Protect that base branch, or set both keys on the default branch.
   `scripts/ready-replay.sh` runs the same commands with the same access, before any merge order. Inside a
   harness sandbox it stays in it, and those commands also receive the proxy credentials and the credential
   helper setting the sandbox injects.
