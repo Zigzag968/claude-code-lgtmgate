@@ -81,6 +81,7 @@ case_config_base() {
   rlist 'change|0|bash t.sh'; rbody
   RUN_ENV="FAKE_BASE=develop" rrun
   expect_refusal "config-base: a wrong type on the base refuses before any push" replay-config 3
+  check_that "config-base: the refusal gives the cause and names the base only" has 'REFUSED replay-config: replayPrepare must be a string (origin/develop)'
   check_that "config-base: nothing pushed" test ! -s "$D/pushes"
   rsetup config-branch; rcfg '{}'
   ( cd "$D/work" && git fetch -q origin && git merge -q --no-edit origin/main ) >/dev/null 2>&1

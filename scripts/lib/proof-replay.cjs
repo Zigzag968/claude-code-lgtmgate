@@ -35,7 +35,7 @@ const { claim, clearFolder, readProgress, writeProgress, keyOf, pinnedBase } = r
 const { replayGitEnvironment, sandboxNames } = require('./sandbox-env.cjs')
 const { hollowCodes } = require('./hollow-codes.cjs')
 const { RECORD_START, RECORD_END, recordsOf, redIdsOf, boxCodes } = require('./replay-history.cjs')
-const { resolveConfig, sourceLines, oldVersionLine } = require('./replay-base-keys.cjs')
+const { resolveSettings, sourceLines, oldVersionLine } = require('./replay-base-keys.cjs')
 
 const KEYS = ['replayPrepare', 'replayEnv', 'replayTimeout', 'testPaths', 'replayPath']
 const DEFAULT_TIMEOUT = 600
@@ -565,8 +565,7 @@ function idsCommandLine(parameters) {
 // baseFile (#1022): the configuration of the base of the pull request, which fills the keys the default branch leaves unset.
 function configCommandLine(baseFile) {
   try {
-    const { config, source } = resolveConfig(JSON.parse(fs.readFileSync(0, 'utf8')), baseFile)
-    console.log(JSON.stringify({ ...settingsOf(config), ...source }))
+    console.log(JSON.stringify(resolveSettings(JSON.parse(fs.readFileSync(0, 'utf8')), baseFile, settingsOf)))
     return 0
   } catch (error) {
     console.error(error.message)

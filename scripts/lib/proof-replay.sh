@@ -35,7 +35,7 @@ LM_REPLAY_NAMES=""
 lm_replay_remedy() {
   case "$1" in
     replay-sandbox) echo "run it outside the harness sandbox: from a terminal, or from a Bash call the maintainer lets run outside the sandbox" ;;
-    replay-config) echo "fix the key in .claude/pipeline.config.json on the branch named above" ;;
+    replay-config) echo "fix the key in .claude/pipeline.config.json on the default branch, or on the base branch when the line above names it" ;;
     replay-disk) echo "free at least 2 GiB where TMPDIR points" ;;
     replay-network)
       if [ -n "${SANDBOX_RUNTIME:-}" ]; then
@@ -119,7 +119,7 @@ lm_replay_base_keys() {
   [ "$LM_BASE" != "$LM_DEFAULT" ] || return 0
   git show "$LM_BASE_SHA:.claude/pipeline.config.json" > "$lm_tmp/base-keys.json" 2>/dev/null || return 0
   node "$SCRIPT_DIR/lib/proof-replay.cjs" config "$lm_tmp/base-keys.json" < "$lm_tmp/default-config.json" > "$lm_tmp/settings.json" 2> "$lm_tmp/settings.err" \
-    || lm_replay_refuse replay-config "$(head -n 1 "$lm_tmp/settings.err") (origin/$LM_DEFAULT, base $LM_BASE)" 3
+    || lm_replay_refuse replay-config "$(head -n 1 "$lm_tmp/settings.err") (origin/$LM_BASE)" 3 # the default branch passed the preflight
   cat "$lm_tmp/settings.err" >&2
 }
 

@@ -36,13 +36,15 @@ function withBaseKeys(config, baseFile) {
   return { config: { ...config, ...Object.fromEntries(filled.map((key) => [key, base[key]])) }, filled, ignored }
 }
 
-// The configuration the settings are read from and where its keys came from (printed on stderr); no base file, no change.
-function resolveConfig(defaultConfig, baseFile) {
-  if (!baseFile) return { config: defaultConfig, source: {} }
+// The settings of the default branch, filled from the base file when one is given. Where the keys came from is kept in the
+// settings and printed on stderr only once the types are accepted: on a refusal the first stderr line is its cause.
+function resolveSettings(defaultConfig, baseFile, settingsOf) {
+  if (!baseFile) return settingsOf(defaultConfig)
   const { config, filled, ignored } = withBaseKeys(defaultConfig, baseFile)
   const source = { ...(filled.length > 0 && { baseKeys: filled }), ...(ignored.length > 0 && { ignoredBaseKeys: ignored }) }
+  const settings = { ...settingsOf(config), ...source }
   for (const line of sourceLines(source)) console.error(line)
-  return { config, source }
+  return settings
 }
 
 // The lines that say where the keys came from, for the replay comment and the output of the run.
@@ -58,4 +60,4 @@ function oldVersionLine(testPaths) {
   return 'Old version: base alone (testPaths is not set, so a change box whose command needs a new test file fails there whatever it checks)'
 }
 
-module.exports = { resolveConfig, sourceLines, oldVersionLine }
+module.exports = { resolveSettings, sourceLines, oldVersionLine }
