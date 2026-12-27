@@ -315,7 +315,10 @@ function buildRecord({ label, cmd, model, call }) {
 
 function probeLine(parser, record) {
   const function_ = Object.prototype.hasOwnProperty.call(PARSERS, parser) ? PARSERS[parser] : null
-  const json = function_ ? function_(record.stdout, record.stderr, record.exit) : { error: 'unknown-parser' }
+  // #1024: a refused copy ran nothing: the line names that cause, not what a parser says of the empty output
+  const refused = record.exit === -1 && record.stderr === 'expect-cmd-mismatch'
+  const parsed = () => (function_ ? function_(record.stdout, record.stderr, record.exit) : { error: 'unknown-parser' })
+  const json = refused ? { error: 'expect-cmd-mismatch' } : parsed()
   return `PROBE name=${parser} exit=${record.exit} sha=${sha256(record.stdout)} cmd=${sha256(String(record.cmd))} json=${JSON.stringify(json)}`
 }
 

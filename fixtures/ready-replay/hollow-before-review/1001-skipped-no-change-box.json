@@ -125,8 +125,8 @@
       "verify": "VERIFY ok linesha=b8defac182c3019a39769561d461f226c396444979eb3033a7edc0927c434be4"
     },
     "probe-123-pr-write-list-sync-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=19a07d67449089ebbf5b8f92bba2bf2cdcf1324ce5db3a4432dd30510a4c76c8 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
-      "verify": "VERIFY ok linesha=c16055ff14fe32a8760f1c7a5a0a0d4e4e9a88271c0e16f08898a576467e7952"
+      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=43fe7d8b571da7c25edfa264901e3958590af4533715841d5135069c81126fed json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
+      "verify": "VERIFY ok linesha=dcdd766d990ee65407fff93503297affd74335961f8962900c858bb2d27c8b6c"
     },
     "probe-123-pr-write-run-state-needs-revision-r0": {
       "line": "PROBE name=pr-write exit=0 sha=a116a3f7f0cd908c10b1e21a98cedb1996ff96e900d0dc251c789b450c852d9a cmd=2dacb551f4705b97b81d88b5eb0b6467be1b7b5ca5c5347feb2d3570a992f0de json={\"op\":\"run-state\",\"result\":\"written\",\"reason\":null,\"bytes\":58}",

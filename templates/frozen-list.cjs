@@ -20,6 +20,11 @@
 //   node frozen-list.cjs digest <file>        sha256 of the text, every CR removed and the end trimmed
 //   node frozen-list.cjs verify <issue> <version> <digest> [repo]
 //        `ok` | `mismatch` | `error`: the published comment of that version against <digest> (same digest rule).
+// #1024: the pre-review list sync, so no list text travels on a command line (op `body-splice` of scripts/runtime/pr-write.sh):
+//   node frozen-list.cjs block <issue> <digest> <out> [repo] [fixtureDir]
+//        writes to <out> the checklist block of the latest PUBLISHED list, rendered by the engine (renderChecklist), with the
+//        fixture box when [fixtureDir] is non-empty, only when its digest is <digest> (exit 3 otherwise, nothing written).
+//        Prints nothing; any other failure exits 1.
 'use strict'
 const { execFileSync } = require('child_process')
 const fs = require('fs')
@@ -116,7 +121,7 @@ function loadEngine() {
     if (from < 0 || to < from) throw new Error(`region ${name}`)
     return source.slice(from, to)
   }
-  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, diffFrozenList, renderFrozenList, latestFrozenList, unescapedItemsData, frozenListPageChars, frozenListPageEncode, frozenListPageDecode, frozenFileFingerprint, issueCriteriaOf }`)()
+  return new Function(`${region('acceptanceItems')}\n${region('frozenList')}\nreturn { numberItems, withContract, bindCommands, withR2Item, fixtureItemText, renderChecklist, diffFrozenList, renderFrozenList, latestFrozenList, unescapedItemsData, frozenListPageChars, frozenListPageEncode, frozenListPageDecode, frozenFileFingerprint, issueCriteriaOf }`)()
 }
 
 // The comment body of one version, from the files Sam wrote and the latest version published below it.
@@ -147,6 +152,18 @@ function renderVersion(issue, version, branch, repository, fixtureDirectory, dig
   if (!digest || digestOf(asRead) === digest) return asRead
   const decoded = bodyOf(engine.unescapedItemsData(data))
   return digestOf(decoded) === digest ? decoded : asRead
+}
+
+// #1024: the checklist block of the latest published list, or null when its digest is not the engine's.
+function renderBlock(issue, digest, repository, fixtureDirectory) {
+  const engine = loadEngine()
+  const best = pickLatest(fetchBodies(issue, repository), issue)
+  if (best === null) throw new Error('unpublished')
+  const list = engine.latestFrozenList([JSON.stringify({ version: best.version, items: best.items })]).list
+  if (list === null) throw new Error('list')
+  const items = fixtureDirectory ? engine.withR2Item(list.items, engine.fixtureItemText(fixtureDirectory, issue)) : list.items
+  const text = engine.renderChecklist(items)
+  return digestOf(text) === digest ? text : null
 }
 
 // #804: a line within one page is printed as it is; above it, `read <issue>` prints the pages header and `read <issue> <k>` page k.
@@ -206,6 +223,15 @@ function main([command, ...parameters]) {
     readLatest(issue, page === undefined || page === '-' ? undefined : Number(page), round === undefined ? 0 : Number(round))
     return
   }
+  if (command === 'block') {
+    const [, digest, out, repository, fixtureDirectory] = parameters
+    if (!digest || !out) throw new Error('usage')
+    const text = renderBlock(issue, digest, repository, fixtureDirectory)
+    if (text === null) { process.exitCode = 3; return }
+    fs.mkdirSync(path.dirname(out), { recursive: true })
+    fs.writeFileSync(out, text)
+    return
+  }
   const version = String(parameters[1] ?? '')
   if (!isDigits(version)) throw new Error('version')
   if (command === 'render') {
@@ -230,8 +256,8 @@ if (require.main === module) {
   try {
     main(argv)
   } catch (error) {
-    // `read` and `verify` answer on stdout; `render` and `digest` only by their exit code (never a path)
-    if (argv[0] === 'render' || argv[0] === 'digest') process.exitCode = 1
+    // `read` and `verify` answer on stdout; `render`, `block` and `digest` only by their exit code (never a path)
+    if (argv[0] === 'render' || argv[0] === 'block' || argv[0] === 'digest') process.exitCode = 1
     else console.log(argv[0] === 'verify' ? 'error' : 'FROZEN-LIST-ERROR')
   }
 }
