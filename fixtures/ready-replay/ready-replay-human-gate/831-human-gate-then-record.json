@@ -89,8 +89,8 @@
           "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=c00d462b22637e7aaae0bfa7b73cfdd672531caa4b039fd942f06f3f691205a6 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false},{\\\"id\\\":2,\\\"text\\\":\\\"the maintainer confirms the report reads well\\\",\\\"humanGate\\\":true}]}\"]}"
         },
         "probe-123-pr-write-list-sync-r0": {
-          "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=d63c9dae005fce1cfe874f8dd6d7e41317982886d6c52744695d7ca110af179e json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
-          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=d63c9dae005fce1cfe874f8dd6d7e41317982886d6c52744695d7ca110af179e json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
+          "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=856dbc5cb5b9c036b01991b04c75c6f7ab0fb1891ca38cda86ee1a48690132e5 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=856dbc5cb5b9c036b01991b04c75c6f7ab0fb1891ca38cda86ee1a48690132e5 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
         },
         "probe-123-lines-replay-token-r0": {
           "line": "PROBE name=lines exit=0 sha=567389cca7ecd6656a7b527a82deb683c5aacbc074dc979e8794a957b1db43bc cmd=9073239d8e24011e38833d55c9a603e2c371e938f9255c5a98449da9ce0cd8b4 json={\"lines\":[\"2026-10-04T12:00:00Z\"]}",
@@ -212,8 +212,8 @@
           "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=c00d462b22637e7aaae0bfa7b73cfdd672531caa4b039fd942f06f3f691205a6 cmd=90fa1f40d751eddba1887e6bc3db03a4dd18f23bc53bf88e469372ca911f4027 json={\"lines\":[\"{\\\"version\\\":1,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"`ls -l report.txt` shows a file\\\",\\\"humanGate\\\":false},{\\\"id\\\":2,\\\"text\\\":\\\"the maintainer confirms the report reads well\\\",\\\"humanGate\\\":true}]}\"]}"
         },
         "probe-123-pr-write-list-sync-r0": {
-          "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=d63c9dae005fce1cfe874f8dd6d7e41317982886d6c52744695d7ca110af179e json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
-          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=d63c9dae005fce1cfe874f8dd6d7e41317982886d6c52744695d7ca110af179e json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
+          "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=856dbc5cb5b9c036b01991b04c75c6f7ab0fb1891ca38cda86ee1a48690132e5 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
+          "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=856dbc5cb5b9c036b01991b04c75c6f7ab0fb1891ca38cda86ee1a48690132e5 json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
         },
         "probe-123-pr-state-merge-r0": {
           "line": "PROBE name=pr-state exit=0 sha=188bb85b7eaa4581dbe4f5055ec711aa3c9acc7a98215e2a01655c323576d997 cmd=135ceb5cc0710f635277c8f5f27694718403cdcb6c3cc0d6f68511529e9556fa json={\"now\":\"2026-10-04T12:00:00Z\",\"headRefName\":\"feat/issue-123\",\"headRefOid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"bodyDigest\":\"bbbbbbbbbbbb\",\"acceptanceChecked\":[2],\"decisionLog\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"CLEAN\",\"lastCommitDate\":\"2026-10-04T11:00:00Z\",\"commitCount\":5,\"ciState\":\"green\",\"ciChecks\":{},\"reviewCommentIds\":[],\"openIssues\":[],\"openIssuesTruncated\":false,\"files\":[\"report.txt\"]}",

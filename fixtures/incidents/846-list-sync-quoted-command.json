@@ -73,8 +73,8 @@
       "verify": "VERIFY ok line=PROBE name=lines exit=0 sha=00db9e1967885dd2f5757a7741a660a78f333f0cd660aa8ed19c00173a8999f6 cmd=de2df01786d737fb6f19afb2db50c6d9f11f3fbe9a49cdfe7ee914c5efbd9051 json={\"lines\":[\"{\\\"version\\\":2,\\\"items\\\":[{\\\"id\\\":1,\\\"text\\\":\\\"the label is formatted per locale\\\",\\\"humanGate\\\":false,\\\"expectedExit\\\":0,\\\"type\\\":\\\"change\\\",\\\"command\\\":\\\"node check.cjs\\\"},{\\\"id\\\":2,\\\"text\\\":\\\"a person judges the wording\\\",\\\"humanGate\\\":true},{\\\"id\\\":3,\\\"text\\\":\\\"a person judges the layout on a narrow screen\\\",\\\"humanGate\\\":true}]}\"]}"
     },
     "probe-808-pr-write-list-sync-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=2b36b4758394dec8f7a884cf099ebd6e9f8db4ecc2d331d2b08fec09cf1d028a cmd=7f3e4e933a937384d194f13c78054c5be0a0b36b75e18e0212701074a1b91a20 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":640}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=2b36b4758394dec8f7a884cf099ebd6e9f8db4ecc2d331d2b08fec09cf1d028a cmd=7f3e4e933a937384d194f13c78054c5be0a0b36b75e18e0212701074a1b91a20 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":640}"
+      "line": "PROBE name=pr-write exit=0 sha=2b36b4758394dec8f7a884cf099ebd6e9f8db4ecc2d331d2b08fec09cf1d028a cmd=be89b43bbe3c4ef50b21afdb51bf7d6cdc6d46c37bfab99cab20b0ba6066db11 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":640}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=2b36b4758394dec8f7a884cf099ebd6e9f8db4ecc2d331d2b08fec09cf1d028a cmd=be89b43bbe3c4ef50b21afdb51bf7d6cdc6d46c37bfab99cab20b0ba6066db11 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":640}"
     }
   },
   "expect": {

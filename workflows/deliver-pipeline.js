@@ -133,7 +133,7 @@ export const meta = {
 // `version`, checked against plugin.json by tests/templates/test-canonical-guards.sh, which reports
 // on every PR (.github/workflows/guards.yml) — enforcement is the standing acceptance-checklist
 // line + block-merge-unchecked.sh (rulesets/branch protection unavailable on this repo).
-const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.96', cutFrom: 'c26f3377' }
+const BUILD = { plugin: 'lgtmgate', version: '1.7.0-beta.97', cutFrom: 'e47c46f7' }
 const BUILD_STAMP = `[pipeline] lgtmgate@${BUILD.version} cutFrom=${BUILD.cutFrom} workflow=deliver-pipeline`
 log(BUILD_STAMP)
 
@@ -176,6 +176,8 @@ let retiredKeyPath = null
 let boxesGates = []
 // #183: why the last pr-write probe call gave no usable answer (null while it did), read by the frozen list publish.
 let prWriteFailure = null
+// #1024: the stderr the probe reported with it (null when it did not).
+let prWriteStderr = null
 // #502: the last per-run state value written (runState skips a repeat) and whether any was written (finish writes the terminal value only then).
 let lastRunState = null
 let runStateStarted = false
@@ -4291,6 +4293,7 @@ async function reviewPreflight(pullNumber, callCount) {
 async function prWrite(op, label, round, argv) {
   let out = null
   prWriteFailure = null
+  prWriteStderr = null
   // #806: a failed `frozen-list` write ends the run (plan-died after two failures); every other op is fail-open
   const outcome = op === 'frozen-list' ? 'the run stops' : 'fail-open'
   try {
@@ -4302,7 +4305,7 @@ async function prWrite(op, label, round, argv) {
       round,
       noReuse: true,   // a write is never replayed from a stored record (#85)
       gateCmd: true,   // a write runs only if the copied command hashes to the composed one (#212)
-      onFail: (reason) => { prWriteFailure = reason; log(`pr-write ${op} (${label}, round ${round}): probe failed (${reason}) — ${outcome}`); return null },
+      onFail: (reason, stderr) => { prWriteFailure = reason; prWriteStderr = stderr || null; log(`pr-write ${op} (${label}, round ${round}): probe failed (${reason}) — ${outcome}`); return null },
     })
     if (r && r.json && !r.json.error) out = r.json
     else if (r) { prWriteFailure = 'unusable-result'; log(`pr-write ${op} (${label}, round ${round}): unusable result (${r.json && r.json.error}) — ${outcome}`) }
@@ -6450,6 +6453,18 @@ if (after('review', entryStage)) {
     return finish(STATUS['needs-revision'], { reason: 'checklist-wording-only', round: roundNumber, items: v.items, pr, issue, ...(planReference ? { planRef: planReference } : {}), trace, decisionLog })
   }
 
+  // #1024: how a sync write carries the list. A published list is named by issue and digest (pr-write.sh renders it from the
+  // published comment), so no list text is retyped by the probe agent; a run with no published list has nothing to render from.
+  const acceptanceSyncArgv = (list) => ['--pr', pr, '--mode', 'acceptance', ...(frozenListHeld
+    ? ['--number', issue, '--digest', sha256Hex(list), ...(r2ItemText !== null ? ['--fixture-dir', r2Scope.fixtureDir] : [])]
+    : ['--text', list])]
+  // #1024: what an `acceptance-sync-failed` result says of its cause. Read right after the sync write: the next pr-write resets it.
+  const acceptanceSyncCause = (written) => {
+    if (written) return written.result === 'failed' ? { detail: written.reason } : {}
+    return prWriteFailure ? { probeReason: prWriteFailure, probeStderr: prWriteStderr, probeHint: PROBE_REASON_HINTS[prWriteFailure] || null } : {}
+  }
+  let amendSyncCause = {}
+
   // syncAcceptanceBlock (issue #97) — deterministic, FAIL-CLOSED sync of Sam's amended acceptance
   // checklist into the PR body after a plan-amendment round (S11). Same #87 doctrine as
   // recordDecision above (the PR body content never transits the model's own reply) and the SAME
@@ -6469,7 +6484,8 @@ if (after('review', entryStage)) {
     // #85: the chain (read, splice, write, re-read, guard, restore) lives in scripts/runtime/pr-write.sh; the
     // checklist never transits a model reply, the agent only copies a PROBE line. Never appends: absent
     // markers come back as failed/no-markers.
-    const result = await prWrite('body-splice', 'acceptance-sync', r, ['--pr', pr, '--mode', 'acceptance', '--text', list])
+    const result = await prWrite('body-splice', 'acceptance-sync', r, acceptanceSyncArgv(list))
+    amendSyncCause = acceptanceSyncCause(result)
     if (result && (result.result === 'written' || result.result === 'skipped')) { trace.push(`acceptance-synced:${r}`); return true }
     log(`syncAcceptanceBlock round ${r}: ${result ? (result.reason || result.result) : 'probe unavailable'}`)
     return false
@@ -6605,10 +6621,11 @@ if (after('review', entryStage)) {
   // #808: a list inherited from an earlier plan is written into the PR description before the first review (unchanged human
   // gates keep their tick, see spliceAcceptanceBlock). Fail-closed: a stale tick on a changed gate would count as settled.
   if (publishedListInherited && acceptanceBlock) {
-    const synced = await prWrite('body-splice', 'list-sync', 0, ['--pr', pr, '--mode', 'acceptance', '--text', acceptanceBlock])
+    const synced = await prWrite('body-splice', 'list-sync', 0, acceptanceSyncArgv(acceptanceBlock.trim()))
     if (synced?.result !== 'written' && synced?.result !== 'skipped') {
+      const cause = acceptanceSyncCause(synced) // before updateStatus, which writes through prWrite
       await updateStatus('Blocked')
-      return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round: 0, trace })
+      return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round: 0, ...cause, trace })
     }
     trace.push('acceptance-synced:0')
   }
@@ -6929,7 +6946,7 @@ if (after('review', entryStage)) {
       const acceptanceSynced = amendIssues.length === 0 && await syncAcceptanceBlock(acceptanceBlock, round)
       if (!acceptanceSynced) {
         await updateStatus('Blocked')
-        return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round, trace })
+        return finish(STATUS['escalate'], { reason: 'acceptance-sync-failed', pr, issue, round, ...amendSyncCause, trace })
       }
       nickItems = codeItems
       planRouted = true

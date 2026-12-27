@@ -46,8 +46,8 @@
       "verify": "VERIFY ok line=PROBE name=git-rev-list-count exit=0 sha=618de7d9f46f3f697d827a1b6d84974760d5deda62e4e592adaa3c646602a94c cmd=6a1ec231a9fc4bb3d7dd4ef67a449c5af51966fa067edc298ac42690a797d25c json={\"count\":0}"
     },
     "probe-123-pr-write-list-sync-r0": {
-      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=4e1d03601eceef2f6c2bdc467e28afc97cb3eb44e8f5ec06ea6ba1db143e9aab json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
-      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=4e1d03601eceef2f6c2bdc467e28afc97cb3eb44e8f5ec06ea6ba1db143e9aab json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
+      "line": "PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=f228620e75451797d907821f88c54fff67e91c1f4184044c8ee260bce47b724e json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}",
+      "verify": "VERIFY ok line=PROBE name=pr-write exit=0 sha=5b8ae3203995cc572aec411a0ff127ab7ac5fcc500e0de9efd2b221227c2b124 cmd=f228620e75451797d907821f88c54fff67e91c1f4184044c8ee260bce47b724e json={\"op\":\"body-splice\",\"result\":\"skipped\",\"reason\":\"unchanged\",\"bytes\":null}"
     },
     "probe-123-preflight-review-42-r0": {
       "line": "PROBE name=preflight exit=0 sha=326823cfa37993eb49fc492a7acab71dd7ba3dcf6853dba0416af498424d16e9 cmd=6e90c1fcdcae758c607305f7e9aff9db5453de9d205dcb56663beaef88c6d9f1 json={\"mode\":\"review\",\"checkFailed\":false,\"pass\":true,\"issues\":[],\"failedChecks\":[],\"check3\":\"pass\",\"check3Seconds\":null}",

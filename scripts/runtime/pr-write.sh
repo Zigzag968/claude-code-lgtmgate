@@ -48,6 +48,9 @@
 #       acceptance markers) else restore the pre body -> failed/guard-failed-restored.
 #       --text-b64 B (#212): the same text as ONE base64 token (UTF-8 bytes, decoded with node), so a long multi-line
 #       block travels on a command line without a newline, quote or backtick for a copier to reflow. Wins over --text.
+#       Acceptance mode with no text (#1024): --number N --digest D [--fixture-dir F]: the block is rendered from the latest
+#       published list of issue N (templates/frozen-list.cjs block) and written only if its sha256 is D, else
+#       failed/digest-mismatch; no published list or an unreadable one -> failed/render-failed. No list text on the command line.
 #       --expect-digest D (optional): the body digest (12 hex, as pr-state.sh) the caller last saw; a different
 #       first read -> failed/stale-read. The body is also re-read right before the edit: changed since the
 #       first read -> failed/stale-read, no edit (#151).
@@ -351,12 +354,28 @@ phase_op() {
 
 body_digest() { printf '%s\n' "$(cat "$1")" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-12; }
 
+# acceptance_from_list (#1024): TEXT from the latest published list of issue $NUMBER; emits the failure and returns 1.
+acceptance_from_list() {
+  local file
+  if ! is_num "$NUMBER" || ! is_hex64 "$DIGEST"; then emit failed bad-args; return 1; fi
+  file=".pipeline/acceptance-list-$NUMBER.md"
+  node "$SD/../../templates/frozen-list.cjs" block "$NUMBER" "$DIGEST" "$file" "$REPO" "$FIXTURE_DIR" >/dev/null 2>&1
+  case $? in
+    0) ;;
+    3) emit failed digest-mismatch; return 1 ;;
+    *) emit failed render-failed; return 1 ;;
+  esac
+  TEXT="$(cat "$file")"
+}
+
 body_splice_op() {
   local pre_len post_len rc
   if ! is_num "$PR"; then emit failed bad-args; return; fi
   case "$MODE" in
     untick) ;; # no text: the new body is checked below
     decision-log|acceptance)
+      # #1024: no list text on the command line: the block is rendered from the published list, judged by its digest
+      if [ "$MODE" = "acceptance" ] && [ -z "$TEXT" ] && [ -n "$DIGEST" ]; then acceptance_from_list || return; fi
       if [ -z "$TEXT" ]; then emit failed bad-args; return; fi
       pii_check "$TEXT" || return ;;
     *) emit failed bad-args; return ;;

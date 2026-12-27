@@ -1,5 +1,5 @@
 {
-  "note": "P-04 (issue 753), a review amendment. Round 1 of the review routes a checklist wording defect to Sam (maxPlanAmendRounds 1); Sam amends box 1. The amended box is ignored: the engine keeps the published list, publishes no new version, and the next review round (Morgan) is given the original box, never the amended one.",
+  "note": "P-04 (issue 753), a review amendment. Round 1 of the review routes a checklist wording defect to Sam (maxPlanAmendRounds 1); Sam amends box 1. The amended box is ignored: the engine keeps the published list, publishes no new version, and the next review round (Morgan) is given the original box, never the amended one. The sync write names the list by issue and digest (#1024): the pinned digest is the sha256 of the original block.",
   "args": {
     "pluginRoot": "/plugin",
     "issue": 753,
@@ -177,8 +177,8 @@
       "verify": "VERIFY ok linesha=be966a27f2f2601f79b07576219088d65460769e0177225386a4336bcc52be97"
     },
     "probe-753-pr-write-acceptance-sync-r1": {
-      "line": "PROBE name=pr-write exit=0 sha=a7fc84da9cdb9b56a79de55acbade210dd6a17d98d1c15d88d472620f83d0f3f cmd=c690eae459cd1452160a15f1b71d800b03b4d8f7e4294c422d9fcf05e2acbdcc json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
-      "verify": "VERIFY ok linesha=b7e9780cf62ff4f8e4ea754a256e39ce9fcd47f5ce63853ab0b71c9d46ffd82b"
+      "line": "PROBE name=pr-write exit=0 sha=a7fc84da9cdb9b56a79de55acbade210dd6a17d98d1c15d88d472620f83d0f3f cmd=dd2c6bafa68fddf3375d0bc1d615275170161df9147ec42b969bd134d93e8a40 json={\"op\":\"body-splice\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
+      "verify": "VERIFY ok linesha=092167065e0db01976233d577c19f00bd6dee22c38ab8ca3c7184a04b32f45bc"
     },
     "probe-753-pr-write-run-state-ready-r0": {
       "line": "PROBE name=pr-write exit=0 sha=cc744ba7cddbe68e2f3c15e255e10b726c6701bf730c5cd806e991a8a024d765 cmd=e3230c16e9eef1f88633a9bc76db95d05a7b260ddfacadc891c61bccad833f85 json={\"op\":\"x\",\"result\":\"written\",\"reason\":null,\"bytes\":900}",
@@ -247,7 +247,7 @@
       {
         "label": "probe-753-pr-write-acceptance-sync-r1",
         "includes": [
-          "- [ ] <!-- ac:1 --> **ac:1** `grep -c FOO file` prints exactly 1"
+          "'--digest' '108d4ce8fbc4e663880092574170308fcd60fd95131ad2f5b350fdf061f0ece5'"
         ]
       },
       {
